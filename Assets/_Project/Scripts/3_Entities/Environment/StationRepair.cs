@@ -1,23 +1,21 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using TheLastSignal.Core;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.Entities.Environment
 {
     /// <summary>
     /// Server-authoritative multi-stage repair progression for a TaskLocation.
-    /// Manages sequential sub-tasks, persistent progress saving, and role-based quotas:
-    /// - Engineer: 3 sub-tasks required (or +1 if station already had >= 3 and < 5 steps)
-    /// - Drone Operator / Mechanic / Logistics: 5 sub-tasks required
-    /// - Concurrency lock: ensures only 1 survivor repairs at a time
+    /// Manages sequential sub-tasks, persistent progress saving, role-based quotas computed
+    /// authoritatively on the server (3 steps for Engineer, 5 steps for Logistics / Drone Operator),
+    /// concurrency locking, and automatic lock release if the repairing Survivor becomes Downed/Dead.
     /// </summary>
     [RequireComponent(typeof(TaskLocation))]
     [RequireComponent(typeof(NetworkObject))]
     public class StationRepair : NetworkBehaviour
     {
-        private static bool IsNetworkSessionActive =>
-            NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
-
         [Tooltip("Progress added per [E] interact at repairSpeedMultiplier = 1 (Mechanic/Logistics baseline).")]
         [SerializeField, Range(0.05f, 1f)] private float baseProgressPerInteract = 0.34f;
 
@@ -43,6 +41,10 @@ namespace TheLastSignal.Entities.Environment
         private ulong offlineRepairerId = ulong.MaxValue;
         private int engineerSessionStartSteps = -1;
 
+        // Server-side record of the starting step count per client session (prevents Engineer hand-off spoofing)
+        private readonly Dictionary<ulong, int> serverSessionStartSteps = new Dictionary<ulong, int>();
+        private bool hasNotifiedCompletion = false;
+
         public float Progress => IsSpawned ? progress.Value : offlineProgress;
         public bool IsCompleted => IsSpawned ? completed.Value : offlineCompleted;
         public int CompletedSteps => IsSpawned ? completedSteps.Value : offlineCompletedSteps;
@@ -52,6 +54,21 @@ namespace TheLastSignal.Entities.Environment
         private void Awake()
         {
             taskLocation = GetComponent<TaskLocation>();
+        }
+
+        private void Update()
+        {
+            // Server watchdog: automatically release lock if the currently repairing player gets Downed, Dead, or disconnected
+            if (IsSpawned && IsServer && activeRepairerClientId.Value != ulong.MaxValue)
+            {
+                ulong holderId = activeRepairerClientId.Value;
+                if (!TryResolveLivingSurvivorByClientId(holderId, out _))
+                {
+                    activeRepairerClientId.Value = ulong.MaxValue;
+                    serverSessionStartSteps.Remove(holderId);
+                    Debug.Log($"<color=orange>[StationRepair]</color> Released repair lock on '{taskLocation.StationDisplayName}' because holder {holderId} is no longer an active living Survivor.");
+                }
+            }
         }
 
         public override void OnNetworkSpawn()
@@ -89,6 +106,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 activeRepairerClientId.Value = ulong.MaxValue;
             }
+            serverSessionStartSteps.Remove(clientId);
         }
 
         private ulong GetClientId(PlayerController player)
@@ -120,7 +138,8 @@ namespace TheLastSignal.Entities.Environment
         }
 
         /// <summary>
-        /// Claims exclusive repair lock for a survivor while interacting with minigames.
+        /// Claims exclusive repair lock for a living Survivor while interacting with minigames.
+        /// Rejects Monsters (The Shade) and Downed/Dead Survivors.
         /// </summary>
         public bool TryClaimRepairLock(PlayerController requester, out string reason)
         {
@@ -128,6 +147,11 @@ namespace TheLastSignal.Entities.Environment
             if (IsCompleted)
             {
                 reason = "Station is already repaired.";
+                return false;
+            }
+
+            if (!IsEligibleLivingSurvivor(requester, out reason))
+            {
                 return false;
             }
 
@@ -144,6 +168,7 @@ namespace TheLastSignal.Entities.Environment
                 if (IsServer)
                 {
                     activeRepairerClientId.Value = myId;
+                    serverSessionStartSteps[myId] = completedSteps.Value;
                 }
                 else
                 {
@@ -160,8 +185,8 @@ namespace TheLastSignal.Entities.Environment
                 offlineRepairerId = myId;
             }
 
-            // Record session start steps for Engineer hand-off logic
-            if (requester != null && requester.TryGetComponent(out PlayerRole r) && r.Role == TheLastSignal.Core.SurvivorRole.Engineer)
+            // Local prediction tracking for Engineer hand-off UI display
+            if (requester.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer)
             {
                 engineerSessionStartSteps = CompletedSteps;
             }
@@ -174,7 +199,7 @@ namespace TheLastSignal.Entities.Environment
         }
 
         /// <summary>
-        /// Releases exclusive repair lock when player exits or finishes minigames.
+        /// Releases exclusive repair lock when player exits, gets Downed, or finishes minigames.
         /// </summary>
         public void ReleaseRepairLock(PlayerController requester)
         {
@@ -187,6 +212,7 @@ namespace TheLastSignal.Entities.Environment
                     {
                         activeRepairerClientId.Value = ulong.MaxValue;
                     }
+                    serverSessionStartSteps.Remove(myId);
                 }
                 else
                 {
@@ -205,11 +231,11 @@ namespace TheLastSignal.Entities.Environment
         /// <summary>
         /// Computes the target number of minigame steps required for this survivor role.
         /// - Engineer: Normally 3 steps. If station was already >= 3 and < 5, requires 1 additional step.
-        /// - Drone Operator / Mechanic / Logistics: 5 steps.
+        /// - Drone Operator / Logistics: 5 steps.
         /// </summary>
         public int GetTargetStepsForPlayer(PlayerController player)
         {
-            if (player != null && player.TryGetComponent(out PlayerRole r) && r.Role == TheLastSignal.Core.SurvivorRole.Engineer)
+            if (player != null && player.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer)
             {
                 int current = CompletedSteps;
                 if (current >= 3 && current < 5)
@@ -223,7 +249,8 @@ namespace TheLastSignal.Entities.Environment
 
         /// <summary>
         /// Advances completed minigames counter and evaluates whether the station is now 100% finished.
-        /// Implements the Engineer hand-off rule: if station was already >= 3 and < 5, doing 1 more completes it!
+        /// In networked mode, the Server authoritatively validates role, life state, range, and lock
+        /// ownership, and computes completion itself without trusting client flags.
         /// </summary>
         public bool AdvanceRepairStep(PlayerController player, out bool isStationCompleted)
         {
@@ -234,71 +261,81 @@ namespace TheLastSignal.Entities.Environment
                 return true;
             }
 
-            bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && r.Role == TheLastSignal.Core.SurvivorRole.Engineer;
+            if (!IsEligibleLivingSurvivor(player, out string denyReason))
+            {
+                Debug.LogWarning($"[StationRepair] Rejected AdvanceRepairStep on '{taskLocation.StationDisplayName}': {denyReason}");
+                return false;
+            }
+
             int current = CompletedSteps;
             int next = current + 1;
-
-            bool finished = false;
-            if (isEngineer)
-            {
-                // Engineer special rule:
-                // If station already had >= 3 steps and < 5 when Engineer started, 1 more minigame completes it!
-                if (engineerSessionStartSteps >= 3 && engineerSessionStartSteps < 5)
-                {
-                    if (next > engineerSessionStartSteps)
-                    {
-                        finished = true;
-                    }
-                }
-                else if (next >= 3)
-                {
-                    finished = true;
-                }
-            }
-            else
-            {
-                // Drone Operator / Mechanic / Logistics: requires 5 steps
-                if (next >= 5)
-                {
-                    finished = true;
-                }
-            }
+            bool predictedFinished = EvaluateFinishedForPlayer(player, next, engineerSessionStartSteps);
 
             if (IsSpawned)
             {
                 if (IsServer)
                 {
-                    ServerApplyStep(next, finished);
+                    int startSteps = serverSessionStartSteps.TryGetValue(GetClientId(player), out int s) ? s : current;
+                    bool serverFinished = EvaluateFinishedForPlayer(player, next, startSteps);
+                    ServerApplyStep(next, serverFinished);
+                    isStationCompleted = serverFinished;
                 }
                 else
                 {
-                    AdvanceStepRpc(finished);
+                    // Client only notifies step completion; Server independently verifies role & computes finished!
+                    AdvanceStepRpc();
+                    isStationCompleted = predictedFinished;
                 }
             }
             else
             {
                 offlineCompletedSteps = next;
-                offlineProgress = finished ? 1f : Mathf.Clamp01(next / 5f);
-                if (finished)
+                offlineProgress = predictedFinished ? 1f : Mathf.Clamp01(next / 5f);
+                if (predictedFinished)
                 {
                     offlineCompleted = true;
                     offlineRepairerId = ulong.MaxValue;
                     ApplyCompletionVisual(true);
                     lightZone?.ServerSetLit(true);
+                    NotifyStationCompletedOnce();
                 }
+                isStationCompleted = predictedFinished;
             }
 
-            isStationCompleted = finished;
             return true;
+        }
+
+        private static bool EvaluateFinishedForPlayer(PlayerController player, int nextStepCount, int sessionStartSteps)
+        {
+            bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer;
+            if (isEngineer)
+            {
+                if (sessionStartSteps >= 3 && sessionStartSteps < 5)
+                {
+                    return nextStepCount > sessionStartSteps;
+                }
+                return nextStepCount >= 3;
+            }
+
+            return nextStepCount >= 5;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void ClaimLockRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (activeRepairerClientId.Value == ulong.MaxValue)
+            if (IsCompleted) return;
+
+            if (!TryGetValidatedSender(sender, out _))
+            {
+                Debug.LogWarning($"[StationRepair] Server rejected ClaimLockRpc from client {sender} on '{taskLocation.StationDisplayName}'.");
+                return;
+            }
+
+            if (activeRepairerClientId.Value == ulong.MaxValue || activeRepairerClientId.Value == sender)
             {
                 activeRepairerClientId.Value = sender;
+                serverSessionStartSteps[sender] = completedSteps.Value;
             }
         }
 
@@ -310,12 +347,36 @@ namespace TheLastSignal.Entities.Environment
             {
                 activeRepairerClientId.Value = ulong.MaxValue;
             }
+            serverSessionStartSteps.Remove(sender);
         }
 
+        /// <summary>
+        /// Server-authoritative step progression. Never accepts client-supplied step counts or completion flags.
+        /// Validates sender is a living Survivor (not Monster, not Downed/Dead), in range, and holds the station lock.
+        /// </summary>
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void AdvanceStepRpc(bool finished, RpcParams rpcParams = default)
+        private void AdvanceStepRpc(RpcParams rpcParams = default)
         {
-            int next = completedSteps.Value + 1;
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (IsCompleted) return;
+
+            if (!TryGetValidatedSender(sender, out PlayerController requester))
+            {
+                Debug.LogWarning($"[StationRepair] Server rejected AdvanceStepRpc from client {sender} on '{taskLocation.StationDisplayName}': invalid state/role/range.");
+                return;
+            }
+
+            if (activeRepairerClientId.Value != ulong.MaxValue && activeRepairerClientId.Value != sender)
+            {
+                Debug.LogWarning($"[StationRepair] Server rejected AdvanceStepRpc from client {sender}: lock held by {activeRepairerClientId.Value}.");
+                return;
+            }
+
+            int current = completedSteps.Value;
+            int next = current + 1;
+            int startSteps = serverSessionStartSteps.TryGetValue(sender, out int s) ? s : current;
+            bool finished = EvaluateFinishedForPlayer(requester, next, startSteps);
+
             ServerApplyStep(next, finished);
         }
 
@@ -327,7 +388,9 @@ namespace TheLastSignal.Entities.Environment
                 progress.Value = 1f;
                 completed.Value = true;
                 activeRepairerClientId.Value = ulong.MaxValue;
+                serverSessionStartSteps.Clear();
                 lightZone?.ServerSetLit(true);
+                NotifyStationCompletedOnce();
             }
             else
             {
@@ -337,8 +400,11 @@ namespace TheLastSignal.Entities.Environment
 
         public void RequestRepair(PlayerController requester)
         {
-            if (IsCompleted)
+            if (IsCompleted) return;
+
+            if (!IsEligibleLivingSurvivor(requester, out string reason))
             {
+                Debug.LogWarning($"[StationRepair] Rejected RequestRepair on '{taskLocation.StationDisplayName}': {reason}");
                 return;
             }
 
@@ -352,18 +418,18 @@ namespace TheLastSignal.Entities.Environment
             }
         }
 
+        /// <summary>
+        /// Server/Offline-only direct completion hook (e.g. for automated tests). Clients cannot call this remotely.
+        /// </summary>
         public void CompleteRepair()
         {
-            if (IsCompleted)
-            {
-                return;
-            }
+            if (IsCompleted) return;
 
             if (IsSpawned)
             {
                 if (!IsServer)
                 {
-                    CompleteRepairRpc();
+                    Debug.LogWarning($"[StationRepair] Client attempted server-only CompleteRepair on '{taskLocation.StationDisplayName}'; rejected.");
                     return;
                 }
 
@@ -371,7 +437,9 @@ namespace TheLastSignal.Entities.Environment
                 progress.Value = 1f;
                 completed.Value = true;
                 activeRepairerClientId.Value = ulong.MaxValue;
+                serverSessionStartSteps.Clear();
                 lightZone?.ServerSetLit(true);
+                NotifyStationCompletedOnce();
             }
             else
             {
@@ -381,37 +449,46 @@ namespace TheLastSignal.Entities.Environment
                 offlineRepairerId = ulong.MaxValue;
                 ApplyCompletionVisual(true);
                 lightZone?.ServerSetLit(true);
+                NotifyStationCompletedOnce();
             }
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void CompleteRepairRpc(RpcParams rpcParams = default)
+        /// <summary>
+        /// Resets this station back to broken/unrepaired state for a new match/session restart.
+        /// </summary>
+        public void ServerResetStation()
         {
-            completedSteps.Value = 5;
-            progress.Value = 1f;
-            completed.Value = true;
-            activeRepairerClientId.Value = ulong.MaxValue;
-            lightZone?.ServerSetLit(true);
+            hasNotifiedCompletion = false;
+            engineerSessionStartSteps = -1;
+            serverSessionStartSteps.Clear();
+
+            if (IsSpawned)
+            {
+                if (!IsServer) return;
+                progress.Value = 0f;
+                completed.Value = false;
+                completedSteps.Value = 0;
+                activeRepairerClientId.Value = ulong.MaxValue;
+            }
+            else
+            {
+                offlineProgress = 0f;
+                offlineCompleted = false;
+                offlineCompletedSteps = 0;
+                offlineRepairerId = ulong.MaxValue;
+                ApplyCompletionVisual(false);
+            }
+
+            lightZone?.ServerSetLit(false);
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void RequestRepairRpc(RpcParams rpcParams = default)
         {
             ulong senderId = rpcParams.Receive.SenderClientId;
-            if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient client)
-                || client.PlayerObject == null)
+            if (!TryGetValidatedSender(senderId, out PlayerController requester))
             {
-                return;
-            }
-
-            if (!client.PlayerObject.TryGetComponent(out PlayerController requester))
-            {
-                return;
-            }
-
-            if (!IsSenderInRange(requester))
-            {
-                Debug.LogWarning($"[StationRepair] Rejecting repair on '{taskLocation.StationDisplayName}' from client {senderId}: out of range.");
+                Debug.LogWarning($"[StationRepair] Rejecting RequestRepairRpc on '{taskLocation.StationDisplayName}' from client {senderId}: invalid state/role/range.");
                 return;
             }
 
@@ -420,10 +497,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void ApplyRepair(PlayerController requester)
         {
-            if (IsCompleted)
-            {
-                return;
-            }
+            if (IsCompleted) return;
 
             float multiplier = 1f;
             if (requester != null && requester.TryGetComponent(out PlayerRole role) && role.Data != null)
@@ -436,10 +510,7 @@ namespace TheLastSignal.Entities.Environment
 
             if (IsSpawned)
             {
-                if (!IsServer)
-                {
-                    return;
-                }
+                if (!IsServer) return;
 
                 progress.Value = newValue;
                 if (nowCompleted)
@@ -447,7 +518,9 @@ namespace TheLastSignal.Entities.Environment
                     completedSteps.Value = 5;
                     completed.Value = true;
                     activeRepairerClientId.Value = ulong.MaxValue;
+                    serverSessionStartSteps.Clear();
                     lightZone?.ServerSetLit(true);
+                    NotifyStationCompletedOnce();
                 }
             }
             else
@@ -463,13 +536,73 @@ namespace TheLastSignal.Entities.Environment
                 if (nowCompleted)
                 {
                     lightZone?.ServerSetLit(true);
+                    NotifyStationCompletedOnce();
                 }
             }
         }
 
+        private void NotifyStationCompletedOnce()
+        {
+            if (hasNotifiedCompletion) return;
+            hasNotifiedCompletion = true;
+            GameManager.Instance?.NotifyMachineRepaired(this);
+        }
+
+        private bool TryGetValidatedSender(ulong clientId, out PlayerController requester)
+        {
+            requester = null;
+            if (!TryResolveLivingSurvivorByClientId(clientId, out requester))
+            {
+                return false;
+            }
+
+            return IsSenderInRange(requester);
+        }
+
+        private bool TryResolveLivingSurvivorByClientId(ulong clientId, out PlayerController player)
+        {
+            player = null;
+            if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
+                || client.PlayerObject == null)
+            {
+                return false;
+            }
+
+            if (!client.PlayerObject.TryGetComponent(out player))
+            {
+                return false;
+            }
+
+            return IsEligibleLivingSurvivor(player, out _);
+        }
+
+        private static bool IsEligibleLivingSurvivor(PlayerController player, out string reason)
+        {
+            reason = string.Empty;
+            if (player == null)
+            {
+                reason = "Missing player reference.";
+                return false;
+            }
+
+            if (player.IsMonster)
+            {
+                reason = "The Shade cannot repair Survivor machines.";
+                return false;
+            }
+
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                reason = "Downed or Dead Survivors cannot repair machines.";
+                return false;
+            }
+
+            return true;
+        }
+
         private bool IsSenderInRange(PlayerController requester)
         {
-            float range = requester.InteractionRange + 1.2f;
+            float range = requester.InteractionRange + 1.5f;
             return ((Vector2)requester.transform.position - (Vector2)transform.position).sqrMagnitude <= range * range;
         }
 
@@ -488,7 +621,10 @@ namespace TheLastSignal.Entities.Environment
 
         private void ApplyCompletionVisual(bool isCompleted)
         {
-            taskLocation.SetCompleted(isCompleted);
+            if (taskLocation != null)
+            {
+                taskLocation.SetCompleted(isCompleted);
+            }
         }
     }
 }

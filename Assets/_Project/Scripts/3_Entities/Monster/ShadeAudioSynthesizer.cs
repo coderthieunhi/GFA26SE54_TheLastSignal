@@ -16,6 +16,7 @@ namespace TheLastSignal.Entities.Monster
         private static AudioClip shadeGrowlClip;
         private static AudioClip clawScrapeClip;
         private static AudioClip survivorPainClip;
+        private static AudioClip empStunClip;
 
         private const int SampleRate = 44100;
 
@@ -203,6 +204,41 @@ namespace TheLastSignal.Entities.Monster
                 shadeGrowlClip.SetData(samples, 0);
             }
             return shadeGrowlClip;
+        }
+
+        /// <summary>High-voltage EMP shockwave capacitor discharge & electric arc disruption (0.55s).</summary>
+        public static AudioClip GetEmpStunClip()
+        {
+            if (empStunClip == null)
+            {
+                float duration = 0.55f;
+                int length = Mathf.FloorToInt(SampleRate * duration);
+                float[] samples = new float[length];
+
+                for (int i = 0; i < length; i++)
+                {
+                    float t = (float)i / SampleRate;
+                    float progress = t / duration;
+
+                    // Sub-bass electromagnetic thump (110Hz -> 38Hz)
+                    float thumpFreq = Mathf.Lerp(110f, 38f, Mathf.Clamp01(progress * 2.5f));
+                    float thump = Mathf.Sin(2f * Mathf.PI * thumpFreq * t) * Mathf.Exp(-progress * 7f);
+
+                    // High-frequency sci-fi discharge chirp (2200Hz -> 320Hz)
+                    float chirpFreq = Mathf.Lerp(2200f, 320f, progress);
+                    float chirp = Mathf.Sin(2f * Mathf.PI * chirpFreq * t) * Mathf.Exp(-progress * 5f);
+
+                    // Crackling electric arc modulation (60Hz hum + random spark bursts)
+                    float crackleGate = Mathf.Sin(2f * Mathf.PI * 52f * t) > 0.25f ? 1f : 0.2f;
+                    float sparkNoise = (UnityEngine.Random.value * 2f - 1f) * crackleGate * Mathf.Exp(-progress * 3.5f);
+
+                    samples[i] = Mathf.Clamp((thump * 0.65f + chirp * 0.40f + sparkNoise * 0.35f) * 0.90f, -1f, 1f);
+                }
+
+                empStunClip = AudioClip.Create("EMP_Shockwave_Stun", length, 1, SampleRate, false);
+                empStunClip.SetData(samples, 0);
+            }
+            return empStunClip;
         }
     }
 }

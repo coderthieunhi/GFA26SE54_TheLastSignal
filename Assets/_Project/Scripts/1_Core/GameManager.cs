@@ -10,6 +10,7 @@ using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Entities;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems;
 using TheLastSignal.Systems.Lighting;
@@ -31,6 +32,7 @@ namespace TheLastSignal.Core
         [Header("Session")]
         [SerializeField] private bool startSessionOnPlay = true;
         [SerializeField] private float evacuationDuration = 45f;
+        [SerializeField] private int requiredRepairs = 6;
         [SerializeField] private PlayerSpawner playerSpawner;
 
         [Header("Events")]
@@ -71,6 +73,12 @@ namespace TheLastSignal.Core
         /// pure client never runs InitializeGame/StartSession locally — see IsHostAuthoritative).
         /// </summary>
         private ObjectiveData replicatedObjective;
+        private int repairedMachinesCount = 0;
+        private int replicatedRepairedMachines = 0;
+        private int replicatedRequiredRepairs = 6;
+        private readonly HashSet<StationRepair> repairedStations = new HashSet<StationRepair>();
+
+        public event Action<int, int> OnRepairProgressChanged;
 
         /// <summary>True when an NGO session is actually running (mirrors PlayerController's own gate).</summary>
         private static bool IsNetworkSessionActive =>
@@ -95,6 +103,9 @@ namespace TheLastSignal.Core
         public bool IsPlaying => currentState == GameSessionState.Gameplay || currentState == GameSessionState.Evacuation;
         public bool IsEvacuating => currentState == GameSessionState.Evacuation;
         public float EvacuationDuration => evacuationDuration;
+        public int RepairedMachinesCount => IsHostAuthoritative ? repairedMachinesCount : replicatedRepairedMachines;
+        public int RequiredRepairs => IsHostAuthoritative ? Mathf.Max(1, requiredRepairs) : Mathf.Max(1, replicatedRequiredRepairs);
+        public bool AreEmergencyExitsUnlocked => RepairedMachinesCount >= RequiredRepairs || IsEvacuating;
 
         public ObjectiveData CurrentObjective =>
             objectiveSystem != null ? objectiveSystem.CurrentObjective : replicatedObjective;
@@ -355,6 +366,8 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            UnlockEmergencyExits();
+
             if (objectiveSystem != null)
             {
                 objectiveSystem.TryComplete();
@@ -362,6 +375,57 @@ namespace TheLastSignal.Core
 
             Debug.Log("[GameManager] Reactor Core activated! Initiating emergency evacuation countdown.");
             SetState(GameSessionState.Evacuation);
+        }
+
+        /// <summary>
+        /// Server-authoritative (and offline) hook called by StationRepair when a machine reaches 100%.
+        /// Increments shared repair progress and unlocks all Emergency Exits once RequiredRepairs is met (F-08).
+        /// </summary>
+        public void NotifyMachineRepaired(StationRepair station)
+        {
+            if (!IsHostAuthoritative || station == null)
+            {
+                return;
+            }
+
+            if (!repairedStations.Add(station))
+            {
+                return;
+            }
+
+            repairedMachinesCount++;
+            int targetRepairs = RequiredRepairs;
+
+            if (IsNetworkSessionActive)
+            {
+                NetworkGameState.Instance?.ServerSetRepairProgress(repairedMachinesCount, targetRepairs);
+            }
+
+            OnRepairProgressChanged?.Invoke(repairedMachinesCount, targetRepairs);
+            Debug.Log($"<color=green>[GameManager]</color> Machine repaired! Shared Progress: {repairedMachinesCount} / {targetRepairs}");
+
+            if (repairedMachinesCount >= targetRepairs)
+            {
+                UnlockEmergencyExits();
+                if (currentState == GameSessionState.Gameplay)
+                {
+                    objectiveSystem?.TryComplete();
+                    Debug.Log("<color=lime>[GameManager]</color> All required machines repaired! Emergency Exits UNLOCKED.");
+                    SetState(GameSessionState.Evacuation);
+                }
+            }
+        }
+
+        private void UnlockEmergencyExits()
+        {
+            ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+            for (int i = 0; i < exitZones.Length; i++)
+            {
+                if (exitZones[i] != null)
+                {
+                    exitZones[i].SetUnlocked(true);
+                }
+            }
         }
 
         public void NotifyAllPlayersDowned()
@@ -429,11 +493,28 @@ namespace TheLastSignal.Core
             {
                 hazardZones[i].ResetTrigger();
             }
+
+            if (IsHostAuthoritative)
+            {
+                StationRepair[] repairStations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
+                for (int i = 0; i < repairStations.Length; i++)
+                {
+                    repairStations[i].ServerResetStation();
+                }
+            }
         }
 
         private void InitializeGame()
         {
             SetState(GameSessionState.InitializeGame);
+
+            repairedMachinesCount = 0;
+            repairedStations.Clear();
+            if (IsNetworkSessionActive)
+            {
+                NetworkGameState.Instance?.ServerSetRepairProgress(0, RequiredRepairs);
+            }
+            OnRepairProgressChanged?.Invoke(0, RequiredRepairs);
 
             for (int i = 0; i < activeSystems.Length; i++)
             {
@@ -754,6 +835,21 @@ namespace TheLastSignal.Core
         public void ApplyReplicatedEvacuationSeconds(float seconds)
         {
             onEvacuationTimerTicked?.Raise(seconds);
+        }
+
+        /// <summary>
+        /// Called only by NetworkGameState's shared repair progress callback on non-Host peers.
+        /// Mirrors repaired machine count and unlocks ExitZone visuals when threshold is reached.
+        /// </summary>
+        public void ApplyReplicatedRepairProgress(int repaired, int required)
+        {
+            replicatedRepairedMachines = repaired;
+            replicatedRequiredRepairs = Mathf.Max(1, required);
+            if (replicatedRepairedMachines >= replicatedRequiredRepairs)
+            {
+                UnlockEmergencyExits();
+            }
+            OnRepairProgressChanged?.Invoke(replicatedRepairedMachines, replicatedRequiredRepairs);
         }
     }
 }

@@ -88,7 +88,12 @@ namespace TheLastSignal.Entities.Environment
 
         public bool CanInteract(PlayerController player)
         {
-            if (isCompleted) return false;
+            if (isCompleted || player == null) return false;
+
+            // Block The Shade (Monster) and Downed/Dead Survivors from repairing machines (F-06 / DS-02b)
+            if (player.IsMonster) return false;
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive) return false;
+
             if (TryGetComponent(out StationRepair repair))
             {
                 if (repair.IsStationLockedByOther(player, out _))
@@ -233,56 +238,136 @@ namespace TheLastSignal.Entities.Environment
             return subTasksPlaylist[currentStep % subTasksPlaylist.Count];
         }
 
+        private PlayerController monitoredPlayer;
+        private PlayerHealth monitoredHealth;
+        private MonoBehaviour activeOpenMinigameUI;
+
         /// <summary>
-        /// Opens the appropriate minigame for the current sub-task.
+        /// Opens the appropriate minigame for the current sub-task and monitors the Survivor's health
+        /// so the minigame automatically closes and releases locks if the Survivor becomes Downed/Dead.
         /// </summary>
         public void OpenCurrentSubTask(PlayerController player)
         {
+            if (player == null || player.IsMonster) return;
+            if (player.TryGetComponent(out PlayerHealth h) && !h.IsAlive) return;
+
             TaskMinigameType activeType = GetCurrentSubTaskType();
+            MonoBehaviour openedUI = null;
 
             switch (activeType)
             {
                 case TaskMinigameType.TimingCalibration:
                     var calibUI = CalibrationTaskUI.Instance ?? CalibrationTaskUI.GetOrCreateInstance();
                     calibUI?.Open(player, this);
+                    openedUI = calibUI;
                     break;
 
                 case TaskMinigameType.WaveformTuning:
                     var waveUI = WaveformTaskUI.Instance ?? WaveformTaskUI.GetOrCreateInstance();
                     waveUI?.Open(player, this);
+                    openedUI = waveUI;
                     break;
 
                 case TaskMinigameType.MemorySequence:
                     var memUI = MemoryTaskUI.Instance ?? MemoryTaskUI.GetOrCreateInstance();
                     memUI?.Open(player, this);
+                    openedUI = memUI;
                     break;
 
                 case TaskMinigameType.ValveBalancing:
                     var valveUI = ValveTaskUI.Instance ?? ValveTaskUI.GetOrCreateInstance();
                     valveUI?.Open(player, this);
+                    openedUI = valveUI;
                     break;
 
                 case TaskMinigameType.PowerGridRouting:
                     var gridUI = PowerGridTaskUI.Instance ?? PowerGridTaskUI.GetOrCreateInstance();
                     gridUI?.Open(player, this);
+                    openedUI = gridUI;
                     break;
 
                 case TaskMinigameType.IsotopeDecryption:
                     var isoUI = IsotopeTaskUI.Instance ?? IsotopeTaskUI.GetOrCreateInstance();
                     isoUI?.Open(player, this);
+                    openedUI = isoUI;
                     break;
 
                 case TaskMinigameType.CipherRingAlignment:
                     var cipherUI = CipherRingTaskUI.Instance ?? CipherRingTaskUI.GetOrCreateInstance();
                     cipherUI?.Open(player, this);
+                    openedUI = cipherUI;
                     break;
 
                 case TaskMinigameType.WireBridging:
                 default:
                     var wireUI = WireTaskUI.Instance ?? WireTaskUI.GetOrCreateInstance();
                     wireUI?.Open(player, this);
+                    openedUI = wireUI;
                     break;
             }
+
+            StartLifeStateMonitor(player, openedUI);
+        }
+
+        private void StartLifeStateMonitor(PlayerController player, MonoBehaviour minigameUI)
+        {
+            StopLifeStateMonitor();
+            monitoredPlayer = player;
+            activeOpenMinigameUI = minigameUI;
+
+            if (player != null && player.TryGetComponent(out PlayerHealth health))
+            {
+                monitoredHealth = health;
+                monitoredHealth.OnLifeStateChanged += HandleOperatorLifeStateChanged;
+            }
+        }
+
+        private void StopLifeStateMonitor()
+        {
+            if (monitoredHealth != null)
+            {
+                monitoredHealth.OnLifeStateChanged -= HandleOperatorLifeStateChanged;
+                monitoredHealth = null;
+            }
+            monitoredPlayer = null;
+            activeOpenMinigameUI = null;
+        }
+
+        private void OnDestroy()
+        {
+            StopLifeStateMonitor();
+        }
+
+        private void HandleOperatorLifeStateChanged(PlayerLifeState newState)
+        {
+            if (newState == PlayerLifeState.Alive) return;
+
+            // Survivor was struck Downed or Dead while repairing — immediately close UI and release station lock
+            PlayerController operatorPlayer = monitoredPlayer;
+            MonoBehaviour uiToClose = activeOpenMinigameUI;
+            StopLifeStateMonitor();
+
+            if (uiToClose != null)
+            {
+                CloseMinigame(uiToClose);
+            }
+
+            if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen)
+            {
+                TaskIntermissionUI.Instance.TriggerExit();
+            }
+
+            if (TryGetComponent(out StationRepair repair) && operatorPlayer != null)
+            {
+                repair.ReleaseRepairLock(operatorPlayer);
+            }
+
+            if (operatorPlayer != null)
+            {
+                operatorPlayer.SetControlEnabled(true);
+            }
+
+            Debug.Log($"<color=orange>[TaskLocation]</color> Force-closed repair session on '{stationDisplayName}' because operator became {newState}.");
         }
 
         /// <summary>
@@ -297,9 +382,16 @@ namespace TheLastSignal.Entities.Environment
 
                 if (isStationCompleted)
                 {
+                    StopLifeStateMonitor();
                     SetCompleted(true);
                     repair.ReleaseRepairLock(player);
-                    StartCoroutine(CloseMinigameRoutine(currentMinigameUI, 0.85f, player));
+                    CloseMinigame(currentMinigameUI);
+
+                    PlayerController targetPlayer = player != null ? player : PlayerController.Local;
+                    if (targetPlayer != null)
+                    {
+                        targetPlayer.SetControlEnabled(true);
+                    }
                     return;
                 }
 
@@ -307,7 +399,7 @@ namespace TheLastSignal.Entities.Environment
                 // Close current minigame UI
                 CloseMinigame(currentMinigameUI);
 
-                // Show Intermission screen
+                // Show Intermission screen (keep life-state monitor active across intermission!)
                 int current = repair.CompletedSteps;
                 int target = repair.GetTargetStepsForPlayer(player);
                 TaskMinigameType nextType = subTasksPlaylist[current % subTasksPlaylist.Count];
@@ -316,6 +408,7 @@ namespace TheLastSignal.Entities.Environment
                 var intermission = TaskIntermissionUI.Instance ?? TaskIntermissionUI.GetOrCreateInstance();
                 if (intermission != null)
                 {
+                    StartLifeStateMonitor(player, null);
                     intermission.ShowIntermission(player, this, current, target, nextName,
                         onContinue: () =>
                         {
@@ -323,6 +416,7 @@ namespace TheLastSignal.Entities.Environment
                         },
                         onExit: () =>
                         {
+                            StopLifeStateMonitor();
                             repair.ReleaseRepairLock(player);
                         });
                 }
@@ -353,16 +447,6 @@ namespace TheLastSignal.Entities.Environment
             else if (minigameUI is PowerGridTaskUI grid) grid.CloseMinigame();
             else if (minigameUI is IsotopeTaskUI iso) iso.CloseMinigame();
             else if (minigameUI is CipherRingTaskUI cipher) cipher.CloseMinigame();
-        }
-
-        private IEnumerator CloseMinigameRoutine(MonoBehaviour minigameUI, float delay, PlayerController player)
-        {
-            yield return new WaitForSeconds(delay);
-            CloseMinigame(minigameUI);
-            if (player != null)
-            {
-                player.SetControlEnabled(true);
-            }
         }
 
         public string GetMinigameDisplayName(TaskMinigameType type)

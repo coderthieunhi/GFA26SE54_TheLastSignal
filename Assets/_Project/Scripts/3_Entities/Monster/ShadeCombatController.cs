@@ -49,6 +49,8 @@ namespace TheLastSignal.Entities.Monster
         private bool isDashing = false;
         private bool isExposedToLight = false;
         private PlayerHealth nearestSurvivor = null;
+        private float serverNextSlashTime = 0f;
+        private float serverNextDashTime = 0f;
 
         // Public accessors for HUD
         public float SlashDamage => slashDamage;
@@ -60,6 +62,7 @@ namespace TheLastSignal.Entities.Monster
         public bool IsDashing => isDashing;
         public bool IsExposedToLight => isExposedToLight;
         public bool IsStunned => stunState != null && stunState.IsStunned;
+        public float StunRemaining => stunState != null ? stunState.StunRemaining : 0f;
         public PlayerHealth NearestSurvivorInRange => nearestSurvivor;
 
         public event Action OnSlashPerformed;
@@ -78,6 +81,48 @@ namespace TheLastSignal.Entities.Monster
             }
 
             obstacleLayer = LayerMask.GetMask("Obstacle", "Default");
+
+            if (stunState != null)
+            {
+                stunState.OnStunStateChanged += HandleStunStateChanged;
+            }
+        }
+
+        public override void OnDestroy()
+        {
+            if (stunState != null)
+            {
+                stunState.OnStunStateChanged -= HandleStunStateChanged;
+            }
+            base.OnDestroy();
+        }
+
+        private void HandleStunStateChanged(bool stunned)
+        {
+            if (stunned)
+            {
+                slashBufferTimer = 0f;
+                dashBufferTimer = 0f;
+
+                if (isDashing)
+                {
+                    StopAllCoroutines();
+                    isDashing = false;
+                }
+
+                if (playerController != null && (!IsNetworkSessionActive || IsOwner))
+                {
+                    playerController.SpeedMultiplier = 0f;
+                    playerController.IsMovementLocked = true;
+                }
+            }
+            else
+            {
+                if (playerController != null && (!IsNetworkSessionActive || IsOwner))
+                {
+                    playerController.IsMovementLocked = false;
+                }
+            }
         }
 
         private void OnDisable()
@@ -118,6 +163,8 @@ namespace TheLastSignal.Entities.Monster
             // Stun & LifeState guard
             if (IsStunned || (playerHealth != null && !playerHealth.IsAlive))
             {
+                slashBufferTimer = 0f;
+                dashBufferTimer = 0f;
                 return;
             }
 
@@ -255,6 +302,25 @@ namespace TheLastSignal.Entities.Monster
         [ServerRpc]
         private void PerformClawSlashServerRpc(Vector2 origin, Vector2 aimDir)
         {
+            if (playerController == null || !playerController.IsMonster || IsStunned || (playerHealth != null && !playerHealth.IsAlive))
+            {
+                Debug.LogWarning("[ShadeCombatController] Server rejected Claw Slash: Shade is stunned, dead, or not Monster.");
+                return;
+            }
+
+            if (Time.time < serverNextSlashTime - 0.15f)
+            {
+                Debug.LogWarning("[ShadeCombatController] Server rejected Claw Slash: ability still on cooldown.");
+                return;
+            }
+
+            serverNextSlashTime = Time.time + slashCooldown;
+            Vector2 authoritativeOrigin = transform.position;
+            if ((origin - authoritativeOrigin).sqrMagnitude > 2.25f)
+            {
+                origin = authoritativeOrigin;
+            }
+
             ResolveClawSlashHit(origin, aimDir);
         }
 
@@ -371,6 +437,25 @@ namespace TheLastSignal.Entities.Monster
         [ServerRpc]
         private void PerformShadowDashServerRpc(Vector2 startPos, Vector2 dashDir)
         {
+            if (playerController == null || !playerController.IsMonster || IsStunned || (playerHealth != null && !playerHealth.IsAlive))
+            {
+                Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: Shade is stunned, dead, or not Monster.");
+                return;
+            }
+
+            if (Time.time < serverNextDashTime - 0.15f)
+            {
+                Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: ability still on cooldown.");
+                return;
+            }
+
+            serverNextDashTime = Time.time + dashCooldown;
+            Vector2 authoritativeStart = transform.position;
+            if ((startPos - authoritativeStart).sqrMagnitude > 2.25f)
+            {
+                startPos = authoritativeStart;
+            }
+
             // Server calculates end position with sweep CircleCast (radius 0.35m) to prevent wall clipping
             float castRadius = 0.35f;
             RaycastHit2D hit = Physics2D.CircleCast(startPos, castRadius, dashDir, dashDistance, obstacleLayer);

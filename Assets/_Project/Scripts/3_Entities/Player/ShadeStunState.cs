@@ -5,13 +5,9 @@ using UnityEngine;
 namespace TheLastSignal.Entities.Player
 {
     /// <summary>
-    /// Clean hook for the Shade epic: a replicated, time-limited stun flag any ability can apply
-    /// (currently only LogisticsStunAbility). Present on every player prefab instance for uniformity
-    /// (see PlayerRole's own note) but only ever meaningful for whichever slot ends up being the Shade
-    /// — no Shade-specific entity/component exists yet (see docs/pivot), so this intentionally does
-    /// nothing on its own: it only tracks the flag and counts it down. The future Shade controller
-    /// subscribes to OnStunStateChanged and applies its own speed-zero/control-lock effect; this class
-    /// does not implement any Shade ability itself, per the brief's scope limit.
+    /// Replicated, time-limited stun state for The Shade. Triggered by Logistics' EMP Stun ability
+    /// (and extensible to other stun sources). Tracks both the boolean stun flag and remaining
+    /// duration across networked and offline sessions, raising events for visuals, audio, and HUD.
     /// </summary>
     public class ShadeStunState : NetworkBehaviour
     {
@@ -21,13 +17,21 @@ namespace TheLastSignal.Entities.Player
         private readonly NetworkVariable<bool> isStunned = new NetworkVariable<bool>(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<float> stunRemaining = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         private float serverStunRemaining;
         private bool offlineStunned;
+        private float offlineStunRemaining;
 
         /// <summary>Raised on every peer whenever the stun flag changes (not every tick).</summary>
         public event Action<bool> OnStunStateChanged;
 
+        /// <summary>Raised on every peer at the moment a stun hit lands (passes duration in seconds).</summary>
+        public event Action<float> OnStunApplied;
+
         public bool IsStunned => IsNetworkSessionActive && IsSpawned ? isStunned.Value : offlineStunned;
+        public float StunRemaining => IsNetworkSessionActive && IsSpawned ? Mathf.Max(0f, stunRemaining.Value) : Mathf.Max(0f, offlineStunRemaining);
 
         public override void OnNetworkSpawn()
         {
@@ -53,14 +57,35 @@ namespace TheLastSignal.Entities.Player
                 serverStunRemaining -= Time.deltaTime;
                 if (serverStunRemaining <= 0f)
                 {
+                    serverStunRemaining = 0f;
+                    stunRemaining.Value = 0f;
                     isStunned.Value = false;
+                }
+                else
+                {
+                    stunRemaining.Value = serverStunRemaining;
+                }
+            }
+            else if (offlineStunned)
+            {
+                offlineStunRemaining -= Time.deltaTime;
+                if (offlineStunRemaining <= 0f)
+                {
+                    offlineStunRemaining = 0f;
+                    offlineStunned = false;
+                    OnStunStateChanged?.Invoke(false);
                 }
             }
         }
 
-        /// <summary>Server-only. Applies (or refreshes) the stun for <paramref name="durationSeconds"/>.</summary>
+        /// <summary>Server-only (or offline). Applies or refreshes stun for <paramref name="durationSeconds"/>.</summary>
         public void ServerApplyStun(float durationSeconds)
         {
+            if (durationSeconds <= 0f)
+            {
+                return;
+            }
+
             if (IsNetworkSessionActive)
             {
                 if (!IsServer)
@@ -69,13 +94,53 @@ namespace TheLastSignal.Entities.Player
                 }
 
                 serverStunRemaining = Mathf.Max(serverStunRemaining, durationSeconds);
+                stunRemaining.Value = serverStunRemaining;
                 isStunned.Value = true;
+                NotifyStunAppliedClientRpc(durationSeconds);
             }
             else
             {
+                offlineStunRemaining = Mathf.Max(offlineStunRemaining, durationSeconds);
+                bool wasStunned = offlineStunned;
                 offlineStunned = true;
-                OnStunStateChanged?.Invoke(true);
+                if (!wasStunned)
+                {
+                    OnStunStateChanged?.Invoke(true);
+                }
+                OnStunApplied?.Invoke(durationSeconds);
             }
+        }
+
+        /// <summary>Server-only (or offline). Clears any active stun immediately (e.g., on match reset).</summary>
+        public void ServerClearStun()
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer)
+                {
+                    return;
+                }
+
+                serverStunRemaining = 0f;
+                stunRemaining.Value = 0f;
+                isStunned.Value = false;
+            }
+            else
+            {
+                bool wasStunned = offlineStunned;
+                offlineStunRemaining = 0f;
+                offlineStunned = false;
+                if (wasStunned)
+                {
+                    OnStunStateChanged?.Invoke(false);
+                }
+            }
+        }
+
+        [ClientRpc]
+        private void NotifyStunAppliedClientRpc(float durationSeconds)
+        {
+            OnStunApplied?.Invoke(durationSeconds);
         }
 
         private void HandleStunChanged(bool previous, bool current)

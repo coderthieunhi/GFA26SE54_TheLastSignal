@@ -96,7 +96,7 @@ namespace TheLastSignal.Entities.Player
         public float SpeedMultiplier
         {
             get => speedMultiplier;
-            set => speedMultiplier = Mathf.Clamp(value, 0.1f, 3.0f);
+            set => speedMultiplier = Mathf.Clamp(value, 0f, 3.0f);
         }
 
         // Network synchronization variables (Owner writable, replicated to all peers)
@@ -191,7 +191,7 @@ namespace TheLastSignal.Entities.Player
         /// <summary>True while the player has non-zero movement input or is decelerating to a stop.</summary>
         public bool IsMoving => (IsSpawned && !IsOwner)
             ? (netIsMoving.Value || isRemoteMoving)
-            : (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f);
+            : (!isMovementLocked && speedMultiplier > 0.001f && (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f));
 
         /// <summary>Spawn slot this instance occupies (0 = P1 … 3 = P4).</summary>
         public int SlotIndex => slotIndex;
@@ -301,6 +301,7 @@ namespace TheLastSignal.Entities.Player
         private void Start()
         {
             TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
+            TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
 
             // When NGO is running, ownership is not known yet at Start — OnNetworkSpawn binds the camera instead.
             if (IsNetworkSessionActive)
@@ -342,6 +343,7 @@ namespace TheLastSignal.Entities.Player
             ResetState(ResolveNetworkSpawnPosition(slotIndex));
             SetControlEnabled(true);
             TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
+            TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
 
             // Story 3.5: doors and the reactor console are now Host-authoritative via their own
             // NetworkVariables (DoorController, NetworkGameState) — those replicate automatically to
@@ -455,6 +457,14 @@ namespace TheLastSignal.Entities.Player
                     rb.angularVelocity = 0f;
                 }
                 isPositionLocked = false;
+                if (!TryGetComponent(out ShadeStunState stun) || !stun.IsStunned)
+                {
+                    isMovementLocked = false;
+                }
+                if (!IsMonster && speedMultiplier <= 0.001f)
+                {
+                    speedMultiplier = 1.0f;
+                }
             }
         }
 
@@ -702,6 +712,16 @@ namespace TheLastSignal.Entities.Player
 
         private void ApplyMovement(Vector2 direction)
         {
+            if (speedMultiplier <= 0.001f)
+            {
+                currentVelocity = Vector2.zero;
+                if (knockbackVelocity.sqrMagnitude > 0.0001f)
+                {
+                    rb.MovePosition(rb.position + (knockbackVelocity * Time.fixedDeltaTime));
+                }
+                return;
+            }
+
             float speed = moveSpeed * speedMultiplier;
             if (playerHealth != null && playerHealth.IsDowned)
             {
