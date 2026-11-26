@@ -8,9 +8,9 @@ namespace TheLastSignal.Entities.Environment
 {
     /// <summary>
     /// Server-authoritative multi-stage repair progression for a TaskLocation.
-    /// Manages sequential sub-tasks, persistent progress saving, role-based quotas computed
-    /// authoritatively on the server (3 steps for Engineer, 5 steps for Logistics / Drone Operator),
-    /// concurrency locking, and automatic lock release if the repairing Survivor becomes Downed/Dead.
+    /// Manages match-level random station activation (e.g. 6 active out of all stations),
+    /// per-match random minigame playlist seeding, sequential sub-tasks, role-based quotas
+    /// (3 for Engineer, 5 for Logistics / Drone Operator), and automatic lock release if Downed/Dead.
     /// </summary>
     [RequireComponent(typeof(TaskLocation))]
     [RequireComponent(typeof(NetworkObject))]
@@ -34,14 +34,21 @@ namespace TheLastSignal.Entities.Environment
         private readonly NetworkVariable<ulong> activeRepairerClientId = new NetworkVariable<ulong>(
             ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<bool> isActiveForMatch = new NetworkVariable<bool>(
+            true, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private readonly NetworkVariable<int> playlistSeed = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         private TaskLocation taskLocation;
         private float offlineProgress;
         private bool offlineCompleted;
         private int offlineCompletedSteps = 0;
         private ulong offlineRepairerId = ulong.MaxValue;
+        private bool offlineActiveForMatch = true;
+        private int offlinePlaylistSeed = 0;
         private int engineerSessionStartSteps = -1;
 
-        // Server-side record of the starting step count per client session (prevents Engineer hand-off spoofing)
         private readonly Dictionary<ulong, int> serverSessionStartSteps = new Dictionary<ulong, int>();
         private bool hasNotifiedCompletion = false;
 
@@ -50,6 +57,8 @@ namespace TheLastSignal.Entities.Environment
         public int CompletedSteps => IsSpawned ? completedSteps.Value : offlineCompletedSteps;
         public ulong ActiveRepairerClientId => IsSpawned ? activeRepairerClientId.Value : offlineRepairerId;
         public bool IsLocked => ActiveRepairerClientId != ulong.MaxValue;
+        public bool IsActiveForMatch => IsSpawned ? isActiveForMatch.Value : offlineActiveForMatch;
+        public int PlaylistSeed => IsSpawned ? playlistSeed.Value : offlinePlaylistSeed;
 
         private void Awake()
         {
@@ -77,13 +86,26 @@ namespace TheLastSignal.Entities.Environment
             progress.OnValueChanged += HandleProgressChanged;
             completed.OnValueChanged += HandleCompletedChanged;
             completedSteps.OnValueChanged += HandleStepsChanged;
+            isActiveForMatch.OnValueChanged += HandleActiveForMatchChanged;
+            playlistSeed.OnValueChanged += HandlePlaylistSeedChanged;
 
-            if (IsServer && NetworkManager != null)
+            if (IsServer)
             {
-                NetworkManager.OnClientDisconnectCallback += HandleClientDisconnect;
+                // Push any match configuration chosen prior to NGO spawn (e.g. from Lobby -> Host transition)
+                isActiveForMatch.Value = offlineActiveForMatch;
+                if (offlinePlaylistSeed != 0)
+                {
+                    playlistSeed.Value = offlinePlaylistSeed;
+                }
+
+                if (NetworkManager != null)
+                {
+                    NetworkManager.OnClientDisconnectCallback += HandleClientDisconnect;
+                }
             }
 
             ApplyCompletionVisual(IsCompleted);
+            ApplyMatchVisualAndPlaylist(IsActiveForMatch, PlaylistSeed);
         }
 
         public override void OnNetworkDespawn()
@@ -91,6 +113,8 @@ namespace TheLastSignal.Entities.Environment
             progress.OnValueChanged -= HandleProgressChanged;
             completed.OnValueChanged -= HandleCompletedChanged;
             completedSteps.OnValueChanged -= HandleStepsChanged;
+            isActiveForMatch.OnValueChanged -= HandleActiveForMatchChanged;
+            playlistSeed.OnValueChanged -= HandlePlaylistSeedChanged;
 
             if (IsServer && NetworkManager != null)
             {
@@ -124,7 +148,7 @@ namespace TheLastSignal.Entities.Environment
         public bool IsStationLockedByOther(PlayerController requester, out string reason)
         {
             reason = string.Empty;
-            if (IsCompleted) return false;
+            if (IsCompleted || !IsActiveForMatch) return false;
 
             ulong myId = GetClientId(requester);
             ulong lockId = ActiveRepairerClientId;
@@ -139,11 +163,17 @@ namespace TheLastSignal.Entities.Environment
 
         /// <summary>
         /// Claims exclusive repair lock for a living Survivor while interacting with minigames.
-        /// Rejects Monsters (The Shade) and Downed/Dead Survivors.
+        /// Rejects inactive stations, Monsters (The Shade), and Downed/Dead Survivors.
         /// </summary>
         public bool TryClaimRepairLock(PlayerController requester, out string reason)
         {
             reason = string.Empty;
+            if (!IsActiveForMatch)
+            {
+                reason = "Station is on standby (not required in this match).";
+                return false;
+            }
+
             if (IsCompleted)
             {
                 reason = "Station is already repaired.";
@@ -185,7 +215,6 @@ namespace TheLastSignal.Entities.Environment
                 offlineRepairerId = myId;
             }
 
-            // Local prediction tracking for Engineer hand-off UI display
             if (requester.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer)
             {
                 engineerSessionStartSteps = CompletedSteps;
@@ -249,12 +278,15 @@ namespace TheLastSignal.Entities.Environment
 
         /// <summary>
         /// Advances completed minigames counter and evaluates whether the station is now 100% finished.
-        /// In networked mode, the Server authoritatively validates role, life state, range, and lock
-        /// ownership, and computes completion itself without trusting client flags.
         /// </summary>
         public bool AdvanceRepairStep(PlayerController player, out bool isStationCompleted)
         {
             isStationCompleted = false;
+            if (!IsActiveForMatch)
+            {
+                return false;
+            }
+
             if (IsCompleted)
             {
                 isStationCompleted = true;
@@ -282,7 +314,6 @@ namespace TheLastSignal.Entities.Environment
                 }
                 else
                 {
-                    // Client only notifies step completion; Server independently verifies role & computes finished!
                     AdvanceStepRpc();
                     isStationCompleted = predictedFinished;
                 }
@@ -324,7 +355,7 @@ namespace TheLastSignal.Entities.Environment
         private void ClaimLockRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (IsCompleted) return;
+            if (IsCompleted || !IsActiveForMatch) return;
 
             if (!TryGetValidatedSender(sender, out _))
             {
@@ -350,15 +381,11 @@ namespace TheLastSignal.Entities.Environment
             serverSessionStartSteps.Remove(sender);
         }
 
-        /// <summary>
-        /// Server-authoritative step progression. Never accepts client-supplied step counts or completion flags.
-        /// Validates sender is a living Survivor (not Monster, not Downed/Dead), in range, and holds the station lock.
-        /// </summary>
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void AdvanceStepRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (IsCompleted) return;
+            if (IsCompleted || !IsActiveForMatch) return;
 
             if (!TryGetValidatedSender(sender, out PlayerController requester))
             {
@@ -400,7 +427,7 @@ namespace TheLastSignal.Entities.Environment
 
         public void RequestRepair(PlayerController requester)
         {
-            if (IsCompleted) return;
+            if (IsCompleted || !IsActiveForMatch) return;
 
             if (!IsEligibleLivingSurvivor(requester, out string reason))
             {
@@ -423,7 +450,7 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void CompleteRepair()
         {
-            if (IsCompleted) return;
+            if (IsCompleted || !IsActiveForMatch) return;
 
             if (IsSpawned)
             {
@@ -454,13 +481,16 @@ namespace TheLastSignal.Entities.Environment
         }
 
         /// <summary>
-        /// Resets this station back to broken/unrepaired state for a new match/session restart.
+        /// Configures this station for a newly started match: resets all progress,
+        /// marks whether it is one of the randomly chosen active repair spots, and assigns a random minigame seed.
         /// </summary>
-        public void ServerResetStation()
+        public void ServerConfigureForMatch(bool active, int randomSeed)
         {
             hasNotifiedCompletion = false;
             engineerSessionStartSteps = -1;
             serverSessionStartSteps.Clear();
+            offlineActiveForMatch = active;
+            offlinePlaylistSeed = randomSeed;
 
             if (IsSpawned)
             {
@@ -469,6 +499,8 @@ namespace TheLastSignal.Entities.Environment
                 completed.Value = false;
                 completedSteps.Value = 0;
                 activeRepairerClientId.Value = ulong.MaxValue;
+                isActiveForMatch.Value = active;
+                playlistSeed.Value = randomSeed;
             }
             else
             {
@@ -480,12 +512,23 @@ namespace TheLastSignal.Entities.Environment
             }
 
             lightZone?.ServerSetLit(false);
+            ApplyMatchVisualAndPlaylist(active, randomSeed);
+        }
+
+        /// <summary>
+        /// Resets this station back to broken/unrepaired state while keeping its current match active flag.
+        /// </summary>
+        public void ServerResetStation()
+        {
+            ServerConfigureForMatch(offlineActiveForMatch, offlinePlaylistSeed);
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void RequestRepairRpc(RpcParams rpcParams = default)
         {
             ulong senderId = rpcParams.Receive.SenderClientId;
+            if (IsCompleted || !IsActiveForMatch) return;
+
             if (!TryGetValidatedSender(senderId, out PlayerController requester))
             {
                 Debug.LogWarning($"[StationRepair] Rejecting RequestRepairRpc on '{taskLocation.StationDisplayName}' from client {senderId}: invalid state/role/range.");
@@ -497,7 +540,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void ApplyRepair(PlayerController requester)
         {
-            if (IsCompleted) return;
+            if (IsCompleted || !IsActiveForMatch) return;
 
             float multiplier = 1f;
             if (requester != null && requester.TryGetComponent(out PlayerRole role) && role.Data != null)
@@ -551,6 +594,8 @@ namespace TheLastSignal.Entities.Environment
         private bool TryGetValidatedSender(ulong clientId, out PlayerController requester)
         {
             requester = null;
+            if (!IsActiveForMatch) return false;
+
             if (!TryResolveLivingSurvivorByClientId(clientId, out requester))
             {
                 return false;
@@ -619,11 +664,29 @@ namespace TheLastSignal.Entities.Environment
             ApplyCompletionVisual(current);
         }
 
+        private void HandleActiveForMatchChanged(bool previous, bool current)
+        {
+            ApplyMatchVisualAndPlaylist(current, PlaylistSeed);
+        }
+
+        private void HandlePlaylistSeedChanged(int previous, int current)
+        {
+            ApplyMatchVisualAndPlaylist(IsActiveForMatch, current);
+        }
+
         private void ApplyCompletionVisual(bool isCompleted)
         {
             if (taskLocation != null)
             {
                 taskLocation.SetCompleted(isCompleted);
+            }
+        }
+
+        private void ApplyMatchVisualAndPlaylist(bool active, int seed)
+        {
+            if (taskLocation != null)
+            {
+                taskLocation.ApplyMatchConfiguration(active, seed);
             }
         }
     }

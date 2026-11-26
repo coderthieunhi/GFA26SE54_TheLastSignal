@@ -1,9 +1,12 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
 using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Entities;
 using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.UI
@@ -11,7 +14,8 @@ namespace TheLastSignal.UI
     /// <summary>
     /// Dedicated ScreenSpaceOverlay HUD providing:
     /// 1. Bottom-Right Survivor Role & Active Ability Panel (Logistics [Q] EMP Stun, Engineer, Drone Operator).
-    /// 2. Top-Center Shared Machine Repair Progress Counter (e.g. "MACHINES REPAIRED: 2 / 6" + Exits Unlocked banner).
+    /// 2. Top-Center Shared Machine Repair Progress Counter + remaining station names.
+    /// 3. Screen-edge directional Repair Waypoint Icons pointing Survivors toward active stations (and Exits when unlocked).
     /// Strictly visual (ARCHITECTURE_RULES.md Rule 2); disabled on DedicatedServer.
     /// </summary>
     public class SurvivorRoleHUD : MonoBehaviour
@@ -32,7 +36,19 @@ namespace TheLastSignal.UI
         private RectTransform repairPanelRect;
         private Image repairAccentLine;
         private TextMeshProUGUI repairCounterText;
+        private TextMeshProUGUI repairTargetsListText;
         private Image repairProgressFill;
+
+        // Screen-edge Repair Waypoint Icons
+        private class WaypointMarker
+        {
+            public GameObject root;
+            public RectTransform rect;
+            public Image iconImage;
+            public TextMeshProUGUI distanceText;
+        }
+        private readonly List<WaypointMarker> waypointPool = new List<WaypointMarker>();
+        private Transform waypointContainer;
 
         private PlayerController localPlayer;
         private PlayerRole localRole;
@@ -107,14 +123,16 @@ namespace TheLastSignal.UI
                 {
                     if (repairPanelRect != null)
                     {
-                        // Offset below ShadeHUDOverlay TopBar when playing as The Shade
                         repairPanelRect.anchoredPosition = new Vector2(0f, isMonster ? -68f : -18f);
                     }
-                    RefreshRepairProgressDisplay();
+                    RefreshRepairProgressDisplay(isMonster);
                 }
             }
 
-            // 2. Update Role & Ability HUD (Bottom-Right, Survivors only)
+            // 2. Update Screen-Edge Waypoint Icons (Survivors only, outside Drone)
+            UpdateObjectiveWaypoints(!isMonster && !isPilotingDrone && localPlayer != null);
+
+            // 3. Update Role & Ability HUD (Bottom-Right, Survivors only)
             if (rolePanel == null) return;
 
             bool shouldShowRole = localPlayer != null && !isMonster && !isPilotingDrone;
@@ -137,7 +155,7 @@ namespace TheLastSignal.UI
             RefreshRoleDisplay();
         }
 
-        private void RefreshRepairProgressDisplay()
+        private void RefreshRepairProgressDisplay(bool isMonster)
         {
             int repaired = 0;
             int required = 6;
@@ -183,6 +201,186 @@ namespace TheLastSignal.UI
                     repairCounterText.text = $"<b><color=#E2E8F0>MACHINES REPAIRED:</color> <color=#00E5FF>{repaired} / {required}</color></b>";
                 }
             }
+
+            if (repairTargetsListText != null)
+            {
+                if (isMonster || exitsUnlocked)
+                {
+                    repairTargetsListText.gameObject.SetActive(false);
+                }
+                else
+                {
+                    repairTargetsListText.gameObject.SetActive(true);
+                    List<string> remainingNames = new List<string>();
+                    var stations = TaskLocation.AllStations;
+                    for (int i = 0; i < stations.Count; i++)
+                    {
+                        TaskLocation s = stations[i];
+                        if (s != null && s.HasStationRepair && s.IsActiveForMatch && !s.IsCompleted)
+                        {
+                            remainingNames.Add(s.StationDisplayName);
+                        }
+                    }
+
+                    repairTargetsListText.text = remainingNames.Count > 0
+                        ? $"<color=#FBBF24>NEED REPAIR:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>"
+                        : string.Empty;
+                }
+            }
+        }
+
+        private void UpdateObjectiveWaypoints(bool visible)
+        {
+            if (waypointContainer == null) return;
+
+            if (!visible)
+            {
+                for (int i = 0; i < waypointPool.Count; i++)
+                {
+                    if (waypointPool[i].root.activeSelf) waypointPool[i].root.SetActive(false);
+                }
+                return;
+            }
+
+            UnityEngine.Camera cam = UnityEngine.Camera.main;
+            if (cam == null) return;
+
+            bool exitsUnlocked = GameManager.Instance != null && GameManager.Instance.AreEmergencyExitsUnlocked;
+            Vector2 playerPos = localPlayer.transform.position;
+            int usedMarkers = 0;
+
+            if (exitsUnlocked)
+            {
+                ExitZone[] exits = FindObjectsByType<ExitZone>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < exits.Length; i++)
+                {
+                    if (exits[i] == null) continue;
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, exits[i].transform.position, isExit: true);
+                }
+            }
+            else
+            {
+                var stations = TaskLocation.AllStations;
+                for (int i = 0; i < stations.Count; i++)
+                {
+                    TaskLocation st = stations[i];
+                    if (st == null || !st.HasStationRepair || !st.IsActiveForMatch || st.IsCompleted)
+                    {
+                        continue;
+                    }
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, st.transform.position, isExit: false);
+                }
+            }
+
+            for (int i = usedMarkers; i < waypointPool.Count; i++)
+            {
+                if (waypointPool[i].root.activeSelf) waypointPool[i].root.SetActive(false);
+            }
+        }
+
+        private void PlaceWaypointIfOffscreen(int poolIndex, UnityEngine.Camera cam, Vector2 playerPos, Vector3 worldPos, bool isExit)
+        {
+            Vector3 vp = cam.WorldToViewportPoint(worldPos);
+            bool inFront = vp.z > 0f;
+
+            // If target is already clearly visible on screen, let the world icon highlight it without HUD clutter
+            if (inFront && vp.x >= 0.06f && vp.x <= 0.94f && vp.y >= 0.08f && vp.y <= 0.90f)
+            {
+                if (poolIndex < waypointPool.Count && waypointPool[poolIndex].root.activeSelf)
+                {
+                    waypointPool[poolIndex].root.SetActive(false);
+                }
+                return;
+            }
+
+            WaypointMarker marker = GetOrCreateWaypointMarker(poolIndex);
+            marker.root.SetActive(true);
+
+            if (!inFront)
+            {
+                vp.x = 1f - vp.x;
+                vp.y = 1f - vp.y;
+            }
+
+            Vector2 dirFromCenter = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
+            if (dirFromCenter.sqrMagnitude < 0.0001f) dirFromCenter = Vector2.up;
+
+            // Project ray onto clamped viewport box [0.04..0.96, 0.09..0.88]
+            float scaleX = Mathf.Abs(dirFromCenter.x) > 0.0001f ? 0.45f / Mathf.Abs(dirFromCenter.x) : 99f;
+            float scaleY = Mathf.Abs(dirFromCenter.y) > 0.0001f ? 0.38f / Mathf.Abs(dirFromCenter.y) : 99f;
+            float scale = Mathf.Min(scaleX, scaleY);
+            Vector2 clampedVp = new Vector2(
+                Mathf.Clamp(0.5f + dirFromCenter.x * scale, 0.04f, 0.96f),
+                Mathf.Clamp(0.5f + dirFromCenter.y * scale, 0.09f, 0.88f)
+            );
+
+            marker.rect.anchorMin = clampedVp;
+            marker.rect.anchorMax = clampedVp;
+            marker.rect.anchoredPosition = Vector2.zero;
+
+            if (isExit)
+            {
+                marker.iconImage.sprite = TaskLocation.GetCheckIconSprite();
+                marker.iconImage.color = ColorGreen;
+                marker.distanceText.text = $"EXIT\n{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.color = new Color(0.55f, 1.0f, 0.70f, 1f);
+            }
+            else
+            {
+                marker.iconImage.sprite = TaskLocation.GetWrenchIconSprite();
+                float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 5f + poolIndex);
+                marker.iconImage.color = new Color(1f, 0.92f, 0.7f, pulse);
+                marker.distanceText.text = $"{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.color = new Color(1.0f, 0.82f, 0.30f, 1f);
+            }
+        }
+
+        private WaypointMarker GetOrCreateWaypointMarker(int index)
+        {
+            while (waypointPool.Count <= index)
+            {
+                GameObject go = new GameObject($"RepairWaypoint_{waypointPool.Count}", typeof(RectTransform));
+                go.transform.SetParent(waypointContainer, false);
+                RectTransform rt = go.GetComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(36f, 44f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+
+                GameObject iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+                iconGo.transform.SetParent(go.transform, false);
+                RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+                iconRt.anchorMin = new Vector2(0.5f, 1f);
+                iconRt.anchorMax = new Vector2(0.5f, 1f);
+                iconRt.pivot = new Vector2(0.5f, 1f);
+                iconRt.anchoredPosition = Vector2.zero;
+                iconRt.sizeDelta = new Vector2(26f, 26f);
+                Image img = iconGo.GetComponent<Image>();
+                img.raycastTarget = false;
+
+                GameObject distGo = new GameObject("Distance", typeof(RectTransform), typeof(TextMeshProUGUI));
+                distGo.transform.SetParent(go.transform, false);
+                RectTransform dRt = distGo.GetComponent<RectTransform>();
+                dRt.anchorMin = new Vector2(0.5f, 0f);
+                dRt.anchorMax = new Vector2(0.5f, 0f);
+                dRt.pivot = new Vector2(0.5f, 0f);
+                dRt.anchoredPosition = Vector2.zero;
+                dRt.sizeDelta = new Vector2(54f, 18f);
+                TextMeshProUGUI txt = distGo.GetComponent<TextMeshProUGUI>();
+                txt.fontSize = 10.5f;
+                txt.fontStyle = FontStyles.Bold;
+                txt.alignment = TextAlignmentOptions.Center;
+                txt.raycastTarget = false;
+
+                go.SetActive(false);
+                waypointPool.Add(new WaypointMarker
+                {
+                    root = go,
+                    rect = rt,
+                    iconImage = img,
+                    distanceText = txt
+                });
+            }
+
+            return waypointPool[index];
         }
 
         private void BindLocalPlayerIfNeeded()
@@ -379,6 +577,18 @@ namespace TheLastSignal.UI
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
 
+            if (waypointContainer == null)
+            {
+                GameObject wpObj = new GameObject("Waypoint_Container", typeof(RectTransform));
+                wpObj.transform.SetParent(transform, false);
+                RectTransform wpRt = wpObj.GetComponent<RectTransform>();
+                wpRt.anchorMin = Vector2.zero;
+                wpRt.anchorMax = Vector2.one;
+                wpRt.offsetMin = Vector2.zero;
+                wpRt.offsetMax = Vector2.zero;
+                waypointContainer = wpObj.transform;
+            }
+
             BuildRepairProgressPanel();
             BuildRolePanel();
         }
@@ -395,7 +605,7 @@ namespace TheLastSignal.UI
             repairPanelRect.anchorMax = new Vector2(0.5f, 1f);
             repairPanelRect.pivot = new Vector2(0.5f, 1f);
             repairPanelRect.anchoredPosition = new Vector2(0f, -18f);
-            repairPanelRect.sizeDelta = new Vector2(460f, 44f);
+            repairPanelRect.sizeDelta = new Vector2(640f, 62f);
 
             Image panelBg = repairProgressPanel.AddComponent<Image>();
             panelBg.color = new Color(0.05f, 0.08f, 0.12f, 0.86f);
@@ -414,7 +624,7 @@ namespace TheLastSignal.UI
             acRt.anchoredPosition = Vector2.zero;
             acRt.sizeDelta = new Vector2(0f, 2f);
 
-            // Label
+            // Counter Label
             GameObject textObj = new GameObject("Repair_Counter_Text");
             textObj.transform.SetParent(repairProgressPanel.transform, false);
             repairCounterText = textObj.AddComponent<TextMeshProUGUI>();
@@ -426,8 +636,23 @@ namespace TheLastSignal.UI
             txtRt.anchorMin = new Vector2(0f, 1f);
             txtRt.anchorMax = new Vector2(1f, 1f);
             txtRt.pivot = new Vector2(0.5f, 1f);
-            txtRt.anchoredPosition = new Vector2(0f, -6f);
-            txtRt.sizeDelta = new Vector2(-20f, 20f);
+            txtRt.anchoredPosition = new Vector2(0f, -5f);
+            txtRt.sizeDelta = new Vector2(-20f, 18f);
+
+            // Active Targets List
+            GameObject targetsObj = new GameObject("Repair_Targets_Text");
+            targetsObj.transform.SetParent(repairProgressPanel.transform, false);
+            repairTargetsListText = targetsObj.AddComponent<TextMeshProUGUI>();
+            repairTargetsListText.fontSize = 10.5f;
+            repairTargetsListText.alignment = TextAlignmentOptions.Center;
+            repairTargetsListText.raycastTarget = false;
+            repairTargetsListText.text = string.Empty;
+            RectTransform tgRt = targetsObj.GetComponent<RectTransform>();
+            tgRt.anchorMin = new Vector2(0f, 1f);
+            tgRt.anchorMax = new Vector2(1f, 1f);
+            tgRt.pivot = new Vector2(0.5f, 1f);
+            tgRt.anchoredPosition = new Vector2(0f, -24f);
+            tgRt.sizeDelta = new Vector2(-20f, 18f);
 
             // Progress Bar Track
             GameObject trackObj = new GameObject("Repair_Bar_Track");

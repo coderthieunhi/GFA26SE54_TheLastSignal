@@ -496,12 +496,49 @@ namespace TheLastSignal.Core
 
             if (IsHostAuthoritative)
             {
-                StationRepair[] repairStations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
-                for (int i = 0; i < repairStations.Length; i++)
+                SelectRandomRepairStationsForMatch();
+            }
+        }
+
+        /// <summary>
+        /// Randomly selects up to RequiredRepairs (default 6) active repair stations for this match
+        /// and assigns each active station a fresh random seed for its minigame sequence.
+        /// Remaining stations enter standby (un-interactable, marker hidden).
+        /// </summary>
+        private void SelectRandomRepairStationsForMatch()
+        {
+            StationRepair[] stations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
+            if (stations == null || stations.Length == 0)
+            {
+                return;
+            }
+
+            System.Random rng = new System.Random(unchecked(Environment.TickCount ^ Guid.NewGuid().GetHashCode()));
+
+            // Fisher-Yates shuffle across all repair stations on the map
+            for (int i = stations.Length - 1; i > 0; i--)
+            {
+                int swapIdx = rng.Next(0, i + 1);
+                (stations[i], stations[swapIdx]) = (stations[swapIdx], stations[i]);
+            }
+
+            int activeTargetCount = Mathf.Min(stations.Length, RequiredRepairs);
+            List<string> activeNames = new List<string>(activeTargetCount);
+
+            for (int i = 0; i < stations.Length; i++)
+            {
+                if (stations[i] == null) continue;
+                bool isActive = i < activeTargetCount;
+                int randomSeed = rng.Next(1, int.MaxValue);
+                stations[i].ServerConfigureForMatch(isActive, randomSeed);
+
+                if (isActive && stations[i].TryGetComponent(out TaskLocation tl))
                 {
-                    repairStations[i].ServerResetStation();
+                    activeNames.Add(tl.StationDisplayName);
                 }
             }
+
+            Debug.Log($"<color=cyan>[GameManager]</color> Selected {activeNames.Count} random repair stations for this match: {string.Join(", ", activeNames)}");
         }
 
         private void InitializeGame()

@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.UI.Tasks;
@@ -56,15 +58,29 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private Color activeColor = Color.white;
         [SerializeField] private Color completedColor = new Color(0.3f, 1f, 0.5f, 0.8f);
 
+        private bool isActiveForMatch = true;
+        private bool hasStationRepair;
+        private GameObject worldIconObject;
+        private SpriteRenderer worldIconRenderer;
+        private Light2D worldIconLight;
+
+        private static Sprite cachedWrenchSprite;
+        private static Sprite cachedCheckSprite;
+
+        public static readonly List<TaskLocation> AllStations = new List<TaskLocation>();
+
         public string StationId => stationId;
         public string StationDisplayName => stationDisplayName;
         public TaskStationType StationType => stationType;
         public bool IsCompleted => isCompleted;
+        public bool IsActiveForMatch => isActiveForMatch;
+        public bool HasStationRepair => hasStationRepair;
 
         public string InteractionPrompt
         {
             get
             {
+                if (!isActiveForMatch) return string.Empty;
                 if (isCompleted) return $"{stationDisplayName} (Finished)";
 
                 if (TryGetComponent(out StationRepair repair))
@@ -88,7 +104,7 @@ namespace TheLastSignal.Entities.Environment
 
         public bool CanInteract(PlayerController player)
         {
-            if (isCompleted || player == null) return false;
+            if (!isActiveForMatch || isCompleted || player == null) return false;
 
             // Block The Shade (Monster) and Downed/Dead Survivors from repairing machines (F-06 / DS-02b)
             if (player.IsMonster) return false;
@@ -104,13 +120,248 @@ namespace TheLastSignal.Entities.Environment
             return true;
         }
 
+        private void OnEnable()
+        {
+            if (!AllStations.Contains(this))
+            {
+                AllStations.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            AllStations.Remove(this);
+        }
+
         private void Awake()
         {
+            hasStationRepair = GetComponent<StationRepair>() != null;
             if (markerRenderer == null)
             {
                 markerRenderer = GetComponentInChildren<SpriteRenderer>();
             }
             EnsureSubTasksPlaylist(forceReshuffle: true);
+            EnsureWorldRepairIcon();
+        }
+
+        private void Update()
+        {
+            UpdateWorldRepairIconVisual();
+        }
+
+        private void EnsureWorldRepairIcon()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer || !hasStationRepair || worldIconObject != null)
+            {
+                return;
+            }
+
+            worldIconObject = new GameObject("RepairObjectiveIcon");
+            worldIconObject.transform.SetParent(transform, false);
+            worldIconObject.transform.localPosition = new Vector3(0f, 0.72f, -0.05f);
+
+            worldIconRenderer = worldIconObject.AddComponent<SpriteRenderer>();
+            worldIconRenderer.sprite = GetWrenchIconSprite();
+            worldIconRenderer.sortingLayerName = SortingLayer.NameToID("OverheadUI") != 0 ? "OverheadUI" : "Characters";
+            worldIconRenderer.sortingOrder = 450;
+
+            worldIconLight = worldIconObject.AddComponent<Light2D>();
+            worldIconLight.lightType = Light2D.LightType.Point;
+            worldIconLight.color = new Color(1.0f, 0.72f, 0.12f, 1.0f);
+            worldIconLight.intensity = 0.55f;
+            worldIconLight.pointLightInnerRadius = 0.15f;
+            worldIconLight.pointLightOuterRadius = 1.65f;
+            worldIconLight.falloffIntensity = 0.75f;
+
+            UpdateWorldRepairIconVisual();
+        }
+
+        private void UpdateWorldRepairIconVisual()
+        {
+            if (worldIconObject == null || GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
+            bool shouldShow = hasStationRepair && isActiveForMatch;
+            if (worldIconObject.activeSelf != shouldShow)
+            {
+                worldIconObject.SetActive(shouldShow);
+            }
+
+            if (!shouldShow) return;
+
+            if (isCompleted)
+            {
+                if (worldIconRenderer != null)
+                {
+                    worldIconRenderer.sprite = GetCheckIconSprite();
+                    worldIconRenderer.color = new Color(0.25f, 1.0f, 0.50f, 0.92f);
+                }
+                worldIconObject.transform.localPosition = new Vector3(0f, 0.64f, -0.05f);
+                worldIconObject.transform.localScale = Vector3.one * 0.90f;
+                if (worldIconLight != null)
+                {
+                    worldIconLight.color = new Color(0.20f, 1.0f, 0.45f, 1.0f);
+                    worldIconLight.intensity = 0.35f;
+                }
+            }
+            else
+            {
+                float bob = Mathf.Sin(Time.time * 3.4f) * 0.08f;
+                float pulse = 0.94f + 0.08f * Mathf.Sin(Time.time * 4.5f);
+                worldIconObject.transform.localPosition = new Vector3(0f, 0.72f + bob, -0.05f);
+                worldIconObject.transform.localScale = Vector3.one * pulse;
+
+                if (worldIconRenderer != null)
+                {
+                    worldIconRenderer.sprite = GetWrenchIconSprite();
+                    worldIconRenderer.color = Color.white;
+                }
+                if (worldIconLight != null)
+                {
+                    worldIconLight.color = new Color(1.0f, 0.72f, 0.12f, 1.0f);
+                    worldIconLight.intensity = 0.45f + 0.22f * Mathf.Sin(Time.time * 4.5f);
+                }
+            }
+        }
+
+        public static Sprite GetWrenchIconSprite()
+        {
+            if (cachedWrenchSprite != null) return cachedWrenchSprite;
+
+            const int size = 24;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+
+            Color clear = new Color(0, 0, 0, 0);
+            Color outline = new Color(0.10f, 0.08f, 0.02f, 0.95f);
+            Color badgeBg = new Color(0.12f, 0.14f, 0.18f, 0.92f);
+            Color amber = new Color(1.0f, 0.76f, 0.10f, 1.0f);
+            Color goldHighlight = new Color(1.0f, 0.95f, 0.65f, 1.0f);
+
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float manhattan = Mathf.Abs(x - half) + Mathf.Abs(y - half);
+                    if (manhattan <= 11.2f && manhattan >= 9.6f)
+                    {
+                        tex.SetPixel(x, y, amber);
+                    }
+                    else if (manhattan < 9.6f)
+                    {
+                        tex.SetPixel(x, y, badgeBg);
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, clear);
+                    }
+                }
+            }
+
+            // Crisp diagonal wrench glyph inside badge
+            string[] glyph = new string[]
+            {
+                "............",
+                ".......###..",
+                "......##.##.",
+                "......##....",
+                ".....####...",
+                "....###.....",
+                "...###......",
+                "..###.......",
+                ".###........",
+                ".##.........",
+                "..#.........",
+                "............"
+            };
+            int offset = (size - 12) / 2;
+            for (int row = 0; row < 12; row++)
+            {
+                string line = glyph[11 - row];
+                for (int col = 0; col < 12; col++)
+                {
+                    if (line[col] == '#')
+                    {
+                        int px = offset + col;
+                        int py = offset + row;
+                        tex.SetPixel(px, py, (row >= 8) ? goldHighlight : amber);
+                        if (px > 0 && tex.GetPixel(px - 1, py).a < 0.99f) tex.SetPixel(px - 1, py, outline);
+                    }
+                }
+            }
+
+            tex.Apply();
+            cachedWrenchSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 28f);
+            return cachedWrenchSprite;
+        }
+
+        public static Sprite GetCheckIconSprite()
+        {
+            if (cachedCheckSprite != null) return cachedCheckSprite;
+
+            const int size = 24;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+
+            Color clear = new Color(0, 0, 0, 0);
+            Color badgeBg = new Color(0.06f, 0.16f, 0.10f, 0.92f);
+            Color green = new Color(0.18f, 0.92f, 0.45f, 1.0f);
+
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x, y), new Vector2(half, half));
+                    if (dist <= 11f && dist >= 9.2f)
+                    {
+                        tex.SetPixel(x, y, green);
+                    }
+                    else if (dist < 9.2f)
+                    {
+                        tex.SetPixel(x, y, badgeBg);
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, clear);
+                    }
+                }
+            }
+
+            string[] glyph = new string[]
+            {
+                "............",
+                "..........#.",
+                ".........##.",
+                "........##..",
+                ".......##...",
+                ".#....##....",
+                ".##..##.....",
+                "..####......",
+                "...##.......",
+                "............",
+                "............",
+                "............"
+            };
+            int offset = (size - 12) / 2;
+            for (int row = 0; row < 12; row++)
+            {
+                string line = glyph[11 - row];
+                for (int col = 0; col < 12; col++)
+                {
+                    if (line[col] == '#')
+                    {
+                        tex.SetPixel(offset + col, offset + row, green);
+                    }
+                }
+            }
+
+            tex.Apply();
+            cachedCheckSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 28f);
+            return cachedCheckSprite;
         }
 
         public void Initialize(string id, string displayName, TaskStationType type)
@@ -123,9 +374,36 @@ namespace TheLastSignal.Entities.Environment
         }
 
         /// <summary>
-        /// Generates a deterministic non-repeating sequence of 5 minigames for this station.
+        /// Applies per-match active state (selected among random active stations) and reshuffles minigames cleanly.
         /// </summary>
-        private void EnsureSubTasksPlaylist(bool forceReshuffle = false)
+        public void ApplyMatchConfiguration(bool active, int randomSeed)
+        {
+            isActiveForMatch = active;
+            if (markerRenderer == null)
+            {
+                markerRenderer = GetComponentInChildren<SpriteRenderer>();
+            }
+
+            if (markerRenderer != null)
+            {
+                markerRenderer.enabled = active;
+                if (active)
+                {
+                    markerRenderer.color = isCompleted ? completedColor : activeColor;
+                }
+            }
+
+            if (active && randomSeed != 0)
+            {
+                EnsureSubTasksPlaylist(forceReshuffle: true, customSeed: randomSeed);
+            }
+        }
+
+        /// <summary>
+        /// Generates a randomized non-repeating sequence across all 8 minigames for this station.
+        /// Uses the provided match seed (for multiplayer sync) or a fresh true random seed per session.
+        /// </summary>
+        private void EnsureSubTasksPlaylist(bool forceReshuffle = false, int? customSeed = null)
         {
             if (!forceReshuffle && subTasksPlaylist != null && subTasksPlaylist.Count >= 8) return;
 
@@ -141,27 +419,15 @@ namespace TheLastSignal.Entities.Environment
                 TaskMinigameType.CipherRingAlignment
             };
 
-            // Deterministic stable shuffle based on stationId polynomial hash
-            int seed = GetStableHash(!string.IsNullOrEmpty(stationId) ? stationId : stationDisplayName);
+            int seed = (customSeed.HasValue && customSeed.Value != 0)
+                ? customSeed.Value
+                : unchecked(System.Environment.TickCount ^ Guid.NewGuid().GetHashCode());
+
             System.Random rng = new System.Random(seed);
             for (int i = 0; i < subTasksPlaylist.Count; i++)
             {
                 int r = rng.Next(i, subTasksPlaylist.Count);
                 (subTasksPlaylist[i], subTasksPlaylist[r]) = (subTasksPlaylist[r], subTasksPlaylist[i]);
-            }
-        }
-
-        private static int GetStableHash(string str)
-        {
-            if (string.IsNullOrEmpty(str)) return 42;
-            unchecked
-            {
-                int hash = 17;
-                for (int i = 0; i < str.Length; i++)
-                {
-                    hash = hash * 31 + str[i];
-                }
-                return Mathf.Abs(hash);
             }
         }
 
@@ -470,6 +736,7 @@ namespace TheLastSignal.Entities.Environment
             isCompleted = completed;
             if (markerRenderer != null)
             {
+                markerRenderer.enabled = isActiveForMatch;
                 markerRenderer.color = completed ? completedColor : activeColor;
             }
         }
