@@ -22,6 +22,7 @@ namespace TheLastSignal.Entities.Player
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private float serverStunRemaining;
+        private float offlineStunRemaining;
         private bool offlineStunned;
 
         /// <summary>Raised on every peer whenever the stun flag changes (not every tick).</summary>
@@ -56,9 +57,19 @@ namespace TheLastSignal.Entities.Player
                     isStunned.Value = false;
                 }
             }
+            else if (offlineStunned)
+            {
+                offlineStunRemaining -= Time.deltaTime;
+                if (offlineStunRemaining <= 0f)
+                {
+                    offlineStunned = false;
+                    offlineStunRemaining = 0f;
+                    OnStunStateChanged?.Invoke(false);
+                }
+            }
         }
 
-        /// <summary>Server-only. Applies (or refreshes) the stun for <paramref name="durationSeconds"/>.</summary>
+        /// <summary>Server-only (and offline fallback). Applies (or refreshes) the stun for <paramref name="durationSeconds"/>.</summary>
         public void ServerApplyStun(float durationSeconds)
         {
             if (IsNetworkSessionActive)
@@ -73,8 +84,13 @@ namespace TheLastSignal.Entities.Player
             }
             else
             {
+                bool wasStunned = offlineStunned;
+                offlineStunRemaining = Mathf.Max(offlineStunRemaining, durationSeconds);
                 offlineStunned = true;
-                OnStunStateChanged?.Invoke(true);
+                if (!wasStunned)
+                {
+                    OnStunStateChanged?.Invoke(true);
+                }
             }
         }
 

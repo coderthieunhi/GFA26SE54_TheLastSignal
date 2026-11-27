@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
 
@@ -48,6 +49,7 @@ namespace TheLastSignal.Entities.Environment
         [Header("Components")]
         [SerializeField] private BoxCollider2D physicalCollider;
         [SerializeField] private SpriteRenderer spriteRenderer;
+        [SerializeField] private ShadowCaster2D shadowCaster;
 
         [Header("Door Sprites")]
         [SerializeField] private Sprite closedSprite;
@@ -89,6 +91,11 @@ namespace TheLastSignal.Entities.Environment
             if (spriteRenderer == null)
             {
                 spriteRenderer = GetComponent<SpriteRenderer>();
+            }
+
+            if (shadowCaster == null)
+            {
+                shadowCaster = GetComponent<ShadowCaster2D>();
             }
 
             localState = initialState;
@@ -151,6 +158,7 @@ namespace TheLastSignal.Entities.Environment
             RegisterDoor();
             if (physicalCollider == null) physicalCollider = GetComponent<BoxCollider2D>();
             if (spriteRenderer == null) spriteRenderer = GetComponent<SpriteRenderer>();
+            if (shadowCaster == null) shadowCaster = GetComponent<ShadowCaster2D>();
             ApplyState();
         }
 
@@ -160,6 +168,7 @@ namespace TheLastSignal.Entities.Environment
             openSprite = open;
             if (physicalCollider == null) physicalCollider = GetComponent<BoxCollider2D>();
             if (spriteRenderer == null) spriteRenderer = GetComponent<SpriteRenderer>();
+            if (shadowCaster == null) shadowCaster = GetComponent<ShadowCaster2D>();
             ApplyState();
         }
 
@@ -246,6 +255,12 @@ namespace TheLastSignal.Entities.Environment
             }
         }
 
+        /// <summary>Restores the door back to its initial authored state on session restart.</summary>
+        public void ResetDoorState()
+        {
+            SetState(initialState);
+        }
+
         private void HandleNetworkStateChanged(DoorState previous, DoorState current)
         {
             ApplyState();
@@ -311,6 +326,12 @@ namespace TheLastSignal.Entities.Environment
                 // while still allowing the interaction system to detect and close it via [E].
                 physicalCollider.isTrigger = isOpen;
                 physicalCollider.enabled = true;
+            }
+
+            if (shadowCaster != null)
+            {
+                shadowCaster.castsShadows = !isOpen;
+                shadowCaster.enabled = !isOpen;
             }
 
             if (spriteRenderer != null)

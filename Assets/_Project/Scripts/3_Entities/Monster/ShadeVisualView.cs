@@ -16,30 +16,52 @@ namespace TheLastSignal.Entities.Monster
     /// 4. Dark matter shadow burst FX (FX_Shade_ShadowBurst) and afterimage trail on Shadow Dash.
     /// 5. Procedural spatial audio integration for slashes, flesh impacts, and shadow whooshes.
     /// </summary>
-    [RequireComponent(typeof(PlayerController))]
     public class ShadeVisualView : MonoBehaviour
     {
         private PlayerController controller;
         private SpriteRenderer bodyRenderer;
         private AudioSource audioSource;
 
+        // Optional AI control override (used in Offline Solo mode when Shade has no PlayerController)
+        private bool aiVisualControlled = false;
+        private Vector2 aiFacing = Vector2.down;
+        private bool aiMoving = false;
+        private bool aiStunnedVisual = false;
+
         private GameObject redEyesObject;
         private SpriteRenderer eyesRenderer;
         private Light2D predatorEyeLight;
         private Color originalBodyColor = Color.white;
+        private Vector3 baseScale = Vector3.one;
         private bool isShadeActive = false;
         private float animTimer = 0f;
+
+        // Runtime combat/dash visual state (LateUpdate respects these instead of overwriting)
+        private Color activeBodyColor = Color.white;
+        private float activeEyeIntensityScale = 1f;
+        private float skillPoseTimer = 0f;
+        private Vector2 skillPoseDir = Vector2.down;
+        private bool isDashingVisual = false;
+        private Coroutine slashMotionCoroutine;
+        private Coroutine dashDissolveCoroutine;
+        private Coroutine dashTrailCoroutine;
 
         // Cached Sprite Assets
         private readonly Dictionary<string, Sprite> idleSprites = new Dictionary<string, Sprite>();
         private readonly Dictionary<string, Sprite[]> runSprites = new Dictionary<string, Sprite[]>();
         private static Sprite cachedClawFx;
         private static Sprite cachedBurstFx;
+        private static Sprite cachedShadowRingFx;
+        private static Sprite cachedShadowWispFx;
         private static Sprite[] cachedBloodFx;
+        private static readonly List<GameObject> activeBloodDecals = new List<GameObject>();
+        private bool aiAudioConfigured = false;
+        private float lastStepCueTime = -10f;
 
         private void Awake()
         {
             controller = GetComponent<PlayerController>();
+            baseScale = transform.localScale.sqrMagnitude > 0.0001f ? transform.localScale : Vector3.one;
             bodyRenderer = GetComponentInChildren<SpriteRenderer>();
             if (bodyRenderer != null)
             {
@@ -56,6 +78,36 @@ namespace TheLastSignal.Entities.Monster
 
             LoadShadeSprites();
             EnsureEyesHierarchy();
+        }
+
+        private void OnDisable()
+        {
+            ResetActiveSkillVisuals();
+        }
+
+        private void ResetActiveSkillVisuals()
+        {
+            if (slashMotionCoroutine != null)
+            {
+                StopCoroutine(slashMotionCoroutine);
+                slashMotionCoroutine = null;
+            }
+            if (dashDissolveCoroutine != null)
+            {
+                StopCoroutine(dashDissolveCoroutine);
+                dashDissolveCoroutine = null;
+            }
+            if (dashTrailCoroutine != null)
+            {
+                StopCoroutine(dashTrailCoroutine);
+                dashTrailCoroutine = null;
+            }
+
+            isDashingVisual = false;
+            skillPoseTimer = 0f;
+            activeBodyColor = Color.white;
+            activeEyeIntensityScale = 1f;
+            transform.localScale = baseScale;
         }
 
         private void LoadShadeSprites()
@@ -163,42 +215,206 @@ namespace TheLastSignal.Entities.Monster
             redEyesObject.SetActive(false);
         }
 
+        public void SetAiState(Vector2 facing, bool moving, bool isStunned)
+        {
+            if (!aiAudioConfigured)
+            {
+                aiAudioConfigured = true;
+                ConfigureAudioForAI();
+            }
+
+            aiVisualControlled = true;
+            if (facing.sqrMagnitude > 0.001f)
+            {
+                aiFacing = facing.normalized;
+            }
+            aiMoving = moving;
+            aiStunnedVisual = isStunned;
+
+            if (!isShadeActive)
+            {
+                SetShadeAppearance(true);
+            }
+        }
+
+        public void ConfigureAudioForAI()
+        {
+            if (audioSource == null) return;
+            audioSource.spatialBlend = 1.0f;
+            audioSource.rolloffMode = AudioRolloffMode.Linear;
+            audioSource.minDistance = 1.8f;
+            audioSource.maxDistance = 16.0f;
+        }
+
+        public void CancelSkillVisuals()
+        {
+            ResetActiveSkillVisuals();
+        }
+
+        public void TriggerDetectionAlert()
+        {
+            if (audioSource != null)
+            {
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetShadeGrowlClip(), 0.42f);
+            }
+        }
+
+        public void PlayProximityStepCue(bool stalking)
+        {
+            if (audioSource == null) return;
+            float interval = stalking ? 0.42f : 0.68f;
+            if (Time.time - lastStepCueTime < interval) return;
+            lastStepCueTime = Time.time;
+
+            float originalPitch = audioSource.pitch;
+            audioSource.pitch = stalking ? UnityEngine.Random.Range(0.75f, 0.90f) : UnityEngine.Random.Range(0.62f, 0.72f);
+            audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), stalking ? 0.22f : 0.14f);
+            audioSource.pitch = originalPitch;
+        }
+
+        public void TriggerDoorScratchFeedback(Vector2 doorDir)
+        {
+            if (audioSource != null)
+            {
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), 0.78f);
+            }
+
+            Vector2 dir = doorDir.sqrMagnitude > 0.001f ? doorDir.normalized : aiFacing;
+            if (dir.sqrMagnitude > 0.001f)
+            {
+                aiFacing = dir;
+                skillPoseDir = dir;
+                skillPoseTimer = 0.22f;
+                ApplyImmediateSkillSprite(dir);
+                SpawnDoorScratchSparks(dir);
+            }
+        }
+
+        private void SpawnDoorScratchSparks(Vector2 doorDir)
+        {
+            GameObject sparkGo = new GameObject("FX_DoorScratch");
+            sparkGo.transform.position = (Vector2)transform.position + doorDir * 0.58f;
+            float baseAngle = (Mathf.Atan2(doorDir.y, doorDir.x) * Mathf.Rad2Deg) - 90f;
+            sparkGo.transform.rotation = Quaternion.Euler(0f, 0f, baseAngle + UnityEngine.Random.Range(-18f, 18f));
+
+            SpriteRenderer sr = sparkGo.AddComponent<SpriteRenderer>();
+            sr.sprite = cachedClawFx != null ? cachedClawFx : GetClawSlashFallbackSprite();
+            sr.sortingLayerName = GetBodySortingLayer();
+            sr.sortingOrder = GetBodySortingOrder() + 5;
+            sr.color = new Color(1.0f, 0.55f, 0.22f, 0.92f);
+
+            Light2D sparkLight = sparkGo.AddComponent<Light2D>();
+            sparkLight.lightType = Light2D.LightType.Point;
+            sparkLight.color = new Color(1.0f, 0.45f, 0.15f, 1.0f);
+            sparkLight.intensity = 1.6f;
+            sparkLight.pointLightInnerRadius = 0.15f;
+            sparkLight.pointLightOuterRadius = 1.6f;
+            sparkLight.falloffIntensity = 0.7f;
+
+            StartCoroutine(AnimateDoorScratchCoroutine(sparkGo, sr, sparkLight));
+        }
+
+        private IEnumerator AnimateDoorScratchCoroutine(GameObject go, SpriteRenderer sr, Light2D light)
+        {
+            float duration = 0.20f;
+            float elapsed = 0f;
+            Vector3 startScale = new Vector3(0.45f, 0.45f, 1f);
+            Vector3 endScale = new Vector3(0.76f, 0.76f, 1f);
+            Color c = sr.color;
+            float startInt = light != null ? light.intensity : 0f;
+
+            while (elapsed < duration)
+            {
+                if (go == null || sr == null) yield break;
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                go.transform.localScale = Vector3.Lerp(startScale, endScale, t);
+                sr.color = new Color(c.r, c.g, c.b, Mathf.Lerp(c.a, 0f, t));
+                if (light != null) light.intensity = Mathf.Lerp(startInt, 0f, t);
+                yield return null;
+            }
+
+            if (go != null) Destroy(go);
+        }
+
+        public void TriggerAttackTelegraphFeedback(Vector2 aimDir, bool isDash)
+        {
+            if (aimDir.sqrMagnitude > 0.001f)
+            {
+                skillPoseDir = aimDir.normalized;
+                skillPoseTimer = isDash ? 0.30f : 0.24f;
+                ApplyImmediateSkillSprite(skillPoseDir);
+            }
+
+            if (audioSource != null)
+            {
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), isDash ? 0.65f : 0.45f);
+            }
+
+            if (!isDashingVisual)
+            {
+                transform.localScale = new Vector3(baseScale.x * 0.90f, baseScale.y * 1.10f, baseScale.z);
+                activeEyeIntensityScale = 1.6f;
+            }
+        }
+
         private void Update()
         {
-            if (controller == null) return;
+            if (!aiVisualControlled && controller == null) return;
 
-            bool shouldBeShade = controller.IsMonster;
+            bool shouldBeShade = aiVisualControlled || (controller != null && controller.IsMonster);
             if (shouldBeShade != isShadeActive)
             {
                 SetShadeAppearance(shouldBeShade);
             }
 
+            if (skillPoseTimer > 0f)
+            {
+                skillPoseTimer = Mathf.Max(0f, skillPoseTimer - Time.deltaTime);
+                if (skillPoseTimer <= 0f && !isDashingVisual)
+                {
+                    activeEyeIntensityScale = 1f;
+                    transform.localScale = baseScale;
+                }
+            }
+
             if (isShadeActive && redEyesObject != null && redEyesObject.activeSelf)
             {
-                // Align predator eye position slightly with facing direction
-                Vector2 facing = controller.FacingDirection;
+                Vector2 rawFacing = aiVisualControlled ? aiFacing : controller.FacingDirection;
+                Vector2 facing = (isDashingVisual || skillPoseTimer > 0f) ? skillPoseDir : rawFacing;
                 redEyesObject.transform.localPosition = new Vector3(facing.x * 0.14f, 0.38f + (facing.y * 0.08f), -0.05f);
 
-                // Menacing pulsing predator eye glow
+                // Menacing pulsing predator eye glow (dims when EMP stunned)
                 float pulse = 0.80f + (0.20f * Mathf.Sin(Time.time * 7f));
                 if (predatorEyeLight != null)
                 {
                     float dirFactor = facing.y > 0.5f ? 0.45f : 0.80f;
-                    predatorEyeLight.intensity = dirFactor * pulse;
+                    float stunDim = aiStunnedVisual ? 0.25f : 1.0f;
+                    predatorEyeLight.intensity = dirFactor * pulse * activeEyeIntensityScale * stunDim;
                 }
             }
         }
 
         private void LateUpdate()
         {
-            // Only override sprite animation when playing as The Shade
-            if (!isShadeActive || bodyRenderer == null || controller == null) return;
+            if (!isShadeActive || bodyRenderer == null) return;
+            if (!aiVisualControlled && controller == null) return;
 
-            string dirKey = ResolveDirectionKey(controller.FacingDirection);
+            Vector2 currentFacing = aiVisualControlled ? aiFacing : controller.FacingDirection;
+            bool isMovingNow = aiVisualControlled ? aiMoving : controller.IsMoving;
 
-            if (controller.IsMoving)
+            if (isDashingVisual || skillPoseTimer > 0f)
             {
-                // Advance running animation
+                string skillDirKey = ResolveDirectionKey(skillPoseDir);
+                Sprite actionSprite = ResolveActionPoseSprite(skillDirKey);
+                if (actionSprite != null)
+                {
+                    bodyRenderer.sprite = actionSprite;
+                }
+            }
+            else if (isMovingNow && !aiStunnedVisual)
+            {
+                string dirKey = ResolveDirectionKey(currentFacing);
                 animTimer += Time.deltaTime * 10f;
                 int frameIndex = Mathf.FloorToInt(animTimer) % 8;
 
@@ -214,15 +430,50 @@ namespace TheLastSignal.Entities.Monster
             }
             else
             {
-                // Idle breathing posture
+                string dirKey = ResolveDirectionKey(currentFacing);
                 if (idleSprites.TryGetValue(dirKey, out Sprite idleSprite))
                 {
                     bodyRenderer.sprite = idleSprite;
                 }
             }
 
-            // Render crisp, high-contrast obsidian carapace without darkening tint
-            bodyRenderer.color = Color.white;
+            // Preserve active skill tint/transparency or EMP stun flicker
+            if (aiStunnedVisual && !isDashingVisual)
+            {
+                float flash = Mathf.PingPong(Time.time * 10f, 1f);
+                bodyRenderer.color = Color.Lerp(new Color(0.45f, 0.85f, 1.0f, 1f), Color.white, flash);
+            }
+            else
+            {
+                bodyRenderer.color = activeBodyColor;
+            }
+        }
+
+        private void ApplyImmediateSkillSprite(Vector2 dir)
+        {
+            if (bodyRenderer == null) return;
+            Sprite s = ResolveActionPoseSprite(ResolveDirectionKey(dir));
+            if (s != null)
+            {
+                bodyRenderer.sprite = s;
+            }
+        }
+
+        private Sprite ResolveActionPoseSprite(string dirKey)
+        {
+            if (runSprites.TryGetValue(dirKey, out Sprite[] frames) && frames != null && frames.Length > 0)
+            {
+                // Frame 2 showcases the outstretched forward pounce silhouette best
+                int poseIdx = Mathf.Min(2, frames.Length - 1);
+                if (frames[poseIdx] != null) return frames[poseIdx];
+            }
+
+            if (idleSprites.TryGetValue(dirKey, out Sprite idleSprite))
+            {
+                return idleSprite;
+            }
+
+            return bodyRenderer != null ? bodyRenderer.sprite : null;
         }
 
         private string ResolveDirectionKey(Vector2 dir)
@@ -269,8 +520,10 @@ namespace TheLastSignal.Entities.Monster
             {
                 if (active)
                 {
+                    activeBodyColor = Color.white;
                     bodyRenderer.color = Color.white;
-                    string dirKey = ResolveDirectionKey(controller != null ? controller.FacingDirection : Vector2.down);
+                    Vector2 dirVec = aiVisualControlled ? aiFacing : (controller != null ? controller.FacingDirection : Vector2.down);
+                    string dirKey = ResolveDirectionKey(dirVec);
                     if (idleSprites.TryGetValue(dirKey, out Sprite s) && s != null)
                     {
                         bodyRenderer.sprite = s;
@@ -278,6 +531,7 @@ namespace TheLastSignal.Entities.Monster
                 }
                 else
                 {
+                    ResetActiveSkillVisuals();
                     bodyRenderer.color = originalBodyColor;
                     if (controller != null)
                     {
@@ -299,11 +553,23 @@ namespace TheLastSignal.Entities.Monster
             }
         }
 
+        private string GetBodySortingLayer()
+        {
+            return bodyRenderer != null ? bodyRenderer.sortingLayerName : "Characters";
+        }
+
+        private int GetBodySortingOrder()
+        {
+            return bodyRenderer != null ? bodyRenderer.sortingOrder : 0;
+        }
+
         /// <summary>
-        /// Instantiates a dynamic 2D claw slash swipe in the attack direction with dynamic crimson flash, camera shake, and blood decals.
+        /// Instantiates a forward-oriented claw slash arc with swipe rotation, non-destructive lunge feedback, and blood decals.
         /// </summary>
         public void PlaySlashEffect(Vector2 position, Vector2 aimDirection, bool hitSurvivor)
         {
+            Vector2 dir = aimDirection.sqrMagnitude > 0.0001f ? aimDirection.normalized : Vector2.down;
+
             // 1. Play cutting whoosh & flesh tearing impact sounds
             if (audioSource != null)
             {
@@ -315,8 +581,14 @@ namespace TheLastSignal.Entities.Monster
                 }
             }
 
-            // 2. Physical monster body lunge toward attack direction
-            StartCoroutine(AnimateSlashLungeCoroutine(aimDirection));
+            // 2. Non-destructive strike pose + forward phantom lunge echo (never shifts Player transform/Collider2D)
+            if (slashMotionCoroutine != null)
+            {
+                StopCoroutine(slashMotionCoroutine);
+                transform.localScale = baseScale;
+            }
+            ApplyImmediateSkillSprite(dir);
+            slashMotionCoroutine = StartCoroutine(AnimateSlashPoseCoroutine(dir, hitSurvivor));
 
             // 3. Camera Shake on hit or heavy attack
             if (hitSurvivor)
@@ -325,97 +597,158 @@ namespace TheLastSignal.Entities.Monster
             }
             else
             {
-                TheLastSignal.Entities.Camera.CameraFollow.Shake(0.06f, 0.08f);
+                TheLastSignal.Entities.Camera.CameraFollow.Shake(0.05f, 0.07f);
             }
 
-            // 4. Spawn visual 128x128 claw slash sprite
+            // 4. Spawn visual claw slash arc aligned directly along aimDirection (-90 deg compensates +Y art orientation)
             GameObject slashGo = new GameObject("FX_ClawSlash");
-            slashGo.transform.position = position;
+            slashGo.transform.position = position - (dir * 0.28f);
 
-            float angle = Mathf.Atan2(aimDirection.y, aimDirection.x) * Mathf.Rad2Deg;
-            slashGo.transform.rotation = Quaternion.Euler(0f, 0f, angle);
+            float baseAngle = (Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg) - 90f;
+            slashGo.transform.rotation = Quaternion.Euler(0f, 0f, baseAngle + 14f);
 
             SpriteRenderer sr = slashGo.AddComponent<SpriteRenderer>();
             sr.sprite = cachedClawFx != null ? cachedClawFx : GetClawSlashFallbackSprite();
-            sr.sortingLayerName = "Characters";
-            sr.sortingOrder = 16;
-            sr.color = hitSurvivor ? new Color(1.0f, 0.10f, 0.15f, 1.0f) : new Color(0.95f, 0.20f, 0.30f, 0.95f);
+            sr.sortingLayerName = GetBodySortingLayer();
+            sr.sortingOrder = GetBodySortingOrder() + 5;
+            sr.color = hitSurvivor ? new Color(1.0f, 0.94f, 0.95f, 1.0f) : new Color(0.96f, 0.76f, 0.80f, 0.95f);
 
             // 5. Dynamic Light2D Crimson Flash in darkness
             Light2D slashLight = slashGo.AddComponent<Light2D>();
             slashLight.lightType = Light2D.LightType.Point;
-            slashLight.color = hitSurvivor ? new Color(1.0f, 0.10f, 0.15f, 1.0f) : new Color(0.95f, 0.20f, 0.30f, 0.85f);
-            slashLight.intensity = hitSurvivor ? 3.2f : 1.8f;
-            slashLight.pointLightInnerRadius = 0.3f;
-            slashLight.pointLightOuterRadius = 2.4f;
+            slashLight.color = hitSurvivor ? new Color(1.0f, 0.14f, 0.20f, 1.0f) : new Color(0.95f, 0.22f, 0.32f, 0.85f);
+            slashLight.intensity = hitSurvivor ? 2.8f : 1.5f;
+            slashLight.pointLightInnerRadius = 0.25f;
+            slashLight.pointLightOuterRadius = 2.2f;
             slashLight.falloffIntensity = 0.65f;
 
-            StartCoroutine(AnimateSlashCoroutine(slashGo, sr, slashLight));
+            StartCoroutine(AnimateSlashCoroutine(slashGo, sr, slashLight, baseAngle, hitSurvivor));
 
             // 6. Spawn Blood Decal on Floor when hitting a Survivor
             if (hitSurvivor)
             {
-                SpawnBloodSplatterDecal(position, aimDirection);
+                SpawnBloodSplatterDecal(position, dir);
             }
         }
 
-        private IEnumerator AnimateSlashLungeCoroutine(Vector2 aimDirection)
+        private IEnumerator AnimateSlashPoseCoroutine(Vector2 aimDirection, bool hitSurvivor)
         {
-            if (bodyRenderer == null) yield break;
+            skillPoseDir = aimDirection;
+            skillPoseTimer = 0.14f;
 
-            Vector3 originalLocalPos = bodyRenderer.transform.localPosition;
-            Vector3 lungeOffset = (Vector3)(aimDirection.normalized * 0.16f);
-
-            // Turn face to aimDirection
-            string dirKey = ResolveDirectionKey(aimDirection);
-            if (idleSprites.TryGetValue(dirKey, out Sprite s) && s != null)
+            if (!isDashingVisual)
             {
-                bodyRenderer.sprite = s;
+                SpawnForwardStrikeEcho(aimDirection, hitSurvivor);
             }
 
-            // Quick snappy lunge forward (0.05s) and return (0.10s)
-            float lungeTime = 0.05f;
-            float returnTime = 0.10f;
+            Vector3 windupScale = new Vector3(baseScale.x * 0.92f, baseScale.y * 1.07f, baseScale.z);
+            Vector3 strikeScale = new Vector3(baseScale.x * 1.15f, baseScale.y * 0.88f, baseScale.z);
+
+            float windupTime = 0.03f;
+            float strikeTime = 0.05f;
+            float settleTime = 0.08f;
             float elapsed = 0f;
 
-            while (elapsed < lungeTime)
+            while (elapsed < windupTime)
             {
+                if (isDashingVisual) yield break;
                 elapsed += Time.deltaTime;
-                float t = elapsed / lungeTime;
-                bodyRenderer.transform.localPosition = Vector3.Lerp(originalLocalPos, originalLocalPos + lungeOffset, t);
+                transform.localScale = Vector3.Lerp(baseScale, windupScale, Mathf.Clamp01(elapsed / windupTime));
                 yield return null;
             }
 
             elapsed = 0f;
-            while (elapsed < returnTime)
+            while (elapsed < strikeTime)
             {
+                if (isDashingVisual) yield break;
                 elapsed += Time.deltaTime;
-                float t = elapsed / returnTime;
-                bodyRenderer.transform.localPosition = Vector3.Lerp(originalLocalPos + lungeOffset, originalLocalPos, t);
+                transform.localScale = Vector3.Lerp(windupScale, strikeScale, Mathf.Clamp01(elapsed / strikeTime));
                 yield return null;
             }
 
-            bodyRenderer.transform.localPosition = originalLocalPos;
+            elapsed = 0f;
+            while (elapsed < settleTime)
+            {
+                if (isDashingVisual) yield break;
+                elapsed += Time.deltaTime;
+                transform.localScale = Vector3.Lerp(strikeScale, baseScale, Mathf.Clamp01(elapsed / settleTime));
+                yield return null;
+            }
+
+            if (!isDashingVisual)
+            {
+                transform.localScale = baseScale;
+            }
+            slashMotionCoroutine = null;
         }
 
-        private IEnumerator AnimateSlashCoroutine(GameObject slashGo, SpriteRenderer sr, Light2D light)
+        private void SpawnForwardStrikeEcho(Vector2 aimDirection, bool hitSurvivor)
         {
-            float duration = 0.22f;
+            string dirKey = ResolveDirectionKey(aimDirection);
+            Sprite poseSprite = ResolveActionPoseSprite(dirKey);
+            if (poseSprite == null) return;
+
+            GameObject echoGo = new GameObject("FX_SlashStrikeEcho");
+            Vector3 startPos = transform.position;
+            Vector3 endPos = startPos + (Vector3)(aimDirection * 0.28f);
+            echoGo.transform.position = startPos;
+            echoGo.transform.localScale = baseScale;
+
+            SpriteRenderer sr = echoGo.AddComponent<SpriteRenderer>();
+            sr.sprite = poseSprite;
+            sr.sortingLayerName = GetBodySortingLayer();
+            sr.sortingOrder = GetBodySortingOrder() - 1;
+            sr.color = hitSurvivor
+                ? new Color(0.85f, 0.14f, 0.28f, 0.58f)
+                : new Color(0.32f, 0.14f, 0.45f, 0.50f);
+
+            StartCoroutine(AnimateStrikeEchoCoroutine(echoGo, sr, startPos, endPos));
+        }
+
+        private IEnumerator AnimateStrikeEchoCoroutine(GameObject echoGo, SpriteRenderer sr, Vector3 startPos, Vector3 endPos)
+        {
+            float duration = 0.12f;
             float elapsed = 0f;
-            Vector3 startScale = new Vector3(0.6f, 0.6f, 1f);
-            Vector3 targetScale = new Vector3(1.35f, 1.35f, 1f);
+            Color startColor = sr.color;
+
+            while (elapsed < duration)
+            {
+                if (echoGo == null || sr == null) yield break;
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float ease = 1f - (1f - t) * (1f - t);
+
+                echoGo.transform.position = Vector3.Lerp(startPos, endPos, ease);
+                sr.color = new Color(startColor.r, startColor.g, startColor.b, Mathf.Lerp(startColor.a, 0f, t));
+                yield return null;
+            }
+
+            if (echoGo != null) Destroy(echoGo);
+        }
+
+        private IEnumerator AnimateSlashCoroutine(GameObject slashGo, SpriteRenderer sr, Light2D light, float baseAngle, bool hitSurvivor)
+        {
+            float duration = 0.18f;
+            float elapsed = 0f;
+            Vector3 startScale = new Vector3(0.52f, 0.52f, 1f);
+            Vector3 targetScale = hitSurvivor ? new Vector3(1.08f, 1.08f, 1f) : new Vector3(0.96f, 0.96f, 1f);
             float startLightIntensity = light != null ? light.intensity : 0f;
+            Color startColor = sr.color;
 
             while (elapsed < duration)
             {
                 if (slashGo == null || sr == null) yield break;
                 elapsed += Time.deltaTime;
-                float t = elapsed / duration;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float easeOut = 1f - (1f - t) * (1f - t);
 
-                slashGo.transform.localScale = Vector3.Lerp(startScale, targetScale, Mathf.Sin(t * Mathf.PI * 0.5f));
-                Color c = sr.color;
-                c.a = Mathf.Clamp01(1.0f - (t * t));
-                sr.color = c;
+                // Sweep the claw arc through a fast 28 deg strike motion
+                float sweepAngle = Mathf.Lerp(baseAngle + 14f, baseAngle - 14f, easeOut);
+                slashGo.transform.rotation = Quaternion.Euler(0f, 0f, sweepAngle);
+                slashGo.transform.localScale = Vector3.Lerp(startScale, targetScale, easeOut);
+
+                float alpha = t < 0.35f ? 1f : Mathf.Clamp01(1f - Mathf.Pow((t - 0.35f) / 0.65f, 1.4f));
+                sr.color = new Color(startColor.r, startColor.g, startColor.b, startColor.a * alpha);
 
                 if (light != null)
                 {
@@ -428,9 +761,22 @@ namespace TheLastSignal.Entities.Monster
             if (slashGo != null) Destroy(slashGo);
         }
 
+        public static void ClearAllBloodDecals()
+        {
+            for (int i = activeBloodDecals.Count - 1; i >= 0; i--)
+            {
+                if (activeBloodDecals[i] != null)
+                {
+                    Destroy(activeBloodDecals[i]);
+                }
+            }
+            activeBloodDecals.Clear();
+        }
+
         private void SpawnBloodSplatterDecal(Vector2 position, Vector2 aimDirection)
         {
             GameObject bloodGo = new GameObject("Decal_BloodSplatter");
+            activeBloodDecals.Add(bloodGo);
             Vector2 offset = aimDirection.normalized * UnityEngine.Random.Range(0.2f, 0.5f);
             bloodGo.transform.position = position + offset;
             bloodGo.transform.rotation = Quaternion.Euler(0f, 0f, UnityEngine.Random.Range(0f, 360f));
@@ -457,19 +803,28 @@ namespace TheLastSignal.Entities.Monster
         private IEnumerator FadeBloodDecalCoroutine(GameObject bloodGo, SpriteRenderer sr)
         {
             yield return new WaitForSeconds(14f);
-            if (bloodGo == null || sr == null) yield break;
+            if (bloodGo == null || sr == null)
+            {
+                activeBloodDecals.Remove(bloodGo);
+                yield break;
+            }
             float fadeDuration = 3f;
             float elapsed = 0f;
             Color c = sr.color;
 
             while (elapsed < fadeDuration)
             {
-                if (bloodGo == null || sr == null) yield break;
+                if (bloodGo == null || sr == null)
+                {
+                    activeBloodDecals.Remove(bloodGo);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = elapsed / fadeDuration;
                 sr.color = new Color(c.r, c.g, c.b, Mathf.Lerp(c.a, 0f, t));
                 yield return null;
             }
+            activeBloodDecals.Remove(bloodGo);
             if (bloodGo != null) Destroy(bloodGo);
         }
 
@@ -502,135 +857,337 @@ namespace TheLastSignal.Entities.Monster
         }
 
         /// <summary>
-        /// Spawns dark matter bursts and shadow ghost trail afterimages during a shadow dash.
+        /// Spawns dark matter bursts, body shadow dissolve, and trajectory-matched afterimages during Shadow Dash.
         /// </summary>
-        public void PlayDashEffect(Vector2 startPos, Vector2 endPos)
+        public void PlayDashEffect(Vector2 startPos, Vector2 endPos, float duration = 0.18f)
         {
+            float safeDuration = Mathf.Max(0.05f, duration);
+            Vector2 dashDir = endPos - startPos;
+            if (dashDir.sqrMagnitude < 0.0001f)
+            {
+                if (aiVisualControlled && aiFacing.sqrMagnitude > 0.001f)
+                {
+                    dashDir = aiFacing.normalized;
+                }
+                else
+                {
+                    dashDir = controller != null && controller.FacingDirection.sqrMagnitude > 0.001f
+                        ? controller.FacingDirection.normalized
+                        : Vector2.down;
+                }
+            }
+            else
+            {
+                dashDir.Normalize();
+            }
+
             if (audioSource != null)
             {
                 audioSource.PlayOneShot(ShadeAudioSynthesizer.GetShadowDashClip(), 1.0f);
             }
 
             // Screen Dash Impulse
-            TheLastSignal.Entities.Camera.CameraFollow.Shake(0.08f, 0.12f);
+            TheLastSignal.Entities.Camera.CameraFollow.Shake(0.08f, 0.11f);
 
-            // Spawn launch and landing dark matter bursts
-            SpawnBurstFx(startPos);
+            if (slashMotionCoroutine != null)
+            {
+                StopCoroutine(slashMotionCoroutine);
+                slashMotionCoroutine = null;
+            }
+            if (dashDissolveCoroutine != null)
+            {
+                StopCoroutine(dashDissolveCoroutine);
+            }
+            if (dashTrailCoroutine != null)
+            {
+                StopCoroutine(dashTrailCoroutine);
+            }
 
-            // Dissolve body into dark matter shadow during transit
-            StartCoroutine(DissolveBodyDuringDashCoroutine(0.18f));
+            skillPoseDir = dashDir;
+            ApplyImmediateSkillSprite(dashDir);
+            Sprite dashSprite = ResolveActionPoseSprite(ResolveDirectionKey(dashDir));
 
-            StartCoroutine(SpawnShadowTrailCoroutine(startPos, endPos));
+            // Spawn launch dark matter burst behind Shade
+            SpawnBurstFx(startPos, dashDir, false);
+
+            // Dissolve body into dark matter shadow across the exact dash duration
+            dashDissolveCoroutine = StartCoroutine(DissolveBodyDuringDashCoroutine(safeDuration, endPos, dashDir));
+
+            // Trail follows the same ease-out quadratic curve as PerformDashCoroutine
+            dashTrailCoroutine = StartCoroutine(SpawnShadowTrailCoroutine(startPos, endPos, dashSprite, safeDuration));
         }
 
-        private IEnumerator DissolveBodyDuringDashCoroutine(float duration)
+        private IEnumerator DissolveBodyDuringDashCoroutine(float duration, Vector2 endPos, Vector2 dashDir)
         {
-            if (bodyRenderer == null) yield break;
+            isDashingVisual = true;
 
-            Color originalCol = Color.white;
-            Color darkPhantom = new Color(0.15f, 0.08f, 0.22f, 0.20f);
+            Color phantomColor = new Color(0.38f, 0.22f, 0.58f, 0.36f);
+            Vector3 dashStretch = new Vector3(baseScale.x * 1.18f, baseScale.y * 0.85f, baseScale.z);
 
-            float halfTime = duration * 0.45f;
             float elapsed = 0f;
-
-            // Fade to dark phantom smoke
-            while (elapsed < halfTime)
+            while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
-                bodyRenderer.color = Color.Lerp(originalCol, darkPhantom, elapsed / halfTime);
+                float t = Mathf.Clamp01(elapsed / duration);
+
+                if (t < 0.22f)
+                {
+                    float phase = t / 0.22f;
+                    activeBodyColor = Color.Lerp(Color.white, phantomColor, phase);
+                    activeEyeIntensityScale = Mathf.Lerp(1f, 0.45f, phase);
+                    transform.localScale = Vector3.Lerp(baseScale, dashStretch, phase);
+                }
+                else if (t < 0.78f)
+                {
+                    activeBodyColor = phantomColor;
+                    activeEyeIntensityScale = 0.45f;
+                    transform.localScale = dashStretch;
+                }
+                else
+                {
+                    float phase = (t - 0.78f) / 0.22f;
+                    activeBodyColor = Color.Lerp(phantomColor, Color.white, phase);
+                    activeEyeIntensityScale = Mathf.Lerp(0.45f, 1f, phase);
+                    transform.localScale = Vector3.Lerp(dashStretch, baseScale, phase);
+                }
+
                 yield return null;
             }
 
-            yield return new WaitForSeconds(duration * 0.15f);
+            isDashingVisual = false;
+            activeBodyColor = Color.white;
+            activeEyeIntensityScale = 1f;
+            transform.localScale = baseScale;
+            dashDissolveCoroutine = null;
 
-            // Re-materialize with metal claw scrape brake sound
+            // Re-materialize brake SFX and arrival burst at exact landing
             if (audioSource != null)
             {
                 audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), 0.85f);
             }
 
-            bodyRenderer.color = originalCol;
-
-            // Landing burst
-            SpawnBurstFx(transform.position);
+            Vector2 landingPos = ((Vector2)transform.position - endPos).sqrMagnitude < 1.5f
+                ? (Vector2)transform.position
+                : endPos;
+            SpawnBurstFx(landingPos, -dashDir, true);
         }
 
-        private void SpawnBurstFx(Vector2 pos)
+        private void SpawnBurstFx(Vector2 pos, Vector2 biasDir, bool isLanding)
         {
-            GameObject burstGo = new GameObject("FX_ShadowBurst");
-            burstGo.transform.position = pos;
-            burstGo.transform.localScale = new Vector3(1.1f, 1.1f, 1f);
+            string sortLayer = GetBodySortingLayer();
+            int burstOrder = GetBodySortingOrder() - 2;
 
-            SpriteRenderer sr = burstGo.AddComponent<SpriteRenderer>();
-            sr.sprite = cachedBurstFx;
-            sr.sortingLayerName = "Characters";
-            sr.sortingOrder = 8;
-            sr.color = new Color(0.85f, 0.15f, 0.25f, 0.85f);
+            // 1. Hollow dark-matter shockwave ring behind The Shade
+            GameObject ringGo = new GameObject("FX_ShadowBurst");
+            ringGo.transform.position = pos;
+            ringGo.transform.localScale = Vector3.one * (isLanding ? 0.65f : 0.50f);
 
-            StartCoroutine(FadeBurstCoroutine(burstGo, sr));
+            SpriteRenderer ringSr = ringGo.AddComponent<SpriteRenderer>();
+            ringSr.sprite = GetShadowRingSprite();
+            ringSr.sortingLayerName = sortLayer;
+            ringSr.sortingOrder = burstOrder;
+            ringSr.color = isLanding
+                ? new Color(0.72f, 0.14f, 0.30f, 0.85f)
+                : new Color(0.38f, 0.16f, 0.56f, 0.80f);
+
+            Light2D burstLight = ringGo.AddComponent<Light2D>();
+            burstLight.lightType = Light2D.LightType.Point;
+            burstLight.color = isLanding ? new Color(0.90f, 0.16f, 0.28f, 1f) : new Color(0.45f, 0.18f, 0.65f, 1f);
+            burstLight.intensity = isLanding ? 1.4f : 1.0f;
+            burstLight.pointLightInnerRadius = 0.15f;
+            burstLight.pointLightOuterRadius = 1.6f;
+            burstLight.falloffIntensity = 0.7f;
+
+            StartCoroutine(AnimateShadowRingCoroutine(ringGo, ringSr, burstLight, isLanding ? 1.25f : 1.05f));
+
+            // 2. Radial dark-matter smoke wisps behind The Shade
+            int wispCount = 6;
+            Sprite wispSprite = GetShadowWispSprite();
+            for (int i = 0; i < wispCount; i++)
+            {
+                float baseAngle = (i / (float)wispCount) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.25f, 0.25f);
+                Vector2 dir = new Vector2(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle));
+                Vector2 vel = (dir + biasDir * 0.35f).normalized * UnityEngine.Random.Range(0.45f, 0.85f);
+
+                GameObject wispGo = new GameObject("FX_ShadowWisp");
+                wispGo.transform.position = pos + dir * 0.12f;
+                wispGo.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.55f, 0.85f);
+
+                SpriteRenderer wispSr = wispGo.AddComponent<SpriteRenderer>();
+                wispSr.sprite = wispSprite;
+                wispSr.sortingLayerName = sortLayer;
+                wispSr.sortingOrder = burstOrder;
+                wispSr.color = (i % 2 == 0)
+                    ? new Color(0.10f, 0.06f, 0.18f, 0.88f)
+                    : new Color(0.52f, 0.12f, 0.32f, 0.72f);
+
+                StartCoroutine(AnimateShadowWispCoroutine(wispGo, wispSr, vel));
+            }
         }
 
-        private IEnumerator FadeBurstCoroutine(GameObject go, SpriteRenderer sr)
+        private IEnumerator AnimateShadowRingCoroutine(GameObject go, SpriteRenderer sr, Light2D light, float endScale)
         {
-            float duration = 0.28f;
+            float duration = 0.22f;
             float elapsed = 0f;
+            Vector3 startScaleVec = go.transform.localScale;
+            Vector3 endScaleVec = Vector3.one * endScale;
+            Color startCol = sr.color;
+            float startIntensity = light != null ? light.intensity : 0f;
+
             while (elapsed < duration)
             {
                 if (go == null || sr == null) yield break;
                 elapsed += Time.deltaTime;
-                float t = elapsed / duration;
-                Color c = sr.color;
-                c.a = Mathf.Lerp(0.85f, 0f, t);
-                sr.color = c;
-                go.transform.localScale = Vector3.Lerp(Vector3.one * 0.8f, Vector3.one * 1.5f, t);
+                float t = Mathf.Clamp01(elapsed / duration);
+                float ease = 1f - (1f - t) * (1f - t);
+
+                go.transform.localScale = Vector3.Lerp(startScaleVec, endScaleVec, ease);
+                sr.color = new Color(startCol.r, startCol.g, startCol.b, Mathf.Lerp(startCol.a, 0f, t));
+                if (light != null) light.intensity = Mathf.Lerp(startIntensity, 0f, t);
                 yield return null;
             }
+
             if (go != null) Destroy(go);
         }
 
-        private IEnumerator SpawnShadowTrailCoroutine(Vector2 startPos, Vector2 endPos)
+        private IEnumerator AnimateShadowWispCoroutine(GameObject go, SpriteRenderer sr, Vector2 driftVelocity)
+        {
+            float duration = 0.22f;
+            float elapsed = 0f;
+            Vector3 startPos = go.transform.position;
+            Vector3 startScaleVec = go.transform.localScale;
+            Color startCol = sr.color;
+
+            while (elapsed < duration)
+            {
+                if (go == null || sr == null) yield break;
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float ease = 1f - (1f - t) * (1f - t);
+
+                go.transform.position = startPos + (Vector3)(driftVelocity * (ease * 0.7f));
+                go.transform.localScale = Vector3.Lerp(startScaleVec, startScaleVec * 0.3f, t);
+                sr.color = new Color(startCol.r, startCol.g, startCol.b, Mathf.Lerp(startCol.a, 0f, t));
+                yield return null;
+            }
+
+            if (go != null) Destroy(go);
+        }
+
+        private IEnumerator SpawnShadowTrailCoroutine(Vector2 startPos, Vector2 endPos, Sprite dashSprite, float duration)
         {
             int steps = 6;
-            for (int i = 0; i <= steps; i++)
+            float interval = duration / steps;
+            string sortLayer = GetBodySortingLayer();
+            int afterimageOrder = GetBodySortingOrder() - 1;
+
+            for (int i = 0; i < steps; i++)
             {
-                float frac = (float)i / steps;
-                Vector2 ghostPos = Vector2.Lerp(startPos, endPos, frac);
+                float t = Mathf.Clamp01((float)i / steps);
+                // Match PerformDashCoroutine's ease-out quadratic motion curve
+                float curve = 1f - (1f - t) * (1f - t);
+                Vector2 ghostPos = Vector2.Lerp(startPos, endPos, curve);
 
                 GameObject ghost = new GameObject("FX_ShadowAfterimage");
                 ghost.transform.position = ghostPos;
-                ghost.transform.localScale = transform.localScale;
+                ghost.transform.localScale = baseScale;
 
                 SpriteRenderer sr = ghost.AddComponent<SpriteRenderer>();
-                if (bodyRenderer != null)
-                {
-                    sr.sprite = bodyRenderer.sprite;
-                }
-                sr.sortingLayerName = "Characters";
-                sr.sortingOrder = 9;
-                sr.color = new Color(0.12f, 0.08f, 0.18f, 0.70f);
+                sr.sprite = dashSprite != null ? dashSprite : (bodyRenderer != null ? bodyRenderer.sprite : null);
+                sr.sortingLayerName = sortLayer;
+                sr.sortingOrder = afterimageOrder;
+                sr.color = new Color(0.34f, 0.18f, 0.56f, 0.72f);
 
                 StartCoroutine(FadeGhostCoroutine(ghost, sr));
-                yield return new WaitForSeconds(0.028f);
+                yield return new WaitForSeconds(interval);
             }
+
+            dashTrailCoroutine = null;
         }
 
         private IEnumerator FadeGhostCoroutine(GameObject ghost, SpriteRenderer sr)
         {
-            float duration = 0.32f;
+            float duration = 0.24f;
             float elapsed = 0f;
             if (ghost == null || sr == null) yield break;
             Color startColor = sr.color;
+            Vector3 startScaleVec = ghost.transform.localScale;
 
             while (elapsed < duration)
             {
                 if (ghost == null || sr == null) yield break;
                 elapsed += Time.deltaTime;
-                float t = elapsed / duration;
+                float t = Mathf.Clamp01(elapsed / duration);
                 sr.color = new Color(startColor.r, startColor.g, startColor.b, Mathf.Lerp(startColor.a, 0f, t));
+                ghost.transform.localScale = Vector3.Lerp(startScaleVec, startScaleVec * 0.84f, t);
                 yield return null;
             }
 
             if (ghost != null) Destroy(ghost);
+        }
+
+        private static Sprite GetShadowRingSprite()
+        {
+            if (cachedShadowRingFx != null) return cachedShadowRingFx;
+
+            int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            Color clear = new Color(0, 0, 0, 0);
+            float center = (size - 1) * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center));
+                    float ringDist = Mathf.Abs(dist - 24f);
+                    if (ringDist < 5.5f)
+                    {
+                        float alpha = Mathf.Clamp01(1f - (ringDist / 5.5f));
+                        tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha * alpha));
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, clear);
+                    }
+                }
+            }
+            tex.Apply();
+            cachedShadowRingFx = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 48f);
+            return cachedShadowRingFx;
+        }
+
+        private static Sprite GetShadowWispSprite()
+        {
+            if (cachedShadowWispFx != null) return cachedShadowWispFx;
+
+            int size = 32;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            Color clear = new Color(0, 0, 0, 0);
+            float center = (size - 1) * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center));
+                    float norm = dist / (center * 0.9f);
+                    if (norm < 1f)
+                    {
+                        float alpha = Mathf.Pow(1f - norm, 1.8f);
+                        tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, clear);
+                    }
+                }
+            }
+            tex.Apply();
+            cachedShadowWispFx = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 48f);
+            return cachedShadowWispFx;
         }
 
         private static Sprite GetClawSlashFallbackSprite()
@@ -648,27 +1205,28 @@ namespace TheLastSignal.Entities.Monster
                 }
             }
 
-            Vector2 center = new Vector2(10, 24);
-            Color brightRed = new Color(1.0f, 0.2f, 0.25f, 1.0f);
-            Color darkRed = new Color(0.6f, 0.05f, 0.1f, 0.85f);
+            // Draw upward-opening (+Y) 3-claw arcs to match FX_Shade_ClawSlash orientation (-90 deg compensated)
+            Vector2 center = new Vector2(24, 10);
+            Color brightRed = new Color(1.0f, 0.25f, 0.30f, 1.0f);
+            Color darkRed = new Color(0.65f, 0.06f, 0.12f, 0.85f);
 
-            float[] radii = new float[] { 22f, 26f, 30f };
+            float[] radii = new float[] { 20f, 24f, 28f };
             foreach (float r in radii)
             {
                 for (float a = -0.7f; a <= 0.7f; a += 0.02f)
                 {
-                    int px = (int)(center.x + Mathf.Cos(a) * r);
-                    int py = (int)(center.y + Mathf.Sin(a) * (r * 0.85f));
+                    int px = (int)(center.x + Mathf.Sin(a) * (r * 0.85f));
+                    int py = (int)(center.y + Mathf.Cos(a) * r);
                     if (px >= 0 && px < size && py >= 0 && py < size)
                     {
                         tex.SetPixel(px, py, brightRed);
-                        if (py + 1 < size) tex.SetPixel(px, py + 1, darkRed);
+                        if (py - 1 >= 0) tex.SetPixel(px, py - 1, darkRed);
                     }
                 }
             }
 
             tex.Apply();
-            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.2f, 0.5f), 32f);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 32f);
         }
     }
 }

@@ -64,6 +64,7 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private AudioClip humClip;
 
         // Channeling Runtime State
+        private NodeBPowerRoute initialRoute;
         private PlayerController activeChanneler = null;
         private float channelProgress = 0f;
         private bool isChannelingAsMonster = false;
@@ -82,6 +83,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
+            initialRoute = activeRoute;
             if (audioSource == null)
             {
                 audioSource = GetComponent<AudioSource>();
@@ -421,14 +423,33 @@ namespace TheLastSignal.Entities.Environment
             if (lights == null) return;
             foreach (var l in lights)
             {
-                if (l != null) l.enabled = active;
+                if (l == null) continue;
+                l.enabled = active;
+                if (l.TryGetComponent(out TheLastSignal.Systems.Lighting.GameplayLightSource gameplayLight))
+                {
+                    gameplayLight.ServerSetEnabled(active);
+                }
             }
         }
 
         private void AlertNearbyMonsters()
         {
             // Loud arc flash & mechanical noise informs nearby monsters of survivor activity
+            TheLastSignal.Entities.Monster.ShadeAIController.NotifyNoise(transform.position, 24.0f);
             Debug.LogWarning("[NodeBJunctionTerminal] Breaker arc flash & noise emitted at Node B!");
+        }
+
+        /// <summary>Restores Node B power matrix and fuse charges on session restart.</summary>
+        public void ResetTerminal()
+        {
+            if (activeChanneler != null)
+            {
+                CancelChanneling();
+            }
+
+            StopAllCoroutines();
+            remainingFuseSwitches = maxFuseSwitches;
+            ApplyPowerRoute(initialRoute, playAudio: false, alertMonster: false);
         }
 
         private IEnumerator AlarmRoutine()

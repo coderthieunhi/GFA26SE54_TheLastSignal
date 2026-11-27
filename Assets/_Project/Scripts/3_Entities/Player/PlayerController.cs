@@ -191,7 +191,7 @@ namespace TheLastSignal.Entities.Player
         /// <summary>True while the player has non-zero movement input or is decelerating to a stop.</summary>
         public bool IsMoving => (IsSpawned && !IsOwner)
             ? (netIsMoving.Value || isRemoteMoving)
-            : (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f);
+            : (!isMovementLocked && controlEnabled && (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f));
 
         /// <summary>Spawn slot this instance occupies (0 = P1 … 3 = P4).</summary>
         public int SlotIndex => slotIndex;
@@ -593,10 +593,9 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            if (CurrentInteractable.TryGetComponent(out ReactorCoreConsole reactor) ||
-                CurrentInteractable.GetComponentInParent<ReactorCoreConsole>() is { } parentReactor && (reactor = parentReactor) != null)
+            if (TryResolveReactorInteractable(CurrentInteractable, out _, out IInteractable reactorTarget))
             {
-                if (!reactor.CanInteract(this))
+                if (!reactorTarget.CanInteract(this))
                 {
                     return;
                 }
@@ -607,7 +606,7 @@ namespace TheLastSignal.Entities.Player
                 }
                 else
                 {
-                    reactor.Interact(this);
+                    reactorTarget.Interact(this);
                 }
                 return;
             }
@@ -622,6 +621,30 @@ namespace TheLastSignal.Entities.Player
                 }
                 return;
             }
+        }
+
+        private static bool TryResolveReactorInteractable(
+            Collider2D hit,
+            out ReactorCoreConsole console,
+            out IInteractable interactable)
+        {
+            if (hit.TryGetComponent(out console) ||
+                hit.GetComponentInParent<ReactorCoreConsole>() is { } parentConsole && (console = parentConsole) != null)
+            {
+                interactable = console;
+                return true;
+            }
+
+            if (hit.TryGetComponent(out ReactorCoreInteractionProxy proxy) ||
+                hit.GetComponentInParent<ReactorCoreInteractionProxy>() is { } parentProxy && (proxy = parentProxy) != null)
+            {
+                console = proxy.TargetReactor;
+                interactable = proxy;
+                return console != null;
+            }
+
+            interactable = null;
+            return false;
         }
 
 

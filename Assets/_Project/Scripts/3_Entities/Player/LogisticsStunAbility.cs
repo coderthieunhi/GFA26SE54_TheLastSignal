@@ -113,10 +113,10 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            PlayerController target = FindShadeController();
+            Component target = FindShadeTarget();
             if (target == null)
             {
-                Debug.LogWarning("[LogisticsStunAbility] Rejected: no Shade (slot 3) player found.");
+                Debug.LogWarning("[LogisticsStunAbility] Rejected: no Shade target found.");
                 return;
             }
 
@@ -154,7 +154,7 @@ namespace TheLastSignal.Entities.Player
             Debug.Log($"<color=cyan>[LogisticsStunAbility]</color> {controller.name} stunned the Shade for {(data != null ? data.stunDuration : 3f)}s.");
         }
 
-        private static PlayerController FindShadeController()
+        private static Component FindShadeTarget()
         {
             var activePlayers = PlayerHealth.ActivePlayers;
             for (int i = 0; i < activePlayers.Count; i++)
@@ -165,13 +165,13 @@ namespace TheLastSignal.Entities.Player
                     continue;
                 }
 
-                if (health.TryGetComponent(out PlayerController candidate) && candidate.SlotIndex == 3)
+                if (health.TryGetComponent(out PlayerController candidate) && (candidate.IsMonster || candidate.SlotIndex == 3))
                 {
                     return candidate;
                 }
             }
 
-            return null;
+            return FindAnyObjectByType<TheLastSignal.Entities.Monster.ShadeAIController>();
         }
 
         private bool IsOccludedByWall(Vector2 from, Vector2 to)

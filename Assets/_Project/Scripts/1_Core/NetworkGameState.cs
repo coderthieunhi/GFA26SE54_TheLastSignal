@@ -206,7 +206,7 @@ namespace TheLastSignal.Core
             }
 
             ulong senderId = rpcParams.Receive.SenderClientId;
-            if (!IsSenderInRangeOf(senderId, console.transform.position))
+            if (!IsSenderInRangeOfReactor(senderId, console))
             {
                 Debug.LogWarning($"[NetworkGameState] Rejected reactor activation from client {senderId}: out of range.");
                 return;
@@ -217,10 +217,10 @@ namespace TheLastSignal.Core
         }
 
         /// <summary>
-        /// Server-side range check shared by any interaction that needs to validate "is this client's
-        /// player actually near the target" without trusting a client-supplied position.
+        /// Server-side range check supporting both the central reactor collider (via ClosestPoint)
+        /// and any linked <see cref="ReactorCoreInteractionProxy"/> terminal.
         /// </summary>
-        private bool IsSenderInRangeOf(ulong clientId, Vector3 targetPosition)
+        private bool IsSenderInRangeOfReactor(ulong clientId, ReactorCoreConsole console)
         {
             if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
                 || client.PlayerObject == null)
@@ -230,7 +230,31 @@ namespace TheLastSignal.Core
 
             PlayerController player = client.PlayerObject.GetComponent<PlayerController>();
             float range = (player != null ? player.InteractionRange : 1f) + 1.2f;
-            return ((Vector2)client.PlayerObject.transform.position - (Vector2)targetPosition).sqrMagnitude <= range * range;
+            float sqrRange = range * range;
+            Vector2 playerPos = client.PlayerObject.transform.position;
+
+            if (IsWithinRange(playerPos, console.gameObject, sqrRange))
+            {
+                return true;
+            }
+
+            ReactorCoreInteractionProxy[] proxies = FindObjectsByType<ReactorCoreInteractionProxy>(FindObjectsSortMode.None);
+            for (int i = 0; i < proxies.Length; i++)
+            {
+                if (proxies[i] != null && proxies[i].TargetReactor == console && IsWithinRange(playerPos, proxies[i].gameObject, sqrRange))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsWithinRange(Vector2 playerPos, GameObject target, float sqrRange)
+        {
+            Collider2D col = target.GetComponent<Collider2D>();
+            Vector2 targetPoint = col != null ? col.ClosestPoint(playerPos) : (Vector2)target.transform.position;
+            return (playerPos - targetPoint).sqrMagnitude <= sqrRange;
         }
 
         private ReactorCoreConsole ResolveReactorConsole()
