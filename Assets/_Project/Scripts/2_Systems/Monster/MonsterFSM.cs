@@ -1,39 +1,160 @@
+using System;
+using UnityEngine;
+
 namespace TheLastSignal.Systems.Monster
 {
     /// <summary>
-    /// Host-authoritative finite state machine driving the monster's behavior (Lurk/Stalk/Attack/Stun).
-    /// Raises OnMonsterStateChanged (via NetworkGameState) on transitions. Pure C# — never runs on
-    /// clients, per ARCHITECTURE_RULES.md Rule 1.
+    /// Host-authoritative / Solo-authoritative finite state machine driving AI The Shade
+    /// transitions across Lurk, Stalk, Attack, and Stun.
     /// </summary>
     public class MonsterFSM : IGameSystem
     {
+        private readonly MonsterConfigSO config;
+
+        public MonsterState CurrentState { get; private set; } = MonsterState.Lurk;
+        public Vector2 LastKnownTargetPosition { get; private set; }
+        public bool HasLastKnownTarget { get; private set; }
+        public float SearchTimerRemaining { get; private set; }
+
+        public event Action<MonsterState> OnStateChanged;
+
+        private const float SearchMemorySeconds = 4.5f;
+
         public MonsterFSM(MonsterConfigSO config)
         {
-            // TODO FR-AI-01: cache config and set the initial state to Lurk.
+            this.config = config;
         }
 
         /// <inheritdoc />
         public void Initialize()
         {
-            // TODO FR-AI-01: place the monster and reset state to Lurk.
+            HasLastKnownTarget = false;
+            SearchTimerRemaining = 0f;
+            SetState(MonsterState.Lurk);
         }
 
         /// <inheritdoc />
         public void Tick(float deltaTime)
         {
-            // TODO FR-AI-02: evaluate Lurk -> Stalk transition conditions.
-            // TODO FR-AI-03: evaluate Stalk -> Attack transition conditions.
-            // TODO FR-AI-04: evaluate Attack resolution and Stun entry conditions.
-            // TODO FR-AI-05: evaluate Stun -> Lurk recovery.
+            if (SearchTimerRemaining > 0f)
+            {
+                SearchTimerRemaining = Mathf.Max(0f, SearchTimerRemaining - deltaTime);
+                if (SearchTimerRemaining <= 0f)
+                {
+                    HasLastKnownTarget = false;
+                }
+            }
         }
 
         /// <inheritdoc />
         public void Shutdown()
         {
-            // TODO FR-AI-01: clear monster state.
+            HasLastKnownTarget = false;
+            SearchTimerRemaining = 0f;
+            SetState(MonsterState.Lurk);
         }
 
-        // TODO: expose a read-only CurrentState so NetworkGameState can mirror it into a NetworkVariable
-        // and raise OnMonsterStateChanged when it changes.
+        /// <summary>
+        /// Evaluates AI state transitions for the current frame from sensor inputs and combat state.
+        /// </summary>
+        public MonsterState Evaluate(
+            bool isStunned,
+            bool isExecutingAttack,
+            bool hasValidTarget,
+            Vector2 selfPos,
+            Vector2 targetPos,
+            bool canSeeTarget,
+            bool canHearTarget,
+            bool isEvacuation,
+            float deltaTime)
+        {
+            if (isStunned)
+            {
+                SetState(MonsterState.Stun);
+                return CurrentState;
+            }
+
+            if (isExecutingAttack)
+            {
+                if (hasValidTarget)
+                {
+                    LastKnownTargetPosition = targetPos;
+                    HasLastKnownTarget = true;
+                    SearchTimerRemaining = SearchMemorySeconds;
+                }
+                SetState(MonsterState.Attack);
+                return CurrentState;
+            }
+
+            float detectRange = config != null ? config.LurkToStalkDetectionRange : 8.5f;
+            if (isEvacuation)
+            {
+                detectRange += 2.0f;
+            }
+
+            float attackRange = config != null ? config.StalkToAttackRange : 1.75f;
+            float distSqr = hasValidTarget ? (targetPos - selfPos).sqrMagnitude : float.MaxValue;
+
+            bool detected = hasValidTarget && ((canSeeTarget && distSqr <= detectRange * detectRange) || canHearTarget);
+
+            if (detected)
+            {
+                LastKnownTargetPosition = targetPos;
+                HasLastKnownTarget = true;
+                SearchTimerRemaining = SearchMemorySeconds;
+
+                if (canSeeTarget && distSqr <= attackRange * attackRange)
+                {
+                    SetState(MonsterState.Attack);
+                }
+                else
+                {
+                    SetState(MonsterState.Stalk);
+                }
+
+                return CurrentState;
+            }
+
+            // Decay memory while investigating last known spot
+            if (HasLastKnownTarget)
+            {
+                SearchTimerRemaining = Mathf.Max(0f, SearchTimerRemaining - deltaTime);
+                if (SearchTimerRemaining <= 0f)
+                {
+                    HasLastKnownTarget = false;
+                    SetState(MonsterState.Lurk);
+                }
+                else
+                {
+                    SetState(MonsterState.Stalk);
+                }
+            }
+            else
+            {
+                SetState(MonsterState.Lurk);
+            }
+
+            return CurrentState;
+        }
+
+        public void SetLastKnownTarget(Vector2 position, float durationSeconds = SearchMemorySeconds)
+        {
+            LastKnownTargetPosition = position;
+            HasLastKnownTarget = true;
+            SearchTimerRemaining = Mathf.Max(SearchTimerRemaining, durationSeconds);
+        }
+
+        public void ClearLastKnownTarget()
+        {
+            HasLastKnownTarget = false;
+            SearchTimerRemaining = 0f;
+        }
+
+        private void SetState(MonsterState next)
+        {
+            if (CurrentState == next) return;
+            CurrentState = next;
+            OnStateChanged?.Invoke(next);
+        }
     }
 }

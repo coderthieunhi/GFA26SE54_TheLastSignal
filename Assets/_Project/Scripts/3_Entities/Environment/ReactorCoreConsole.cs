@@ -21,6 +21,7 @@ namespace TheLastSignal.Entities.Environment
 
         [Header("Visuals")]
         [SerializeField] private SpriteRenderer consoleRenderer;
+        [SerializeField] private bool tintConsoleRenderer = true;
         [SerializeField] private Color normalColor = new Color(0.3f, 0.8f, 1f, 1f);
         [SerializeField] private Color activatedColor = new Color(1f, 0.3f, 0.2f, 1f);
 
@@ -28,7 +29,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
-            if (consoleRenderer == null)
+            if (consoleRenderer == null && tintConsoleRenderer)
             {
                 consoleRenderer = GetComponent<SpriteRenderer>();
             }
@@ -87,24 +88,38 @@ namespace TheLastSignal.Entities.Environment
             return "[E] Activate Reactor Core";
         }
 
+        public bool CanActivateState()
+        {
+            if (isActivated || !isAvailable)
+            {
+                return false;
+            }
+
+            return GameManager.Instance == null || GameManager.Instance.CurrentState == GameSessionState.Gameplay;
+        }
+
         public override bool CanInteract(PlayerController player)
         {
-            if (isActivated)
+            if (!CanActivateState())
             {
                 return false;
             }
 
-            if (!base.CanInteract(player))
+            return base.CanInteract(player);
+        }
+
+        /// <summary>
+        /// Allows a secondary interaction terminal (such as the Master Console) to activate
+        /// this shared reactor core without checking distance against the core collider.
+        /// </summary>
+        public void ActivateFromProxy(PlayerController player)
+        {
+            if (!CanActivateState())
             {
-                return false;
+                return;
             }
 
-            if (GameManager.Instance != null && GameManager.Instance.CurrentState != GameSessionState.Gameplay)
-            {
-                return false;
-            }
-
-            return true;
+            ProcessInteraction(player);
         }
 
         protected override void ProcessInteraction(PlayerController player)
@@ -123,7 +138,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void ApplyVisualState()
         {
-            if (consoleRenderer != null)
+            if (tintConsoleRenderer && consoleRenderer != null)
             {
                 consoleRenderer.color = isActivated ? activatedColor : normalColor;
             }

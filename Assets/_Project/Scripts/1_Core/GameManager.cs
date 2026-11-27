@@ -11,9 +11,11 @@ using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Entities;
 using TheLastSignal.Entities.Environment;
+using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems;
 using TheLastSignal.Systems.Lighting;
+using TheLastSignal.Systems.Monster;
 using TheLastSignal.Systems.Objectives;
 using TheLastSignal.Systems.Sanity;
 
@@ -31,7 +33,7 @@ namespace TheLastSignal.Core
 
         [Header("Session")]
         [SerializeField] private bool startSessionOnPlay = true;
-        [SerializeField] private float evacuationDuration = 45f;
+        [SerializeField] private float evacuationDuration = 70f;
         [SerializeField] private int requiredRepairs = 6;
         [SerializeField] private PlayerSpawner playerSpawner;
 
@@ -44,6 +46,11 @@ namespace TheLastSignal.Core
         [Header("Epic 5: Lighting & Sanity")]
         [SerializeField] private LightingConfigSO lightingConfig;
         [SerializeField] private SanityConfigSO sanityConfig;
+
+        [Header("Solo AI The Shade")]
+        [SerializeField] private MonsterConfigSO monsterConfig;
+        [SerializeField] private bool enableSoloAIShade = true;
+        [SerializeField] private Vector2 soloShadeSpawnPosition = new Vector2(0f, -18.5f);
 
         /// <summary>Lifecycle of the Unity Gaming Services bring-up (Story 3.1).</summary>
         public enum ServicesStatus
@@ -60,6 +67,7 @@ namespace TheLastSignal.Core
         private SanitySystem sanitySystem;
         private IGameSystem[] activeSystems = System.Array.Empty<IGameSystem>();
         private ServicesStatus servicesStatus = ServicesStatus.Uninitialized;
+        private ShadeAIController soloAiShade;
 
         // TLS-E03-S02/S03: DedicatedServer-only state. Null in LegacyClientHost/Client modes.
         private IBackendClient currentBackendClient;
@@ -287,20 +295,26 @@ namespace TheLastSignal.Core
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null)
+            if (keyboard != null && !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible && !IsTypingInUiInput())
             {
                 if (keyboard.rKey.wasPressedThisFrame)
                 {
                     RestartSession();
                     return;
                 }
-
             }
 
             for (int i = 0; i < activeSystems.Length; i++)
             {
                 activeSystems[i].Tick(Time.deltaTime);
             }
+        }
+
+        private static bool IsTypingInUiInput()
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null || es.currentSelectedGameObject == null) return false;
+            return es.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>() != null;
         }
 
         public void StartSession()
@@ -313,11 +327,79 @@ namespace TheLastSignal.Core
 
             SetState(GameSessionState.GameStart);
             ResetTriggerZones();
+            ResetMatchEnvironment();
             InitializeGame();
             SpawnPlayer();
+            SpawnOrCleanupSoloAIShade();
             InitializeObjective();
             SetState(GameSessionState.Gameplay);
             playerSpawner?.SetControlEnabled(true);
+        }
+
+        private void ResetMatchEnvironment()
+        {
+            ShadeVisualView.ClearAllBloodDecals();
+
+            var doorControllers = FindObjectsByType<TheLastSignal.Entities.Environment.DoorController>(FindObjectsInactive.Include);
+            for (int i = 0; i < doorControllers.Length; i++)
+            {
+                doorControllers[i]?.ResetDoorState();
+            }
+
+            var legacyDoors = FindObjectsByType<TheLastSignal.Entities.Environment.Door>(FindObjectsInactive.Include);
+            for (int i = 0; i < legacyDoors.Length; i++)
+            {
+                legacyDoors[i]?.ResetDoorState();
+            }
+
+            var junctions = FindObjectsByType<TheLastSignal.Entities.Environment.Interactables.SafeLightJunction>(FindObjectsInactive.Include);
+            for (int i = 0; i < junctions.Length; i++)
+            {
+                junctions[i]?.ResetJunction();
+            }
+
+            var terminals = FindObjectsByType<TheLastSignal.Entities.Environment.NodeBJunctionTerminal>(FindObjectsInactive.Include);
+            for (int i = 0; i < terminals.Length; i++)
+            {
+                terminals[i]?.ResetTerminal();
+            }
+        }
+
+        private void SpawnOrCleanupSoloAIShade()
+        {
+            ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayAis.Length; i++)
+            {
+                if (strayAis[i] != null)
+                {
+                    strayAis[i].gameObject.SetActive(false);
+                    Destroy(strayAis[i].gameObject);
+                }
+            }
+            soloAiShade = null;
+
+            if (IsNetworkSessionActive || !enableSoloAIShade)
+            {
+                return;
+            }
+
+            IReadOnlyList<PlayerController> players = playerSpawner != null ? playerSpawner.SpawnedPlayers : null;
+            if (players != null)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    if (players[i] != null && players[i].IsMonster)
+                    {
+                        return;
+                    }
+                }
+            }
+
+            ShadeNavMeshWorld.EnsureInSceneRuntime();
+            GameObject aiGo = new GameObject("TheShade_AI");
+            soloAiShade = aiGo.AddComponent<ShadeAIController>();
+            soloAiShade.Initialize(monsterConfig, soloShadeSpawnPosition);
+            Debug.Log($"[GameManager] Solo AI The Shade spawned at {soloShadeSpawnPosition}.");
         }
 
         public void RestartSession()
@@ -342,7 +424,7 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            Debug.Log("[GameManager] Player safely returned to Airlock! Evacuation successful.");
+            Debug.Log("[GameManager] Player safely returned to Bedroom! Evacuation successful.");
             HandleWin();
         }
 
@@ -458,7 +540,33 @@ namespace TheLastSignal.Core
         public void ReturnToMenu()
         {
             Debug.Log("[GameManager] Return to menu requested.");
-            // Future epic hook: UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+
+            if (IsHostAuthoritative)
+            {
+                for (int i = 0; i < activeSystems.Length; i++)
+                {
+                    activeSystems[i].Shutdown();
+                }
+                activeSystems = System.Array.Empty<IGameSystem>();
+
+                ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+                for (int i = 0; i < strayAis.Length; i++)
+                {
+                    if (strayAis[i] != null)
+                    {
+                        strayAis[i].gameObject.SetActive(false);
+                        Destroy(strayAis[i].gameObject);
+                    }
+                }
+                soloAiShade = null;
+
+                ResetTriggerZones();
+                ResetMatchEnvironment();
+                currentState = GameSessionState.GameStart;
+                onGameSessionStateChanged?.Raise(currentState);
+                onEvacuationTimerTicked?.Raise(0f);
+                playerSpawner?.SetControlEnabled(false);
+            }
         }
 
         /// <summary>

@@ -80,7 +80,7 @@ namespace TheLastSignal.Entities.Monster
                 visualView = gameObject.AddComponent<ShadeVisualView>();
             }
 
-            obstacleLayer = LayerMask.GetMask("Obstacle", "Default");
+            obstacleLayer = LayerMask.GetMask("Obstacle", "Default", "Interactable");
 
             if (stunState != null)
             {
@@ -434,6 +434,36 @@ namespace TheLastSignal.Entities.Monster
             }
         }
 
+        private Vector2 ComputeDashTargetPos(Vector2 startPos, Vector2 dashDir)
+        {
+            float castRadius = 0.35f;
+            var filter = new ContactFilter2D
+            {
+                useTriggers = false,
+                useLayerMask = true,
+                layerMask = obstacleLayer
+            };
+
+            RaycastHit2D[] hits = new RaycastHit2D[12];
+            int hitCount = Physics2D.CircleCast(startPos, castRadius, dashDir, filter, hits, dashDistance);
+
+            float minDist = dashDistance;
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider2D col = hits[i].collider;
+                if (col == null || col.isTrigger || col.gameObject == gameObject) continue;
+                if (col.GetComponent<PlayerController>() != null || col.GetComponentInParent<PlayerController>() != null) continue;
+
+                if (hits[i].distance < minDist)
+                {
+                    minDist = hits[i].distance;
+                }
+            }
+
+            float actualDist = minDist < dashDistance ? Mathf.Max(0.2f, minDist - 0.1f) : dashDistance;
+            return startPos + (dashDir * actualDist);
+        }
+
         [ServerRpc]
         private void PerformShadowDashServerRpc(Vector2 startPos, Vector2 dashDir)
         {
@@ -456,11 +486,7 @@ namespace TheLastSignal.Entities.Monster
                 startPos = authoritativeStart;
             }
 
-            // Server calculates end position with sweep CircleCast (radius 0.35m) to prevent wall clipping
-            float castRadius = 0.35f;
-            RaycastHit2D hit = Physics2D.CircleCast(startPos, castRadius, dashDir, dashDistance, obstacleLayer);
-            float actualDistance = hit.collider != null ? Mathf.Max(0.2f, hit.distance - 0.1f) : dashDistance;
-            Vector2 targetPos = startPos + (dashDir * actualDistance);
+            Vector2 targetPos = ComputeDashTargetPos(startPos, dashDir);
 
             // Broadcast dash FX to all peers
             PlayDashFxClientRpc(startPos, targetPos);
@@ -516,7 +542,7 @@ namespace TheLastSignal.Entities.Monster
         {
             if (visualView != null)
             {
-                visualView.PlayDashEffect(startPos, endPos);
+                visualView.PlayDashEffect(startPos, endPos, dashDuration);
             }
         }
 
@@ -531,24 +557,23 @@ namespace TheLastSignal.Entities.Monster
                 playerController.SetFacingDirection(dashDir);
             }
 
-            // CircleCast sweep check so we never clip through outer walls or snag on doorways
-            float castRadius = 0.35f;
-            RaycastHit2D hit = Physics2D.CircleCast(startPos, castRadius, dashDir, dashDistance, obstacleLayer);
-            float actualDist = hit.collider != null ? Mathf.Max(0.2f, hit.distance - 0.1f) : dashDistance;
-            Vector2 targetPos = startPos + (dashDir * actualDist);
+            // Trigger-safe CircleCast sweep check so triggers & players never block the dash
+            Vector2 targetPos = ComputeDashTargetPos(startPos, dashDir);
 
             if (!IsNetworkSessionActive && visualView != null)
             {
-                visualView.PlayDashEffect(startPos, targetPos);
+                visualView.PlayDashEffect(startPos, targetPos, dashDuration);
             }
 
             Rigidbody2D rb = GetComponent<Rigidbody2D>();
             float elapsed = 0f;
+            var waitFixed = new WaitForFixedUpdate();
 
             while (elapsed < dashDuration)
             {
-                elapsed += Time.deltaTime;
-                float t = elapsed / dashDuration;
+                yield return waitFixed;
+                elapsed += Time.fixedDeltaTime;
+                float t = Mathf.Clamp01(elapsed / dashDuration);
                 // Ease-out quadratic curve for snappy start and smooth deceleration
                 float curve = 1f - (1f - t) * (1f - t);
                 Vector2 newPos = Vector2.Lerp(startPos, targetPos, curve);
@@ -561,12 +586,17 @@ namespace TheLastSignal.Entities.Monster
                 {
                     transform.position = newPos;
                 }
-
-                yield return null;
             }
 
-            if (rb != null) rb.MovePosition(targetPos);
-            else transform.position = targetPos;
+            if (rb != null)
+            {
+                rb.MovePosition(targetPos);
+                rb.linearVelocity = Vector2.zero;
+            }
+            else
+            {
+                transform.position = targetPos;
+            }
 
             // Apply arrival shockwave on local machine when offline or host
             if (!IsNetworkSessionActive || IsServer)

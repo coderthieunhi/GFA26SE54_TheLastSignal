@@ -129,7 +129,7 @@ namespace TheLastSignal.Entities.Player
             distance = float.MaxValue;
             if (playerController == null) return false;
 
-            PlayerController target = FindShadeTarget(playerController);
+            Component target = FindShadeTarget(playerController);
             if (target == null) return false;
 
             Vector2 selfPos = playerController.transform.position;
@@ -170,7 +170,7 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            PlayerController target = FindShadeTarget(controller);
+            Component target = FindShadeTarget(controller);
             if (target == null)
             {
                 Debug.LogWarning("[LogisticsStunAbility] Rejected: no living Shade target found.");
@@ -382,7 +382,7 @@ namespace TheLastSignal.Entities.Player
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 64f);
         }
 
-        private static PlayerController FindShadeTarget(PlayerController requester)
+        private static Component FindShadeTarget(PlayerController requester)
         {
             Vector2 requesterPos = requester.transform.position;
             PlayerController closest = null;
@@ -436,7 +436,12 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            return closest;
+            if (closest != null)
+            {
+                return closest;
+            }
+
+            return FindAnyObjectByType<TheLastSignal.Entities.Monster.ShadeAIController>();
         }
 
         private bool IsOccludedByWall(Vector2 from, Vector2 to)

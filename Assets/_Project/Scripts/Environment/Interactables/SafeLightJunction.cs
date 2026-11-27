@@ -277,6 +277,39 @@ namespace TheLastSignal.Entities.Environment.Interactables
             }
         }
 
+        /// <summary>Restores the junction back to its initial standby state on session restart.</summary>
+        public void ResetJunction()
+        {
+            if (activationCoroutine != null)
+            {
+                StopCoroutine(activationCoroutine);
+                activationCoroutine = null;
+            }
+            if (visualActivationCoroutine != null)
+            {
+                StopCoroutine(visualActivationCoroutine);
+                visualActivationCoroutine = null;
+            }
+
+            if (IsSpawned)
+            {
+                if (IsServer)
+                {
+                    networkTimer.Value = 0f;
+                    networkState.Value = initialState;
+                }
+            }
+            else
+            {
+                localTimer = 0f;
+                localState = initialState;
+            }
+
+            activeJunctions.Remove(this);
+            ApplyVisualState(initialState);
+            RevertAllMonsterDebuffs();
+        }
+
         #endregion
 
         #region Unity Lifecycle

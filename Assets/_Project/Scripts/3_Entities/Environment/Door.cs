@@ -13,6 +13,7 @@ namespace TheLastSignal.Entities.Environment
         [Header("State")]
         [SerializeField] private bool isOpen = false;
         [SerializeField] private string doorName = "Door";
+        private bool initialOpen = false;
 
         [Header("Colliders")]
         [Tooltip("Solid obstacle collider that physically blocks the player when closed.")]
@@ -35,6 +36,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
+            initialOpen = isOpen;
             if (spriteRenderer == null)
             {
                 spriteRenderer = GetComponentInChildren<SpriteRenderer>();
@@ -58,6 +60,11 @@ namespace TheLastSignal.Entities.Environment
             }
 
             ApplyState(isOpen);
+        }
+
+        public void ResetDoorState()
+        {
+            SetOpen(initialOpen);
         }
 
         public void Interact(PlayerController player)

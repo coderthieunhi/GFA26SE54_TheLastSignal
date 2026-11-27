@@ -7,6 +7,8 @@ namespace TheLastSignal.Systems.Objectives
     [System.Serializable]
     public struct ObjectiveData
     {
+        public const string EvacuateObjectiveId = "evacuate_airlock";
+
         public string Id;
         public string Description;
         public ObjectiveStatus Status;
@@ -16,7 +18,7 @@ namespace TheLastSignal.Systems.Objectives
             return new ObjectiveData
             {
                 Id = "activate_reactor",
-                Description = "Reach Reactor Core & Activate Console",
+                Description = "Reach Reactor Core & Activate Meltdown",
                 Status = ObjectiveStatus.NotStarted
             };
         }
@@ -25,8 +27,8 @@ namespace TheLastSignal.Systems.Objectives
         {
             return new ObjectiveData
             {
-                Id = "evacuate_airlock",
-                Description = "EVACUATE! Return to Airlock before Meltdown!",
+                Id = EvacuateObjectiveId,
+                Description = "EVACUATE! Return to Bedroom before Meltdown!",
                 Status = ObjectiveStatus.NotStarted
             };
         }

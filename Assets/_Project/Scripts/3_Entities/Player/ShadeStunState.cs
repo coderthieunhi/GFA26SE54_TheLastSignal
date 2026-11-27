@@ -21,8 +21,8 @@ namespace TheLastSignal.Entities.Player
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private float serverStunRemaining;
-        private bool offlineStunned;
         private float offlineStunRemaining;
+        private bool offlineStunned;
 
         /// <summary>Raised on every peer whenever the stun flag changes (not every tick).</summary>
         public event Action<bool> OnStunStateChanged;
@@ -100,8 +100,8 @@ namespace TheLastSignal.Entities.Player
             }
             else
             {
-                offlineStunRemaining = Mathf.Max(offlineStunRemaining, durationSeconds);
                 bool wasStunned = offlineStunned;
+                offlineStunRemaining = Mathf.Max(offlineStunRemaining, durationSeconds);
                 offlineStunned = true;
                 if (!wasStunned)
                 {

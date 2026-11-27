@@ -135,6 +135,8 @@ namespace TheLastSignal.UI
 
         private void HandleKeyboardInput()
         {
+            if (RoomLobbyUI.IsLobbyVisible) return;
+
             if (submitCooldown > 0f)
             {
                 submitCooldown -= Time.deltaTime;
