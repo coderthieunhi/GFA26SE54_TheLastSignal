@@ -209,6 +209,8 @@ namespace TheLastSignal.Entities.Player
 
         private Vector2 lockedAnchorPosition;
         private bool isPositionLocked;
+        private PlayerHealth activeReviveChannelTarget;
+        private int spectateTargetIndex = 0;
 
         private void Awake()
         {
@@ -230,6 +232,7 @@ namespace TheLastSignal.Entities.Player
             {
                 playerHealth = gameObject.AddComponent<PlayerHealth>();
             }
+            playerHealth.OnLifeStateChanged += HandlePlayerLifeStateChanged;
 
             if (GetComponent<PlayerOverheadUI>() == null)
             {
@@ -371,11 +374,143 @@ namespace TheLastSignal.Entities.Player
 
         public override void OnDestroy()
         {
+            CancelActiveReviveChannel();
+            if (playerHealth != null)
+            {
+                playerHealth.OnLifeStateChanged -= HandlePlayerLifeStateChanged;
+            }
             if (Local == this)
             {
                 Local = null;
             }
             base.OnDestroy();
+        }
+
+        private void HandlePlayerLifeStateChanged(PlayerLifeState newState)
+        {
+            if (newState != PlayerLifeState.Alive)
+            {
+                CancelActiveReviveChannel();
+            }
+
+            if (newState == PlayerLifeState.Escaped)
+            {
+                SetEscapedVisualsHidden(true);
+                moveInput = Vector2.zero;
+                currentVelocity = Vector2.zero;
+                CurrentInteractable = null;
+
+                if (rb != null)
+                {
+                    rb.linearVelocity = Vector2.zero;
+                    rb.constraints = RigidbodyConstraints2D.FreezeAll;
+                }
+
+                if (!IsNetworkSessionActive || IsOwner)
+                {
+                    UpdateSpectateCamera(advance: false);
+                }
+            }
+            else if (newState == PlayerLifeState.Alive)
+            {
+                SetEscapedVisualsHidden(false);
+            }
+        }
+
+        private void SetEscapedVisualsHidden(bool hidden)
+        {
+            if (capsuleCollider != null)
+            {
+                capsuleCollider.enabled = !hidden;
+            }
+
+            SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] != null)
+                {
+                    renderers[i].enabled = !hidden;
+                }
+            }
+
+            if (TryGetComponent(out PlayerFlashlight flashlight))
+            {
+                flashlight.enabled = !hidden;
+            }
+
+            if (TryGetComponent(out PlayerFlashlightView flashlightView))
+            {
+                flashlightView.enabled = !hidden;
+            }
+        }
+
+        private void UpdateSpectateCamera(bool advance)
+        {
+            CameraFollow cam = CameraFollow.Instance;
+            if (cam == null) return;
+
+            var candidates = new System.Collections.Generic.List<Transform>();
+            var active = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < active.Count; i++)
+            {
+                PlayerHealth ph = active[i];
+                if (ph == null || ph.gameObject == gameObject || ph.IsEscaped || ph.IsDead) continue;
+                if (ph.TryGetComponent(out PlayerController pc) && pc.IsMonster) continue;
+                candidates.Add(ph.transform);
+            }
+
+            if (candidates.Count == 0)
+            {
+                for (int i = 0; i < active.Count; i++)
+                {
+                    PlayerHealth ph = active[i];
+                    if (ph != null && ph.gameObject != gameObject && !ph.IsEscaped)
+                    {
+                        candidates.Add(ph.transform);
+                    }
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                return;
+            }
+
+            if (advance)
+            {
+                spectateTargetIndex = (spectateTargetIndex + 1) % candidates.Count;
+            }
+            else if (spectateTargetIndex >= candidates.Count)
+            {
+                spectateTargetIndex = 0;
+            }
+
+            cam.SetTarget(candidates[spectateTargetIndex]);
+        }
+
+        private void CancelActiveReviveChannel()
+        {
+            if (activeReviveChannelTarget != null)
+            {
+                activeReviveChannelTarget.CancelReviveChannel(this);
+                activeReviveChannelTarget = null;
+            }
+        }
+
+        private float GetSanityMoveSpeedMultiplier()
+        {
+            if (IsMonster) return 1f;
+            if (!TryGetComponent(out PlayerSanityState sanity)) return 1f;
+
+            var config = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            if (config != null)
+            {
+                return config.GetMoveSpeedMultiplier(sanity.Sanity);
+            }
+
+            if (sanity.Sanity <= 15f) return 0.76f;
+            if (sanity.Sanity <= 40f) return 0.88f;
+            return 1f;
         }
 
         /// <summary>
@@ -437,6 +572,7 @@ namespace TheLastSignal.Entities.Player
             controlEnabled = enabled;
             if (!enabled)
             {
+                CancelActiveReviveChannel();
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 if (rb != null)
@@ -477,6 +613,9 @@ namespace TheLastSignal.Entities.Player
             {
                 rb = GetComponent<Rigidbody2D>();
             }
+
+            CancelActiveReviveChannel();
+            SetEscapedVisualsHidden(false);
 
             moveInput = Vector2.zero;
             currentVelocity = Vector2.zero;
@@ -544,8 +683,29 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
+            if (playerHealth != null && playerHealth.IsEscaped)
+            {
+                CancelActiveReviveChannel();
+                moveInput = Vector2.zero;
+                currentVelocity = Vector2.zero;
+                CurrentInteractable = null;
+
+                Keyboard kb = Keyboard.current;
+                if (kb != null && (kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
+                {
+                    UpdateSpectateCamera(advance: true);
+                }
+
+                if (IsSpawned && IsOwner && netIsMoving.Value)
+                {
+                    netIsMoving.Value = false;
+                }
+                return;
+            }
+
             if (!controlEnabled)
             {
+                CancelActiveReviveChannel();
                 moveInput = Vector2.zero;
                 CurrentInteractable = null;
                 return;
@@ -575,7 +735,38 @@ namespace TheLastSignal.Entities.Player
         private void HandleInteractionInput()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.eKey.wasPressedThisFrame)
+            if (keyboard == null)
+            {
+                CancelActiveReviveChannel();
+                return;
+            }
+
+            // F-06: Channeled [E] hold for reviving a downed teammate
+            PlayerHealth reviveTarget = null;
+            if ((playerHealth == null || playerHealth.IsAlive) && !IsMonster && CurrentInteractable != null)
+            {
+                reviveTarget = CurrentInteractable.GetComponent<PlayerHealth>() ?? CurrentInteractable.GetComponentInParent<PlayerHealth>();
+                if (reviveTarget != null && !reviveTarget.CanInteract(this))
+                {
+                    reviveTarget = null;
+                }
+            }
+
+            if (reviveTarget != null && keyboard.eKey.isPressed)
+            {
+                if (activeReviveChannelTarget != null && activeReviveChannelTarget != reviveTarget)
+                {
+                    activeReviveChannelTarget.CancelReviveChannel(this);
+                }
+
+                activeReviveChannelTarget = reviveTarget;
+                reviveTarget.BeginOrTickRevive(this, Time.deltaTime);
+                return;
+            }
+
+            CancelActiveReviveChannel();
+
+            if (keyboard.eKey.wasPressedThisFrame && reviveTarget == null)
             {
                 TriggerInteraction();
             }
@@ -603,6 +794,15 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
+            // If this object is an active TaskLocation repair station (e.g. TaskLoc_ReactorCore also carrying a legacy ReactorCoreConsole),
+            // prioritize TaskLocation minigame repair over instant reactor activation.
+            TaskLocation taskLoc = CurrentInteractable.GetComponent<TaskLocation>() ?? CurrentInteractable.GetComponentInParent<TaskLocation>();
+            if (taskLoc != null && taskLoc.CanInteract(this))
+            {
+                taskLoc.Interact(this);
+                return;
+            }
+
             if (TryResolveReactorInteractable(CurrentInteractable, out _, out IInteractable reactorTarget))
             {
                 if (!reactorTarget.CanInteract(this))
@@ -621,15 +821,25 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            // Unified IInteractable (Door [self-networked via DoorController], TaskLocation, StationView, InteractableBase)
-            if (CurrentInteractable.TryGetComponent(out IInteractable interactable) ||
-                CurrentInteractable.GetComponentInParent<IInteractable>() is { } parentInteractable && (interactable = parentInteractable) != null)
+            // Unified IInteractable (check all components on target/parents so one locked component doesn't mask an active one)
+            IInteractable[] directInteractables = CurrentInteractable.GetComponents<IInteractable>();
+            for (int i = 0; i < directInteractables.Length; i++)
             {
-                if (interactable.CanInteract(this))
+                if (directInteractables[i] != null && directInteractables[i].CanInteract(this))
                 {
-                    interactable.Interact(this);
+                    directInteractables[i].Interact(this);
+                    return;
                 }
-                return;
+            }
+
+            IInteractable[] parentInteractables = CurrentInteractable.GetComponentsInParent<IInteractable>();
+            for (int i = 0; i < parentInteractables.Length; i++)
+            {
+                if (parentInteractables[i] != null && parentInteractables[i].CanInteract(this))
+                {
+                    parentInteractables[i].Interact(this);
+                    return;
+                }
             }
         }
 
@@ -660,6 +870,15 @@ namespace TheLastSignal.Entities.Player
 
         private void FixedUpdate()
         {
+            if (playerHealth != null && playerHealth.IsEscaped)
+            {
+                if (rb != null)
+                {
+                    rb.linearVelocity = Vector2.zero;
+                }
+                return;
+            }
+
             if (!controlEnabled || isMovementLocked)
             {
                 if (isPositionLocked && rb != null)
@@ -745,7 +964,7 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            float speed = moveSpeed * speedMultiplier;
+            float speed = moveSpeed * speedMultiplier * GetSanityMoveSpeedMultiplier();
             if (playerHealth != null && playerHealth.IsDowned)
             {
                 speed *= playerHealth.DownedCrawlSpeedMultiplier;

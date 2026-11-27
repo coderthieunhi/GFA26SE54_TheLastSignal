@@ -114,6 +114,7 @@ namespace TheLastSignal.Core
         public int RepairedMachinesCount => IsHostAuthoritative ? repairedMachinesCount : replicatedRepairedMachines;
         public int RequiredRepairs => IsHostAuthoritative ? Mathf.Max(1, requiredRepairs) : Mathf.Max(1, replicatedRequiredRepairs);
         public bool AreEmergencyExitsUnlocked => RepairedMachinesCount >= RequiredRepairs || IsEvacuating;
+        public SanityConfigSO SanityConfig => sanityConfig;
 
         public ObjectiveData CurrentObjective =>
             objectiveSystem != null ? objectiveSystem.CurrentObjective : replicatedObjective;
@@ -407,25 +408,50 @@ namespace TheLastSignal.Core
             StartSession();
         }
 
-        // TODO: ExitZone/HazardZone-triggered Win/Lose transitions below are NOT Host-validated —
-        // Story 3.5 only covers Door and ReactorCoreConsole interactions (per its explicit scope). A
-        // client reaching the exit or hitting a hazard still only updates their OWN local view here,
-        // exactly as before this story; it is not replicated to other peers.
+        /// <summary>
+        /// Per-Survivor Dead-by-Daylight extraction: transitions an Alive Survivor to Escaped
+        /// while keeping the match active for remaining crew members until everyone has Escaped
+        /// or is incapacitated/dead.
+        /// </summary>
+        public void NotifySurvivorEscaped(PlayerController survivor)
+        {
+            if (!IsHostAuthoritative || currentState != GameSessionState.Evacuation)
+            {
+                return;
+            }
+
+            if (survivor == null || survivor.IsMonster)
+            {
+                return;
+            }
+
+            if (!survivor.TryGetComponent(out PlayerHealth health) || !health.IsAlive)
+            {
+                return;
+            }
+
+            Debug.Log($"<color=lime>[GameManager]</color> Survivor '{survivor.name}' extracted safely through Emergency Exit!");
+            health.MarkEscaped();
+        }
+
+        /// <summary>
+        /// Called when all Survivors have finished extracting (or no living Survivors remain outside after ≥1 escape).
+        /// </summary>
+        public void NotifySurvivorsEscapedVictory()
+        {
+            if (!IsHostAuthoritative || !IsPlaying)
+            {
+                return;
+            }
+
+            objectiveSystem?.TryComplete();
+            Debug.Log("<color=lime>[GameManager]</color> Extraction complete! Awarding Survivor Victory.");
+            HandleWin();
+        }
+
         public void NotifyExitReached()
         {
-            if (currentState != GameSessionState.Evacuation)
-            {
-                // Player stepped on exit zone during Phase 1 (Reactor not yet activated)
-                return;
-            }
-
-            if (objectiveSystem == null || !objectiveSystem.TryComplete())
-            {
-                return;
-            }
-
-            Debug.Log("[GameManager] Player safely returned to Bedroom! Evacuation successful.");
-            HandleWin();
+            NotifySurvivorEscaped(PlayerController.Local);
         }
 
         /// <summary>
@@ -445,6 +471,12 @@ namespace TheLastSignal.Core
             if (currentState != GameSessionState.Gameplay)
             {
                 Debug.LogWarning($"[GameManager] NotifyReactorActivated ignored because currentState is {currentState} (expected Gameplay).");
+                return;
+            }
+
+            if (repairedMachinesCount < RequiredRepairs)
+            {
+                Debug.LogWarning($"[GameManager] NotifyReactorActivated rejected: repairs {repairedMachinesCount}/{RequiredRepairs} incomplete.");
                 return;
             }
 
@@ -764,8 +796,28 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            Debug.Log("[GameManager] Evacuation countdown reached 0! Reactor meltdown.");
-            NotifyPlayerDied("Reactor Meltdown");
+            bool anyEscaped = false;
+            var players = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerHealth ph = players[i];
+                if (ph != null && ph.IsEscaped && (!ph.TryGetComponent(out PlayerController pc) || !pc.IsMonster))
+                {
+                    anyEscaped = true;
+                    break;
+                }
+            }
+
+            if (anyEscaped)
+            {
+                Debug.Log("[GameManager] Evacuation countdown reached 0 with escaped Survivors — awarding Survivor Victory.");
+                NotifySurvivorsEscapedVictory();
+            }
+            else
+            {
+                Debug.Log("[GameManager] Evacuation countdown reached 0! Reactor meltdown.");
+                NotifyPlayerDied("Reactor Meltdown");
+            }
         }
 
         /// <summary>SanitySystem's threshold-crossed callback. Raises the session-wide EventChannelSO —
@@ -857,26 +909,55 @@ namespace TheLastSignal.Core
             _ = PostResultThenQuitAsync(result);
         }
 
-        /// <summary>
-        /// TLS-E03-S03 simplification: the current game has no per-player health/incapacitation system
-        /// yet (only one shared Win/Lose outcome for the whole session) — every currently-approved player
-        /// gets the same Incapacitated/FinalStatus derived from the overall outcome, not individually
-        /// tracked. Revisit once per-player state exists.
-        /// </summary>
         private MatchPlayerResult[] BuildPlayerResults(MatchOutcome outcome)
         {
-            if (serverConnectionApproval == null || serverConnectionApproval.ApprovedPlayers.Count == 0)
+            if (serverConnectionApproval == null || serverConnectionApproval.ApprovedPlayersByClient.Count == 0)
             {
                 return System.Array.Empty<MatchPlayerResult>();
             }
 
-            bool incapacitated = outcome != MatchOutcome.SurvivorVictory;
-            string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Evacuated" : "Incapacitated";
-
-            MatchPlayerResult[] players = new MatchPlayerResult[serverConnectionApproval.ApprovedPlayers.Count];
+            var byClient = serverConnectionApproval.ApprovedPlayersByClient;
+            MatchPlayerResult[] players = new MatchPlayerResult[byClient.Count];
             int i = 0;
-            foreach (ServerConnectionApproval.ApprovedPlayer player in serverConnectionApproval.ApprovedPlayers)
+
+            foreach (KeyValuePair<ulong, ServerConnectionApproval.ApprovedPlayer> kvp in byClient)
             {
+                ServerConnectionApproval.ApprovedPlayer player = kvp.Value;
+                bool incapacitated = outcome != MatchOutcome.SurvivorVictory;
+                string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Escaped" : "Incapacitated";
+
+                if (NetworkManager.Singleton != null &&
+                    NetworkManager.Singleton.ConnectedClients.TryGetValue(kvp.Key, out NetworkClient netClient) &&
+                    netClient.PlayerObject != null)
+                {
+                    PlayerController ctrl = netClient.PlayerObject.GetComponent<PlayerController>();
+                    PlayerHealth health = netClient.PlayerObject.GetComponent<PlayerHealth>();
+
+                    if (ctrl != null && ctrl.IsMonster)
+                    {
+                        incapacitated = false;
+                        finalStatus = outcome == MatchOutcome.ShadeVictory ? "Victory" : "Defeated";
+                    }
+                    else if (health != null)
+                    {
+                        if (health.IsEscaped)
+                        {
+                            incapacitated = false;
+                            finalStatus = "Escaped";
+                        }
+                        else if (health.IsDowned || health.IsDead)
+                        {
+                            incapacitated = true;
+                            finalStatus = health.IsDead ? "Dead" : "Downed";
+                        }
+                        else
+                        {
+                            incapacitated = outcome != MatchOutcome.SurvivorVictory;
+                            finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Survived" : "Incapacitated";
+                        }
+                    }
+                }
+
                 players[i++] = new MatchPlayerResult
                 {
                     AccountId = player.AccountId,

@@ -237,7 +237,7 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            GameManager.Instance.NotifyExitReached();
+            GameManager.Instance.NotifySurvivorEscaped(player);
         }
 
         /// <summary>
@@ -286,6 +286,12 @@ namespace TheLastSignal.Core
 
             if (GameManager.Instance == null || GameManager.Instance.CurrentState != GameSessionState.Gameplay)
             {
+                return;
+            }
+
+            if (GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+            {
+                Debug.LogWarning($"[NetworkGameState] Rejected reactor activation: repairs {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} incomplete.");
                 return;
             }
 

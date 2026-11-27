@@ -198,12 +198,11 @@ namespace TheLastSignal.Systems.Sanity
             return config != null ? config.LevelFor(value) : SanityLevel.Normal;
         }
 
-        /// <summary>Slot 3 is always the Shade (see GameCharacterRole.forSlot) — "the Shade has no
-        /// Sanity" per the design, so it is skipped entirely rather than ticked and ignored.</summary>
+        /// <summary>The Shade has no Sanity (per F-09), so monster entities are skipped entirely.</summary>
         private static bool IsShade(PlayerSanityState state)
         {
             PlayerController controller = state.GetComponent<PlayerController>();
-            return controller != null && controller.SlotIndex == 3;
+            return controller != null && controller.IsMonster;
         }
     }
 }

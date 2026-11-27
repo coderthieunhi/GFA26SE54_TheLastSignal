@@ -686,7 +686,7 @@ namespace TheLastSignal.Entities.Monster
                 if (col == null || col.gameObject == gameObject) continue;
 
                 PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
-                if (targetHealth == null || targetHealth.IsDead) continue;
+                if (targetHealth == null || targetHealth.IsDead || targetHealth.IsEscaped) continue;
 
                 if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster) continue;
 
@@ -875,7 +875,7 @@ namespace TheLastSignal.Entities.Monster
             for (int i = 0; i < players.Count; i++)
             {
                 PlayerHealth ph = players[i];
-                if (ph == null || ph.IsDead) continue;
+                if (ph == null || ph.IsDead || ph.IsEscaped) continue;
                 if (ph.TryGetComponent(out PlayerController ctrl) && ctrl.IsMonster) continue;
 
                 float d2 = ((Vector2)ph.transform.position - myPos).sqrMagnitude;

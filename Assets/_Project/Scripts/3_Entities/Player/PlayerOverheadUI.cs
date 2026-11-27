@@ -62,6 +62,13 @@ namespace TheLastSignal.Entities.Player
             if (canvasObj == null) return;
 
             bool isMonster = playerController != null && playerController.IsMonster;
+            bool isEscaped = playerHealth != null && playerHealth.IsEscaped;
+            if (isEscaped)
+            {
+                if (canvasObj.activeSelf) canvasObj.SetActive(false);
+                return;
+            }
+
             if (!canvasObj.activeSelf)
             {
                 canvasObj.SetActive(true);
@@ -110,11 +117,37 @@ namespace TheLastSignal.Entities.Player
                 if (playerHealth != null) HandleHealthChanged(playerHealth.CurrentHealth, playerHealth.MaxHealth);
             }
 
-            // Pulse effect when downed
-            if (playerHealth != null && playerHealth.IsDowned && statusLabel != null)
+            // Pulse effect when downed or show Channeled Revive progress bar
+            if (playerHealth != null && playerHealth.IsDowned)
             {
-                float alpha = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
-                statusLabel.color = new Color(downedColor.r, downedColor.g, downedColor.b, alpha);
+                if (playerHealth.IsBeingRevived)
+                {
+                    float p = playerHealth.ReviveProgress;
+                    if (statusLabel != null)
+                    {
+                        statusLabel.text = $"<b><color=#44FF99>[REVIVING {(p * 100f):0}%]</color></b>";
+                        statusLabel.color = new Color(0.25f, 1.0f, 0.65f, 1f);
+                    }
+                    if (fillBarImage != null)
+                    {
+                        fillBarImage.fillAmount = p;
+                        fillBarImage.color = new Color(0.20f, 0.95f, 0.55f, 1f);
+                    }
+                }
+                else
+                {
+                    if (statusLabel != null)
+                    {
+                        float alpha = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+                        statusLabel.text = "<b><color=#FF2222>[DOWNED]</color></b>";
+                        statusLabel.color = new Color(downedColor.r, downedColor.g, downedColor.b, alpha);
+                    }
+                    if (fillBarImage != null)
+                    {
+                        fillBarImage.fillAmount = 0f;
+                        fillBarImage.color = downedColor;
+                    }
+                }
             }
         }
 
@@ -180,6 +213,11 @@ namespace TheLastSignal.Entities.Player
                 case PlayerLifeState.Dead:
                     statusLabel.text = "<b><color=#888888>[DEAD]</color></b>";
                     if (fillBarImage != null) fillBarImage.fillAmount = 0f;
+                    break;
+
+                case PlayerLifeState.Escaped:
+                    statusLabel.text = "<b><color=#2ECC71>[ESCAPED]</color></b>";
+                    if (canvasObj != null) canvasObj.SetActive(false);
                     break;
             }
         }

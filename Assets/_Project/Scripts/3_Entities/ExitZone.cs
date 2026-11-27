@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using TheLastSignal.Core;
@@ -8,8 +9,8 @@ namespace TheLastSignal.Entities
     /// <summary>
     /// Emergency Exit extraction zone (F-08, DS-02b).
     /// Locked during gameplay until required machines are repaired (or Reactor Core activates Evacuation).
-    /// Strictly rejects The Shade (Monsters) and Downed/Dead Survivors from extracting.
-    /// When networked, routes extraction requests through NetworkGameState for Host validation.
+    /// Strictly rejects The Shade (Monsters) and Downed/Dead/Escaped Survivors from extracting.
+    /// Supports per-survivor extraction (Dead by Daylight style) so multiple Survivors can escape through any open exit.
     /// </summary>
     [RequireComponent(typeof(Collider2D))]
     public class ExitZone : MonoBehaviour
@@ -19,10 +20,10 @@ namespace TheLastSignal.Entities
         [SerializeField] private Color lockedColor = new Color(0.85f, 0.20f, 0.20f, 0.40f);
         [SerializeField] private Color unlockedColor = new Color(0.20f, 1.0f, 0.45f, 0.85f);
 
-        private bool isTriggered = false;
+        private readonly Dictionary<int, float> lastRequestTimeByPlayer = new Dictionary<int, float>();
         private bool isUnlocked = false;
 
-        public bool IsTriggered => isTriggered;
+        public bool IsTriggered => lastRequestTimeByPlayer.Count > 0;
         public bool IsUnlocked => isUnlocked;
 
         private void Awake()
@@ -45,7 +46,7 @@ namespace TheLastSignal.Entities
 
         public void ResetTrigger()
         {
-            isTriggered = false;
+            lastRequestTimeByPlayer.Clear();
             SetUnlocked(false);
         }
 
@@ -75,8 +76,6 @@ namespace TheLastSignal.Entities
 
         private void TryTriggerExit(Collider2D other)
         {
-            if (isTriggered) return;
-
             bool unlocked = isUnlocked || (GameManager.Instance != null && GameManager.Instance.AreEmergencyExitsUnlocked);
             if (!unlocked)
             {
@@ -89,8 +88,14 @@ namespace TheLastSignal.Entities
                 return;
             }
 
-            // DS-02b: Downed or Dead Survivors cannot trigger exit extraction
+            // DS-02b: Only living Survivors who have not already Escaped can extract
             if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                return;
+            }
+
+            int key = player.SlotIndex >= 0 ? player.SlotIndex : 0;
+            if (lastRequestTimeByPlayer.TryGetValue(key, out float lastTime) && Time.time - lastTime < 0.75f)
             {
                 return;
             }
@@ -102,23 +107,23 @@ namespace TheLastSignal.Entities
                     return;
                 }
 
+                lastRequestTimeByPlayer[key] = Time.time;
+
                 if (NetworkManager.Singleton.IsServer)
                 {
-                    isTriggered = true;
-                    Debug.Log($"[ExitZone] Living Survivor '{player.name}' reached unlocked Emergency Exit; notifying Host.");
-                    GameManager.Instance?.NotifyExitReached();
+                    Debug.Log($"[ExitZone] Living Survivor '{player.name}' reached unlocked Emergency Exit; marking Escaped.");
+                    GameManager.Instance?.NotifySurvivorEscaped(player);
                 }
                 else if (player.IsOwner && NetworkGameState.Instance != null)
                 {
-                    isTriggered = true;
                     NetworkGameState.Instance.RequestExitExtractionRpc(transform.position);
                 }
             }
             else
             {
-                isTriggered = true;
-                Debug.Log($"[ExitZone] Survivor '{player.name}' reached Emergency Exit; notifying win condition.");
-                GameManager.Instance?.NotifyExitReached();
+                lastRequestTimeByPlayer[key] = Time.time;
+                Debug.Log($"[ExitZone] Survivor '{player.name}' reached Emergency Exit; marking Escaped.");
+                GameManager.Instance?.NotifySurvivorEscaped(player);
             }
         }
 

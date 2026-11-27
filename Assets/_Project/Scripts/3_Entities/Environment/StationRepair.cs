@@ -259,21 +259,22 @@ namespace TheLastSignal.Entities.Environment
 
         /// <summary>
         /// Computes the target number of minigame steps required for this survivor role.
-        /// - Engineer: Normally 3 steps. If station was already >= 3 and < 5, requires 1 additional step.
-        /// - Drone Operator / Logistics: 5 steps.
+        /// - Engineer: Normally 3 steps (4 while low-Sanity Distressed/Breaking).
+        /// - Drone Operator / Logistics: 5 steps (6 while low-Sanity Distressed/Breaking).
         /// </summary>
         public int GetTargetStepsForPlayer(PlayerController player)
         {
+            int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
             if (player != null && player.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer)
             {
                 int current = CompletedSteps;
-                if (current >= 3 && current < 5)
+                if (current >= 3 && current < 5 + sanityExtraStep)
                 {
                     return current + 1;
                 }
-                return 3;
+                return 3 + sanityExtraStep;
             }
-            return 5;
+            return 5 + sanityExtraStep;
         }
 
         /// <summary>
@@ -336,19 +337,44 @@ namespace TheLastSignal.Entities.Environment
             return true;
         }
 
+        private static bool HasSevereSanityPenalty(PlayerController player)
+        {
+            if (player == null || player.IsMonster) return false;
+            if (!player.TryGetComponent(out PlayerSanityState sanity)) return false;
+
+            float threshold = GameManager.Instance != null && GameManager.Instance.SanityConfig != null
+                ? GameManager.Instance.SanityConfig.DistressedThreshold
+                : 40f;
+            return sanity.Sanity <= threshold;
+        }
+
+        private static float GetSanityActionSpeedMultiplier(PlayerController player)
+        {
+            if (player == null || player.IsMonster) return 1f;
+            if (!player.TryGetComponent(out PlayerSanityState sanity)) return 1f;
+
+            var config = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            if (config != null) return config.GetActionSpeedMultiplier(sanity.Sanity);
+
+            if (sanity.Sanity <= 15f) return 0.65f;
+            if (sanity.Sanity <= 40f) return 0.80f;
+            return 1f;
+        }
+
         private static bool EvaluateFinishedForPlayer(PlayerController player, int nextStepCount, int sessionStartSteps)
         {
+            int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
             bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer;
             if (isEngineer)
             {
-                if (sessionStartSteps >= 3 && sessionStartSteps < 5)
+                if (sessionStartSteps >= 3 && sessionStartSteps < 5 + sanityExtraStep)
                 {
                     return nextStepCount > sessionStartSteps;
                 }
-                return nextStepCount >= 3;
+                return nextStepCount >= 3 + sanityExtraStep;
             }
 
-            return nextStepCount >= 5;
+            return nextStepCount >= 5 + sanityExtraStep;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -410,7 +436,7 @@ namespace TheLastSignal.Entities.Environment
         private void ServerApplyStep(int nextSteps, bool finished)
         {
             completedSteps.Value = nextSteps;
-            if (finished || nextSteps >= 5)
+            if (finished || nextSteps >= 6)
             {
                 progress.Value = 1f;
                 completed.Value = true;
@@ -547,6 +573,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 multiplier = role.Data.repairSpeedMultiplier;
             }
+            multiplier *= GetSanityActionSpeedMultiplier(requester);
 
             float newValue = Mathf.Clamp01(Progress + baseProgressPerInteract * multiplier);
             bool nowCompleted = newValue >= 1f;
