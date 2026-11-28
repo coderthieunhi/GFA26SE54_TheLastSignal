@@ -121,6 +121,7 @@ namespace TheLastSignal.UI.Tasks
         private TaskLocation activeTaskLocation;
 
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private bool isLockoutPurging = false;
         private float purgeCooldownTimer = 0f;
         private const float PurgeCooldownDuration = 2.5f;
@@ -163,6 +164,21 @@ namespace TheLastSignal.UI.Tasks
             EnsureAudioSource();
             GenerateProceduralAudio();
             BindAllButtons();
+
+            if (rootPanel != null)
+            {
+                rootPanel.SetActive(false);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_instance == this) _instance = null;
+            if (keyInsertClip != null) { Destroy(keyInsertClip); keyInsertClip = null; }
+            if (pinPingClip != null) { Destroy(pinPingClip); pinPingClip = null; }
+            if (errorBuzzClip != null) { Destroy(errorBuzzClip); errorBuzzClip = null; }
+            if (purgeAlarmClip != null) { Destroy(purgeAlarmClip); purgeAlarmClip = null; }
+            if (successChimeClip != null) { Destroy(successChimeClip); successChimeClip = null; }
         }
 
         public void BindAllButtons()
@@ -221,7 +237,7 @@ namespace TheLastSignal.UI.Tasks
                     ResetPuzzleForRetry();
                 }
 
-                if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                if (!TheLastSignal.UI.SurvivorChatUI.IsTyping && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
                     CloseMinigame();
                 }
@@ -250,6 +266,7 @@ namespace TheLastSignal.UI.Tasks
 
         private void HandleKeyboardInput()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -541,6 +558,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -709,6 +727,7 @@ namespace TheLastSignal.UI.Tasks
             activePlayer = player;
             activeTaskLocation = taskLocation;
             isFinished = false;
+            subTaskReported = false;
             isLockoutPurging = false;
             purgeCooldownTimer = 0f;
 
@@ -788,7 +807,9 @@ namespace TheLastSignal.UI.Tasks
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -796,10 +817,12 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
             }
+            activePlayer = null;
+            activeTaskLocation = null;
 
             if (rootPanel != null)
             {
@@ -992,6 +1015,7 @@ namespace TheLastSignal.UI.Tasks
             if (UnityEngine.EventSystems.EventSystem.current == null)
             {
                 GameObject esGo = new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
+                esGo.GetComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>().AssignDefaultActions();
             }
 
             Canvas canvas = null;
@@ -1031,7 +1055,7 @@ namespace TheLastSignal.UI.Tasks
 
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();

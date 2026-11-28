@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
 using TheLastSignal.Entities.Camera;
+using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Stations;
 using TheLastSignal.Systems.Lighting;
@@ -77,6 +78,9 @@ namespace TheLastSignal.Entities.Drone
         private readonly NetworkVariable<float> netBattery = new NetworkVariable<float>(
             100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<ulong> netOperatorClientId = new NetworkVariable<ulong>(
+            ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         // Local state
         private Rigidbody2D rb;
         private CircleCollider2D circleCollider;
@@ -103,9 +107,30 @@ namespace TheLastSignal.Entities.Drone
         private Vector2 dockAnchorPosition;
         private Vector2 pilotAnchorPosition;
 
+        private bool IsLocalDriver =>
+            isFlightActive && currentOperator != null && (!IsNetworkSessionActive || currentOperator.IsOwner);
+
+        private PlayerController FindPlayerByClientId(ulong clientId)
+        {
+            if (clientId == ulong.MaxValue) return null;
+            PlayerController[] players = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
+            for (int i = 0; i < players.Length; i++)
+            {
+                if (players[i] != null && players[i].IsSpawned && players[i].OwnerClientId == clientId)
+                {
+                    return players[i];
+                }
+            }
+            return null;
+        }
+
         // Public accessors
         public bool IsFlightActive => ((IsNetworkSessionActive && IsSpawned ? netIsActive.Value : isFlightActive) || isReturningToDock);
         public bool IsOperatorControlled => isFlightActive && currentOperator != null;
+        public static bool IsLocalOperatorFlying =>
+            Instance != null &&
+            Instance.IsOperatorControlled &&
+            (!IsNetworkSessionActive || (Instance.currentOperator != null && Instance.currentOperator.IsOwner));
         public bool IsReturningToDock => isReturningToDock;
         public Vector2 DockPosition => dockAnchorPosition;
         public float CurrentBattery => IsNetworkSessionActive && IsSpawned ? netBattery.Value : currentBattery;
@@ -161,6 +186,8 @@ namespace TheLastSignal.Entities.Drone
                 int defaultLayer = LayerMask.NameToLayer("Default");
                 if (defaultLayer >= 0) obstacleLayers |= (1 << defaultLayer);
             }
+            int interactableLayer = LayerMask.NameToLayer("Interactable");
+            if (interactableLayer >= 0) obstacleLayers |= (1 << interactableLayer);
 
             dockAnchorPosition = transform.position;
             ConfigureSpotlightSource();
@@ -237,26 +264,51 @@ namespace TheLastSignal.Entities.Drone
             base.OnNetworkSpawn();
             netPosition.OnValueChanged += (prev, curr) =>
             {
-                bool isLocalDriver = isFlightActive && currentOperator != null && (!IsNetworkSessionActive || currentOperator.IsOwner);
-                if (!isLocalDriver && !IsOwner) transform.position = curr;
+                if (!IsLocalDriver)
+                {
+                    transform.position = curr;
+                    if (rb != null) rb.position = curr;
+                }
             };
             netAimAngle.OnValueChanged += (prev, curr) =>
             {
-                bool isLocalDriver = isFlightActive && currentOperator != null && (!IsNetworkSessionActive || currentOperator.IsOwner);
-                if (!isLocalDriver && !IsOwner)
+                if (!IsLocalDriver)
                 {
                     aimAngleDegrees = curr;
                     UpdateSpotlightRotation(curr);
                     OnAimChanged?.Invoke(curr);
+                    if (IsServer && gameplayLightSource != null)
+                    {
+                        gameplayLightSource.ServerSetAimAngle(curr);
+                    }
                 }
             };
             netIsActive.OnValueChanged += (prev, curr) =>
             {
                 isFlightActive = curr;
+                if (!curr && !isReturningToDock && currentOperator != null && currentOperator.IsOwner)
+                {
+                    ReleaseOperatorControl();
+                }
                 OnFlightStateChanged?.Invoke(curr);
                 if (gameplayLightSource != null && IsServer)
                 {
                     gameplayLightSource.ServerSetEnabled(curr);
+                }
+            };
+            netOperatorClientId.OnValueChanged += (prev, curr) =>
+            {
+                if (curr == ulong.MaxValue)
+                {
+                    if (currentOperator != null && currentOperator.IsOwner && isFlightActive)
+                    {
+                        ReleaseOperatorControl();
+                    }
+                    currentOperator = null;
+                }
+                else
+                {
+                    currentOperator = FindPlayerByClientId(curr);
                 }
             };
             netBattery.OnValueChanged += (prev, curr) =>
@@ -269,6 +321,7 @@ namespace TheLastSignal.Entities.Drone
             {
                 netBattery.Value = maxBattery;
                 netIsActive.Value = false;
+                netOperatorClientId.Value = ulong.MaxValue;
                 netPosition.Value = transform.position;
             }
         }
@@ -364,6 +417,7 @@ namespace TheLastSignal.Entities.Drone
                 if (IsServer)
                 {
                     netIsActive.Value = true;
+                    netOperatorClientId.Value = pilot.IsSpawned ? pilot.OwnerClientId : 0UL;
                     netPosition.Value = activePos;
                 }
                 else
@@ -377,11 +431,25 @@ namespace TheLastSignal.Entities.Drone
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestEngageFlightRpc(Vector2 launchPosition)
+        private void RequestEngageFlightRpc(Vector2 launchPosition, RpcParams rpcParams = default)
         {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender)
+            {
+                return;
+            }
             isFlightActive = true;
+            isReturningToDock = false;
             netIsActive.Value = true;
+            netOperatorClientId.Value = sender;
+            currentOperator = FindPlayerByClientId(sender);
             netPosition.Value = launchPosition;
+            transform.position = launchPosition;
+            if (rb != null)
+            {
+                rb.position = launchPosition;
+                rb.constraints = RigidbodyConstraints2D.FreezeRotation;
+            }
             if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
         }
 
@@ -410,8 +478,27 @@ namespace TheLastSignal.Entities.Drone
         public void ExitFlightAndReturnToDock(string reason = "Operator Disengaged")
         {
             ReleaseOperatorControl();
-            StartAutoReturnFlight();
+            if (IsNetworkSessionActive && !IsServer)
+            {
+                RequestStartAutoReturnRpc(transform.position);
+            }
+            else
+            {
+                StartAutoReturnFlight();
+            }
             Debug.Log($"<color=#00FFCC>[DroneController]</color> {reason} -> Operator control released, Recon Drone autonomously returning to dock.");
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestStartAutoReturnRpc(Vector2 currentPos, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender) return;
+            netOperatorClientId.Value = ulong.MaxValue;
+            currentOperator = null;
+            transform.position = currentPos;
+            if (rb != null) rb.position = currentPos;
+            StartAutoReturnFlight();
         }
 
         private void ReleaseOperatorControl()
@@ -442,7 +529,10 @@ namespace TheLastSignal.Entities.Drone
                     pilotRb.position = pilotAnchorPosition;
                     pilotRb.linearVelocity = Vector2.zero;
                 }
-                currentOperator.SetControlEnabled(true);
+                if (GameManager.Instance == null || GameManager.Instance.IsPlaying)
+                {
+                    currentOperator.SetControlEnabled(true);
+                }
 
                 bool isLocalPilot = !IsNetworkSessionActive || currentOperator.IsOwner;
                 if (isLocalPilot)
@@ -484,6 +574,7 @@ namespace TheLastSignal.Entities.Drone
                 if (IsServer)
                 {
                     netIsActive.Value = false;
+                    netOperatorClientId.Value = ulong.MaxValue;
                     netPosition.Value = dockAnchorPosition;
                 }
                 else
@@ -497,11 +588,39 @@ namespace TheLastSignal.Entities.Drone
             Debug.Log("<color=#00FFCC>[DroneController]</color> Recon Drone safely docked and locked on station cradle. Charging initiated.");
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestDisengageFlightRpc(Vector2 landedPos)
+        /// <summary>
+        /// Immediately returns the drone to dock, closes flight HUD/controls, and optionally resets battery for a fresh match.
+        /// </summary>
+        public void ResetForMatch()
         {
+            ForceDockImmediate(resetBattery: true);
+        }
+
+        public void ForceDockImmediate(bool resetBattery = false)
+        {
+            ReleaseOperatorControl();
+            moveInput = Vector2.zero;
+            if (resetBattery)
+            {
+                currentBattery = maxBattery;
+                OnBatteryChanged?.Invoke(currentBattery);
+                if (IsNetworkSessionActive && IsServer)
+                {
+                    netBattery.Value = maxBattery;
+                }
+            }
+            FinishDocking();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestDisengageFlightRpc(Vector2 landedPos, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender) return;
             isFlightActive = false;
             netIsActive.Value = false;
+            netOperatorClientId.Value = ulong.MaxValue;
+            currentOperator = null;
             netPosition.Value = landedPos;
             if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(false);
         }
@@ -526,6 +645,12 @@ namespace TheLastSignal.Entities.Drone
 
         private void Update()
         {
+            if ((isFlightActive || isReturningToDock) && GameManager.Instance != null && !GameManager.Instance.IsPlaying)
+            {
+                ForceDockImmediate(resetBattery: false);
+                return;
+            }
+
             if (isFlightActive && currentOperator != null)
             {
                 bool isLocallyControlled = !IsNetworkSessionActive || currentOperator.IsOwner;
@@ -555,7 +680,7 @@ namespace TheLastSignal.Entities.Drone
 
         private void FixedUpdate()
         {
-            if (isFlightActive && currentOperator != null)
+            if (IsLocalDriver)
             {
                 currentOperator.transform.position = pilotAnchorPosition;
                 if (currentOperator.TryGetComponent(out Rigidbody2D pilotRb))
@@ -764,6 +889,12 @@ namespace TheLastSignal.Entities.Drone
 
         private void ReadFlightInput()
         {
+            if (SurvivorChatUI.IsTyping)
+            {
+                moveInput = Vector2.zero;
+                return;
+            }
+
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return;
 
@@ -862,6 +993,8 @@ namespace TheLastSignal.Entities.Drone
 
         private void HandleFlightHotkeys()
         {
+            if (SurvivorChatUI.IsTyping) return;
+
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return;
 
@@ -939,6 +1072,28 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
+            // 1.5 Check active Solo AI Shades
+            var aiShades = ShadeAIController.ActiveInstances;
+            for (int i = 0; i < aiShades.Count; i++)
+            {
+                ShadeAIController ai = aiShades[i];
+                if (ai == null || !ai.gameObject.activeInHierarchy) continue;
+
+                Vector2 targetPos = ai.transform.position;
+                float dist = Vector2.Distance(dronePos, targetPos);
+                if (dist <= radarRadius)
+                {
+                    detectedEntities.Add(new RadarPingData
+                    {
+                        WorldPosition = targetPos,
+                        RelativeOffset = targetPos - dronePos,
+                        Distance = dist,
+                        IsHostile = true,
+                        EntityName = "THE SHADE [THREAT]"
+                    });
+                }
+            }
+
             // 2. Physics overlap for any standalone monsters or objects
             Collider2D[] colliders = Physics2D.OverlapCircleAll(dronePos, radarRadius);
             for (int i = 0; i < colliders.Length; i++)
@@ -1000,8 +1155,10 @@ namespace TheLastSignal.Entities.Drone
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestSyncDroneStateRpc(Vector2 pos, float aimAngle, float battery)
+        private void RequestSyncDroneStateRpc(Vector2 pos, float aimAngle, float battery, RpcParams rpcParams = default)
         {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender) return;
             netPosition.Value = pos;
             netAimAngle.Value = aimAngle;
             netBattery.Value = battery;

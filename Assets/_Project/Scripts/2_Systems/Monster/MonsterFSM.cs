@@ -66,7 +66,8 @@ namespace TheLastSignal.Systems.Monster
             bool canSeeTarget,
             bool canHearTarget,
             bool isEvacuation,
-            float deltaTime)
+            float deltaTime,
+            float overrideDetectRange = -1f)
         {
             if (isStunned)
             {
@@ -86,7 +87,9 @@ namespace TheLastSignal.Systems.Monster
                 return CurrentState;
             }
 
-            float detectRange = config != null ? config.LurkToStalkDetectionRange : 8.5f;
+            float detectRange = overrideDetectRange > 0f
+                ? overrideDetectRange
+                : (config != null ? config.LurkToStalkDetectionRange : 8.5f);
             if (isEvacuation)
             {
                 detectRange += 2.0f;

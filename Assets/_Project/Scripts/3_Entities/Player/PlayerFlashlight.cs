@@ -1,7 +1,10 @@
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using TheLastSignal.Core;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Systems.Lighting;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Player
 {
@@ -109,13 +112,25 @@ namespace TheLastSignal.Entities.Player
         private void Update()
         {
             bool isLocalOwner = (IsNetworkSessionActive && IsSpawned) ? IsOwner : !IsNetworkSessionActive;
-            if (!isLocalOwner)
+            if (!isLocalOwner ||
+                RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                DroneController.IsLocalOperatorFlying ||
+                (playerController != null && playerController.IsMonster) ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
+            {
+                return;
+            }
+
+            if (TryGetComponent(out PlayerHealth health) && health.IsDead)
             {
                 return;
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.fKey.wasPressedThisFrame)
+            if (!SurvivorChatUI.IsTyping && keyboard != null && keyboard.fKey.wasPressedThisFrame)
             {
                 RequestToggle();
             }

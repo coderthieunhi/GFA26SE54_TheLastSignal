@@ -109,9 +109,16 @@ namespace TheLastSignal.Core
             PlayerController[] players = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
             for (int i = 0; i < players.Length; i++)
             {
-                if (players[i] != null && players[i].IsSpawned)
+                if (players[i] == null) continue;
+                if (players[i].IsSpawned)
                 {
+                    players[i].gameObject.SetActive(true);
                     spawnedPlayers.Add(players[i]);
+                }
+                else
+                {
+                    // Disable stale offline scene Player so it never duplicates the local networked avatar
+                    players[i].gameObject.SetActive(false);
                 }
             }
         }

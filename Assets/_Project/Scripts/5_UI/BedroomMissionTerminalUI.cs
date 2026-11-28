@@ -26,6 +26,9 @@ namespace TheLastSignal.UI
 
         private PlayerController activePlayer;
         private Coroutine pulseCoroutine;
+        private Vector3 terminalWorldPosition;
+        private bool hasWorldAnchor;
+        private int openedFrame = -1;
 
         public bool IsOpen => terminalPanel != null && terminalPanel.activeSelf;
 
@@ -43,19 +46,23 @@ namespace TheLastSignal.UI
         private void Update()
         {
             if (!IsOpen) return;
+            if (Time.frameCount <= openedFrame) return;
 
-            // Close on Escape or E key
-            Keyboard kb = Keyboard.current;
-            if (kb != null && (kb.escapeKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame))
+            if (!SurvivorChatUI.IsTyping && !PauseMenuUI.IsPaused)
             {
-                CloseTerminal();
-                return;
+                // Close on Escape or E key
+                Keyboard kb = Keyboard.current;
+                if (kb != null && (kb.escapeKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame))
+                {
+                    CloseTerminal();
+                    return;
+                }
             }
 
-            // Close if player moves too far away
-            if (activePlayer != null)
+            // Close if player moves too far away from the physical holo-terminal
+            if (activePlayer != null && hasWorldAnchor)
             {
-                float sqrDist = (activePlayer.transform.position - transform.position).sqrMagnitude;
+                float sqrDist = (activePlayer.transform.position - terminalWorldPosition).sqrMagnitude;
                 if (sqrDist > 9.0f) // > 3 meters
                 {
                     CloseTerminal();
@@ -63,14 +70,38 @@ namespace TheLastSignal.UI
             }
         }
 
+        private void OnDisable()
+        {
+            if (IsOpen)
+            {
+                CloseTerminal();
+            }
+        }
+
         public void OpenTerminal(PlayerController player)
         {
+            Vector3 anchor = player != null ? player.transform.position : transform.position;
+            OpenTerminal(player, anchor);
+        }
+
+        public void OpenTerminal(PlayerController player, Vector3 worldAnchor)
+        {
             activePlayer = player;
+            terminalWorldPosition = worldAnchor;
+            hasWorldAnchor = true;
+            openedFrame = Time.frameCount;
             EnsureUIHierarchy();
+
+            if (activePlayer != null)
+            {
+                activePlayer.SetControlEnabled(false);
+            }
 
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(true);
+                terminalPanel.transform.SetAsLastSibling();
+                VietnameseUiFontUtility.EnsureValidFonts(terminalPanel);
             }
 
             if (pulseCoroutine != null) StopCoroutine(pulseCoroutine);
@@ -90,7 +121,13 @@ namespace TheLastSignal.UI
                 pulseCoroutine = null;
             }
 
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+            {
+                activePlayer.SetControlEnabled(true);
+            }
+
             activePlayer = null;
+            hasWorldAnchor = false;
         }
 
         private IEnumerator PulseStatusIndicator()
@@ -112,7 +149,11 @@ namespace TheLastSignal.UI
 
         public void EnsureUIHierarchy()
         {
-            if (terminalPanel != null) return;
+            if (terminalPanel != null)
+            {
+                BindExistingComponents();
+                return;
+            }
 
             Transform existing = transform.Find("Apex_Terminal_Panel");
             if (existing != null)
@@ -123,17 +164,24 @@ namespace TheLastSignal.UI
             }
 
             BuildTerminalUI();
+            BindExistingComponents();
         }
 
         private void BindExistingComponents()
         {
             if (terminalPanel == null) return;
             btnClose = terminalPanel.GetComponentInChildren<Button>(true);
+            if (btnClose != null)
+            {
+                btnClose.onClick.RemoveListener(CloseTerminal);
+                btnClose.onClick.AddListener(CloseTerminal);
+            }
             var texts = terminalPanel.GetComponentsInChildren<TextMeshProUGUI>(true);
             foreach (var t in texts)
             {
                 if (t.name == "Text_HeaderStatus") headerStatusText = t;
             }
+            VietnameseUiFontUtility.EnsureValidFonts(terminalPanel);
         }
 
         private void BuildTerminalUI()
@@ -208,19 +256,17 @@ namespace TheLastSignal.UI
                 new Vector2(0, 215), new Vector2(580, 28), 16, FontStyles.Bold, new Color(0.38f, 0.85f, 0.98f, 1f), TextAlignmentOptions.Left);
 
             string objectivesContent =
-                "<color=#22C55E><b>MỤC TIÊU SỐNG CÒN: SƠ TÁN KHỎI TRẠM QUA KHOANG AIRLOCK</b></color>\n\n" +
-                "<b>1. KHÔI PHỤC ĐIỆN PHỤ (SUBSTATION):</b>\n" +
-                "• Lưới điện chính tê liệt. Di chuyển tới trạm biến áp Substation.\n" +
-                "• Kích hoạt rơ-le để mở các cửa an ninh ngăn cách phân khu.\n\n" +
-                "<b>2. KHỞI ĐỘNG LÒ PHẢN ỨNG (REACTOR CORE):</b>\n" +
-                "• Di chuyển về phía Đông, tiến vào buồng phản ứng hạt nhân.\n" +
-                "• Tương tác bảng điều khiển chính để xả năng lượng khẩn cấp.\n" +
-                "• <color=#EF4444><b>CẢNH BÁO:</b> Hệ thống đếm ngược Meltdown (60s) sẽ bắt đầu!</color>\n\n" +
-                "<b>3. THU HỒI THẺ GHI ĐÈ AN NINH (MEDBAY):</b>\n" +
-                "• Cửa thoát hiểm Airlock bị phong tỏa tự động.\n" +
-                "• Tìm Thẻ An Ninh (Security Keycard) tại MedBay để mở chốt.\n\n" +
-                "<b>4. SƠ TÁN KHẨN CẤP (AIRLOCK EVACUATION) -> CHIẾN THẮNG:</b>\n" +
-                "• Chạy tháo thân quay lại khoang Airlock trước khi đếm ngược về 0!";
+                "<color=#22C55E><b>MỤC TIÊU SỐNG CÒN: KÍCH HOẠT LÒ PHẢN ỨNG & QUAY VỀ PHÒNG AN TOÀN</b></color>\n\n" +
+                "<b>1. MỞ CỬA & PHÂN KHU TRẠM (NODE A / NODE B / AIRLOCK):</b>\n" +
+                "• Phối hợp mở các cửa phân khu, giám sát hành lang từ phòng điều khiển.\n" +
+                "• Giữ đèn an toàn hoạt động tại Substation khi mất điện khẩn cấp.\n\n" +
+                "<b>2. KÍCH HOẠT LÒ PHẢN ỨNG (REACTOR CORE - TẦNG DƯỚI):</b>\n" +
+                "• Tiến xuống SubLevel qua khoang Cargo & Relay tới buồng Reactor Core.\n" +
+                "• Tương tác bảng điều khiển chính để khởi động chu trình quá tải khẩn cấp.\n" +
+                "• <color=#EF4444><b>CẢNH BÁO:</b> Sau khi kích hoạt, đếm ngược Meltdown (60s) sẽ bắt đầu!</color>\n\n" +
+                "<b>3. RÚT VỀ PHÒNG AN TOÀN (BEDROOM EXIT ZONE) -> CHIẾN THẮNG:</b>\n" +
+                "• Lối thoát hiểm nằm ngay tại khu vực An Toàn gần Phòng Ngủ.\n" +
+                "• Chạy về điểm tập kết trước khi đồng hồ đếm ngược phát nổ chạm mức 0!";
 
             CreateText(leftContainer.transform, "Text_ObjectivesBody",
                 objectivesContent,
@@ -252,7 +298,7 @@ namespace TheLastSignal.UI
                 "• <color=#F87171><b>THỰC THỂ BÓNG TỐI (THE SHADE):</b></color> Sinh vật lạ săn mồi trong bóng tối. Tránh tiếp cận trực diện!\n" +
                 "• <b>ÁNH SÁNG LÀ VŨ KHÍ:</b> Thực thể bị cản trở bởi ánh sáng mạnh. Luôn kiểm tra pin đèn pin trước khi tiến vào hành lang tối.\n" +
                 "• <b>SƠ ĐỒ TRẠM VŨ TRỤ:</b>\n" +
-                "  <color=#67E8F9>Cabin 01 (Hiện tại) → Corridor → MedBay → Substation → Reactor Core → Airlock (Thoát hiểm)</color>";
+                "  <color=#67E8F9>Bedroom → Node A → Airlock → Cargo → Node C → Relay → Reactor Core → Quay về Bedroom (Thoát hiểm)</color>";
 
             CreateText(rightContainer.transform, "Text_SurvivalBody",
                 survivalContent,
@@ -281,6 +327,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) tmp.font = sharedFont;
             tmp.text = content;
             tmp.fontSize = fontSize;
             tmp.fontStyle = style;

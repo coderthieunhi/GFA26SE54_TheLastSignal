@@ -7,6 +7,7 @@ using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Environment
 {
@@ -128,6 +129,7 @@ namespace TheLastSignal.Entities.Environment
         public override bool CanInteract(PlayerController player)
         {
             if (player == null) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
             if (activeChanneler != null && activeChanneler != player) return false;
 
             bool isMonster = player.IsMonster;
@@ -223,7 +225,18 @@ namespace TheLastSignal.Entities.Environment
                 return;
             }
 
-            // 2. Key hold check (must hold [E])
+            // 2. Key hold & pause/alive guard
+            if (PauseMenuUI.IsPaused || SurvivorChatUI.IsTyping)
+            {
+                CancelChanneling();
+                return;
+            }
+            if (activeChanneler.TryGetComponent(out PlayerHealth chHealth) && !chHealth.IsAlive)
+            {
+                CancelChanneling();
+                return;
+            }
+
             bool isHoldingE = false;
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed)
@@ -231,7 +244,6 @@ namespace TheLastSignal.Entities.Environment
                 isHoldingE = true;
             }
 #endif
-            if (Input.GetKey(KeyCode.E)) isHoldingE = true;
 
             if (!isHoldingE)
             {
@@ -297,15 +309,14 @@ namespace TheLastSignal.Entities.Environment
 
         private void SwitchToNextRoute()
         {
-            remainingFuseSwitches--;
-
             if (remainingFuseSwitches <= 0)
             {
-                // Fuse overload blowout!
+                // Fuse overload blowout after exhausting all 3 fuse switches!
                 TriggerBlackout(isSabotage: false);
                 return;
             }
 
+            remainingFuseSwitches--;
             NodeBPowerRoute nextRoute = GetNextRoute(activeRoute);
             ApplyPowerRoute(nextRoute, playAudio: true, alertMonster: true);
         }
@@ -333,7 +344,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void ResetFromBlackout()
         {
-            remainingFuseSwitches = 2; // Limited emergency reserve
+            remainingFuseSwitches = maxFuseSwitches > 0 ? maxFuseSwitches : 3;
             activeRoute = NodeBPowerRoute.North_Airlock; // Default lifeline back north
 
             PlaySound(clankClip);
@@ -752,13 +763,32 @@ namespace TheLastSignal.Entities.Environment
             if (!isSearched)
             {
                 isSearched = true;
+                bool healed = false;
+                if (player != null && player.TryGetComponent(out PlayerHealth health) && health.IsAlive && health.CurrentHealth < health.MaxHealth)
+                {
+                    health.HealFromClient(20f);
+                    healed = true;
+                }
+
+                HUDManager.ShowToast(
+                    healed
+                        ? "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP)"
+                        : $"Tìm thấy vật tư dự phòng tại {lockerTitle}",
+                    new Color(0.28f, 0.92f, 0.62f, 1f));
                 Debug.Log($"<color=green>[Locker]</color> {player.name} mở {lockerTitle}: {lootFoundDescription}");
             }
             else
             {
+                HUDManager.ShowToast($"{lockerTitle} đã trống.", new Color(0.65f, 0.72f, 0.80f, 1f), 2.0f);
                 Debug.Log($"[Locker] {lockerTitle} đã được lục soát trước đó, không còn vật phẩm hữu dụng.");
             }
 
+            UpdatePrompt();
+        }
+
+        public void ResetLocker()
+        {
+            isSearched = false;
             UpdatePrompt();
         }
 
@@ -810,8 +840,17 @@ namespace TheLastSignal.Entities.Environment
 
         protected override void ProcessInteraction(PlayerController player)
         {
+            HUDManager.ShowToast(
+                "Datapad: 'Tôi đã ngắt mạch Node B để làm chậm nó...'",
+                new Color(1.0f, 0.45f, 0.40f, 1f),
+                4.2f);
             Debug.Log($"<color=red>[Datapad Kỹ Thuật Viên]</color> {player.name} kiểm tra màn hình vỡ:\n\"{transmission}\"");
             promptMessage = "[E] Datapad Rơi (Đã Đọc)";
+        }
+
+        public void ResetDatapad()
+        {
+            promptMessage = "[E] Kiểm Tra Datapad Rơi";
         }
 
         protected override void OnInteractionFailed(PlayerController player)

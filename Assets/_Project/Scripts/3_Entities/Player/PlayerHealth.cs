@@ -31,6 +31,17 @@ namespace TheLastSignal.Entities.Player
         /// <summary>Static reference to the local client's PlayerHealth instance (null if not spawned).</summary>
         public static PlayerHealth Local { get; private set; }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            activePlayers.Clear();
+            Local = null;
+            OnLocalPlayerHealthSpawned = null;
+            OnLocalPlayerHealthDespawned = null;
+            gameOverCoroutine = null;
+            gameOverRunner = null;
+        }
+
         public static event Action<PlayerHealth> OnLocalPlayerHealthSpawned;
         public static event Action<PlayerHealth> OnLocalPlayerHealthDespawned;
 
@@ -151,6 +162,15 @@ namespace TheLastSignal.Entities.Player
         private void OnDisable()
         {
             activePlayers.Remove(this);
+            if (gameOverRunner == this)
+            {
+                if (gameOverCoroutine != null)
+                {
+                    StopCoroutine(gameOverCoroutine);
+                }
+                gameOverCoroutine = null;
+                gameOverRunner = null;
+            }
             CheckAllPlayersDownedCondition();
         }
 
@@ -186,15 +206,19 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            // Development / test shortcuts for local player
-            if (enableDebugKeys && (IsOwner || !IsNetworkSessionActive))
+            // Development / test shortcuts for local player (Editor/Debug builds only, unpaused)
+#if UNITY_EDITOR || DEBUG
+            if (enableDebugKeys && (IsOwner || !IsNetworkSessionActive) &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 CheckDebugInputs();
             }
+#endif
         }
 
         private void CheckDebugInputs()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
@@ -416,21 +440,40 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestTakeDamageServerRpc(float amount)
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestTakeDamageServerRpc(float amount, RpcParams rpcParams = default)
         {
+            if (rpcParams.Receive.SenderClientId != OwnerClientId) return;
             TakeDamage(amount);
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestHealServerRpc(float amount)
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestHealServerRpc(float amount, RpcParams rpcParams = default)
         {
+            if (rpcParams.Receive.SenderClientId != OwnerClientId) return;
             Heal(amount);
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestReviveServerRpc(float restoredHp)
+        private void RequestReviveServerRpc(float restoredHp, RpcParams rpcParams = default)
         {
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            if (NetworkManager != null && NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient senderClient) && senderClient.PlayerObject != null)
+            {
+                PlayerController senderPlayer = senderClient.PlayerObject.GetComponent<PlayerController>();
+                if (!CanInteract(senderPlayer)) return;
+
+                float maxRange = Mathf.Max(senderPlayer.InteractionRange + 1.5f, 3.0f);
+                if (((Vector2)senderPlayer.transform.position - (Vector2)transform.position).sqrMagnitude > maxRange * maxRange)
+                {
+                    return;
+                }
+            }
+            else if (senderId != OwnerClientId)
+            {
+                return;
+            }
+
             Revive(restoredHp);
         }
 
@@ -445,8 +488,14 @@ namespace TheLastSignal.Entities.Player
         public bool CanInteract(PlayerController rescuer)
         {
             if (!IsDowned) return false;
-            if (rescuer == null || rescuer.gameObject == gameObject) return false;
+            if (rescuer == null || rescuer.gameObject == gameObject || rescuer.IsMonster) return false;
             if (rescuer.TryGetComponent(out PlayerHealth rescuerHealth) && !rescuerHealth.IsAlive) return false;
+
+            float maxRange = Mathf.Max(rescuer.InteractionRange + 0.8f, 2.5f);
+            if (((Vector2)rescuer.transform.position - (Vector2)transform.position).sqrMagnitude > maxRange * maxRange)
+            {
+                return false;
+            }
             return true;
         }
 
@@ -478,6 +527,7 @@ namespace TheLastSignal.Entities.Player
             {
                 offlineHealth = maxHealth;
                 offlineLifeState = PlayerLifeState.Alive;
+                offlineBleedout = bleedoutDuration;
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
                 OnLifeStateChanged?.Invoke(offlineLifeState);
             }
@@ -572,18 +622,23 @@ namespace TheLastSignal.Entities.Player
                 yield break;
             }
 
+            bool anySurvivorFound = false;
             bool allStillDownedOrDead = true;
             for (int i = 0; i < activePlayers.Count; i++)
             {
                 PlayerHealth p = activePlayers[i];
-                if (p != null && p.IsAlive)
+                if (p == null) continue;
+                if (p.TryGetComponent(out PlayerController ctrl) && ctrl.IsMonster) continue;
+
+                anySurvivorFound = true;
+                if (p.IsAlive)
                 {
                     allStillDownedOrDead = false;
                     break;
                 }
             }
 
-            if (allStillDownedOrDead)
+            if (anySurvivorFound && allStillDownedOrDead)
             {
                 Debug.Log("<color=red>[PlayerHealth]</color> ALL SURVIVORS ARE DOWNED! Triggering Game Over.");
                 GameManager.Instance.NotifyAllPlayersDowned();

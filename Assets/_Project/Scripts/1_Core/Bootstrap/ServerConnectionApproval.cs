@@ -40,10 +40,14 @@ namespace TheLastSignal.Core.Bootstrap
 
         private readonly Dictionary<ulong, string> approvedTokensByClient = new Dictionary<ulong, string>();
         private readonly Dictionary<ulong, ApprovedPlayer> approvedPlayersByClient = new Dictionary<ulong, ApprovedPlayer>();
+        private readonly Dictionary<string, ApprovedPlayer> allRecordedPlayersByAccount = new Dictionary<string, ApprovedPlayer>();
         private readonly HashSet<string> tokensInUse = new HashSet<string>();
 
-        /// <summary>Currently-connected approved players, for building a match result's player list.</summary>
+        /// <summary>Currently-connected approved players.</summary>
         public IReadOnlyCollection<ApprovedPlayer> ApprovedPlayers => approvedPlayersByClient.Values;
+
+        /// <summary>All approved players ever admitted during this match (survives disconnect for result reporting).</summary>
+        public IReadOnlyCollection<ApprovedPlayer> AllRecordedPlayers => allRecordedPlayersByAccount.Values;
 
         public ServerConnectionApproval(NetworkManager networkManager, IBackendClient backendClient, int maxPlayers)
         {
@@ -114,7 +118,12 @@ namespace TheLastSignal.Core.Bootstrap
             }
 
             approvedTokensByClient[clientId] = token;
-            approvedPlayersByClient[clientId] = new ApprovedPlayer(result.AccountId, result.Role);
+            var approvedPlayer = new ApprovedPlayer(result.AccountId, result.Role);
+            approvedPlayersByClient[clientId] = approvedPlayer;
+            if (!string.IsNullOrEmpty(result.AccountId))
+            {
+                allRecordedPlayersByAccount[result.AccountId] = approvedPlayer;
+            }
             tokensInUse.Add(token);
 
             Debug.Log($"[ServerConnectionApproval] Approved client {clientId}: account={result.AccountId}, " +

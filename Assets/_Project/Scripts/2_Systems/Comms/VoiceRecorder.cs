@@ -22,7 +22,7 @@ namespace TheLastSignal.Systems.Comms
         private bool isPushToTalkActive = false;
         private float currentVoiceLevel = 0f;
 
-        private readonly float[] sampleBuffer = new float[ChunkSize * 4];
+        private readonly float[] sampleBuffer = new float[SampleRate]; // Up to 1s capacity to survive frame hitches
         private int bufferedSampleCount = 0;
 
         public bool IsHardwareAvailable => isInitialized;
@@ -117,11 +117,13 @@ namespace TheLastSignal.Systems.Comms
             lastSamplePosition = currentSamplePos;
 
             // Append to accumulator buffer
-            for (int i = 0; i < samplesAvailable; i++)
+            if (samplesAvailable > 0)
             {
-                if (bufferedSampleCount < sampleBuffer.Length)
+                int copyCount = Math.Min(samplesAvailable, sampleBuffer.Length - bufferedSampleCount);
+                if (copyCount > 0)
                 {
-                    sampleBuffer[bufferedSampleCount++] = temp[i];
+                    Array.Copy(temp, 0, sampleBuffer, bufferedSampleCount, copyCount);
+                    bufferedSampleCount += copyCount;
                 }
             }
 
@@ -131,17 +133,17 @@ namespace TheLastSignal.Systems.Comms
                 float[] chunk = new float[ChunkSize];
                 Array.Copy(sampleBuffer, 0, chunk, 0, ChunkSize);
 
-                // Shift remaining samples down
+                // Shift remaining samples down cleanly
                 bufferedSampleCount -= ChunkSize;
-                for (int i = 0; i < bufferedSampleCount; i++)
+                if (bufferedSampleCount > 0)
                 {
-                    sampleBuffer[i] = sampleBuffer[i + ChunkSize];
+                    Array.Copy(sampleBuffer, ChunkSize, sampleBuffer, 0, bufferedSampleCount);
                 }
 
                 float rms = VoiceAudioSynthesizer.CalculateRms(chunk, ChunkSize);
                 currentVoiceLevel = rms;
 
-                // Send chunk if above noise gate or recently speaking
+                // Send chunk if above noise gate
                 if (rms >= NoiseGateThreshold)
                 {
                     byte[] pcmData = VoiceAudioSynthesizer.FloatToPcm16(chunk, ChunkSize);

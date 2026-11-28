@@ -135,6 +135,7 @@ namespace TheLastSignal.UI.Tasks
         private int selectedRow = 0;
         private int selectedCol = 0;
         private bool isFinished = false;
+        private bool subTaskReported = false;
 
         // Breaker Trip & Cooling System
         private bool isBreakerTripped = false;
@@ -180,6 +181,20 @@ namespace TheLastSignal.UI.Tasks
             EnsureAudioSource();
             GenerateProceduralAudio();
             BindAllButtons();
+
+            if (rootPanel != null)
+            {
+                rootPanel.SetActive(false);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_instance == this) _instance = null;
+            if (relayClickClip != null) { Destroy(relayClickClip); relayClickClip = null; }
+            if (sparkZapClip != null) { Destroy(sparkZapClip); sparkZapClip = null; }
+            if (powerSurgeClip != null) { Destroy(powerSurgeClip); powerSurgeClip = null; }
+            if (humPulseClip != null) { Destroy(humPulseClip); humPulseClip = null; }
         }
 
         public void BindAllButtons()
@@ -239,6 +254,7 @@ namespace TheLastSignal.UI.Tasks
 
         private void HandleKeyboardInput()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -632,6 +648,7 @@ namespace TheLastSignal.UI.Tasks
             // Notify repair station
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -1050,6 +1067,7 @@ namespace TheLastSignal.UI.Tasks
             activePlayer = player;
             activeTaskLocation = taskLocation;
             isFinished = false;
+            subTaskReported = false;
             isBreakerTripped = false;
             tripCooldownTimer = 0f;
 
@@ -1111,7 +1129,9 @@ namespace TheLastSignal.UI.Tasks
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -1119,10 +1139,12 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
             }
+            activePlayer = null;
+            activeTaskLocation = null;
 
             if (rootPanel != null)
             {
@@ -1312,7 +1334,7 @@ namespace TheLastSignal.UI.Tasks
 
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();

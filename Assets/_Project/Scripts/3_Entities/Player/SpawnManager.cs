@@ -31,9 +31,28 @@ namespace TheLastSignal.Entities.Player
 
         private void Start()
         {
+            if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+            {
+                return;
+            }
             if (autoPositionLocalPlayer)
             {
                 PositionLocalPlayerAtSpawn();
+            }
+        }
+
+        public void ResetSpawnOccupancy()
+        {
+            if (spawnPoints == null || spawnPoints.Count == 0)
+            {
+                RefreshSpawnPoints();
+            }
+            for (int i = 0; i < spawnPoints.Count; i++)
+            {
+                if (spawnPoints[i] != null)
+                {
+                    spawnPoints[i].IsOccupied = false;
+                }
             }
         }
 

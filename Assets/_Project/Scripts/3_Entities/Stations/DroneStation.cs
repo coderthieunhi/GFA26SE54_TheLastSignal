@@ -18,8 +18,8 @@ namespace TheLastSignal.Entities.Stations
     public class DroneStation : InteractableBase
     {
         [Header("Clearance & Prompt Settings")]
-        [SerializeField] private string authorizedPrompt = "<color=#00FFCC>[E]</color> Pilot Recon Drone";
-        [SerializeField] private string restrictedPrompt = "<color=#FF4444>[RESTRICTED]</color> Drone Operator Clearance Required";
+        [SerializeField] private string authorizedPrompt = "<color=#00FFCC>[E]</color> Lái Drone Trinh Sát";
+        [SerializeField] private string restrictedPrompt = "<color=#FF4444>[GIỚI HẠN]</color> Cần vai trò Điều Khiển Drone";
         [SerializeField] private bool bypassRoleCheckInEditor = true;
 
         [Header("Drone Binding")]

@@ -70,6 +70,7 @@ namespace TheLastSignal.UI.Tasks
         private int playerInputIndex = 0;
         private bool isShowingSequence = false;
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private Coroutine activePlayRoutine;
 
         // Colors
@@ -121,6 +122,15 @@ namespace TheLastSignal.UI.Tasks
             {
                 _instance = null;
             }
+            if (noteClips != null)
+            {
+                for (int i = 0; i < noteClips.Length; i++)
+                {
+                    if (noteClips[i] != null) { Destroy(noteClips[i]); noteClips[i] = null; }
+                }
+            }
+            if (successClip != null) { Destroy(successClip); successClip = null; }
+            if (errorClip != null) { Destroy(errorClip); errorClip = null; }
         }
 
         private void SetupKeypadListeners()
@@ -138,7 +148,7 @@ namespace TheLastSignal.UI.Tasks
 
         private void Update()
         {
-            if (!IsOpen) return;
+            if (!IsOpen || TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
 
             // Emergency cancel on ESC
             if (UnityEngine.InputSystem.Keyboard.current != null &&
@@ -180,6 +190,7 @@ namespace TheLastSignal.UI.Tasks
             activePlayer = player;
             activeTaskLocation = station;
             isFinished = false;
+            subTaskReported = false;
             currentStage = 0;
             playerInputIndex = 0;
 
@@ -414,6 +425,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -424,18 +436,15 @@ namespace TheLastSignal.UI.Tasks
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+            activePlayRoutine = null;
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
                     repair.ReleaseRepairLock(activePlayer);
                 }
-            }
-
-            if (activePlayRoutine != null)
-            {
-                StopCoroutine(activePlayRoutine);
-                activePlayRoutine = null;
             }
 
             ResetAllTileVisuals();
@@ -445,12 +454,11 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
-                activePlayer = null;
             }
-
+            activePlayer = null;
             activeTaskLocation = null;
         }
 
@@ -548,7 +556,7 @@ namespace TheLastSignal.UI.Tasks
                 Canvas panelCanvas = rootPanel.GetComponent<Canvas>();
                 if (panelCanvas == null) panelCanvas = rootPanel.AddComponent<Canvas>();
                 panelCanvas.overrideSorting = true;
-                panelCanvas.sortingOrder = 1000;
+                panelCanvas.sortingOrder = 150;
 
                 if (rootPanel.GetComponent<GraphicRaycaster>() == null)
                 {
@@ -858,7 +866,7 @@ namespace TheLastSignal.UI.Tasks
             // Enforce top-level canvas sorting order so 2D world sprites can never draw over UI
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();

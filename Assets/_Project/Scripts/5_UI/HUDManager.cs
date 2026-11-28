@@ -6,7 +6,11 @@ using TheLastSignal.Core;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Entities.Camera;
+using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
+using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems.Objectives;
+using TheLastSignal.UI.Tasks;
 
 namespace TheLastSignal.UI
 {
@@ -16,6 +20,33 @@ namespace TheLastSignal.UI
     /// </summary>
     public class HUDManager : MonoBehaviour
     {
+        public static HUDManager Instance { get; private set; }
+        public static bool IsEndMatchVisible => Instance != null && Instance.endMatchOverlay != null && Instance.endMatchOverlay.activeSelf;
+
+        public static bool IsAnyGameplayModalOpen
+        {
+            get
+            {
+                if (WireTaskUI.Instance != null && WireTaskUI.Instance.IsOpen) return true;
+                if (ValveTaskUI.Instance != null && ValveTaskUI.Instance.IsOpen) return true;
+                if (MemoryTaskUI.Instance != null && MemoryTaskUI.Instance.IsOpen) return true;
+                if (WaveformTaskUI.Instance != null && WaveformTaskUI.Instance.IsOpen) return true;
+                if (CalibrationTaskUI.Instance != null && CalibrationTaskUI.Instance.IsOpen) return true;
+                if (PowerGridTaskUI.Instance != null && PowerGridTaskUI.Instance.IsOpen) return true;
+                if (IsotopeTaskUI.Instance != null && IsotopeTaskUI.Instance.IsOpen) return true;
+                if (CipherRingTaskUI.Instance != null && CipherRingTaskUI.Instance.IsOpen) return true;
+                if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen) return true;
+                if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) return true;
+                if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) return true;
+
+                RoomInspectionConsole[] consoles = FindObjectsByType<RoomInspectionConsole>(FindObjectsInactive.Include);
+                for (int i = 0; i < consoles.Length; i++)
+                {
+                    if (consoles[i] != null && consoles[i].IsTerminalOpen) return true;
+                }
+                return false;
+            }
+        }
         [Header("Events")]
         [SerializeField] private ObjectiveDataEventChannelSO onObjectiveChanged;
         [SerializeField] private GameSessionStateEventChannelSO onGameSessionStateChanged;
@@ -30,7 +61,9 @@ namespace TheLastSignal.UI
 
         private ObjectiveData _lastObjective;
         private Coroutine _flashCoroutine;
+        private Coroutine _toastCoroutine;
         private float _matchStartRealtime;
+        private bool _hasTriggeredMeltdownFlash;
 
         // End-of-Match Win/Lose UI Panel (built dynamically if not wired in scene)
         private GameObject endMatchOverlay;
@@ -42,6 +75,32 @@ namespace TheLastSignal.UI
         private Button endMatchRestartButton;
         private Button endMatchMenuButton;
         private TMP_FontAsset runtimeEndUiFont;
+        private GameObject toastBanner;
+        private Image toastBannerBg;
+        private TextMeshProUGUI toastBannerText;
+        private GameObject objectiveCard;
+        private TextMeshProUGUI objectivePhaseLabel;
+        private TextMeshProUGUI objectiveDescLabel;
+        private TextMeshProUGUI objectiveTimerLabel;
+
+        public static TMP_FontAsset GetSharedVietnameseFont()
+        {
+            return VietnameseUiFontUtility.GetSharedFont();
+        }
+
+        private void Awake()
+        {
+            Instance = this;
+            if (!VietnameseUiFontUtility.IsValid(runtimeEndUiFont))
+            {
+                runtimeEndUiFont = GetSharedVietnameseFont();
+            }
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
+            if (sessionStatusText != null && runtimeEndUiFont != null)
+            {
+                sessionStatusText.font = runtimeEndUiFont;
+            }
+        }
 
         private void OnEnable()
         {
@@ -52,6 +111,8 @@ namespace TheLastSignal.UI
                 gameObject.SetActive(false);
                 return;
             }
+
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
 
             if (onObjectiveChanged != null)
             {
@@ -88,10 +149,34 @@ namespace TheLastSignal.UI
 
         private void OnDestroy()
         {
-            if (runtimeEndUiFont != null)
+            if (Instance == this)
             {
-                Destroy(runtimeEndUiFont);
-                runtimeEndUiFont = null;
+                Instance = null;
+            }
+        }
+
+        private void Update()
+        {
+            if (objectiveCard != null)
+            {
+                bool shouldShowCard =
+                    !RoomLobbyUI.IsLobbyVisible &&
+                    !PauseMenuUI.IsPaused &&
+                    !DroneController.IsLocalOperatorFlying &&
+                    !IsEndMatchVisible &&
+                    !IsAnyGameplayModalOpen &&
+                    (PlayerController.Local == null || !PlayerController.Local.IsMonster) &&
+                    (GameManager.Instance == null || GameManager.Instance.IsPlaying);
+
+                if (objectiveCard.activeSelf != shouldShowCard)
+                {
+                    objectiveCard.SetActive(shouldShowCard);
+                }
+            }
+
+            if (toastBanner != null && toastBanner.activeSelf && (RoomLobbyUI.IsLobbyVisible || PauseMenuUI.IsPaused))
+            {
+                toastBanner.SetActive(false);
             }
         }
 
@@ -116,48 +201,141 @@ namespace TheLastSignal.UI
         private void HandleObjectiveChanged(ObjectiveData objective)
         {
             _lastObjective = objective;
+            EnsureObjectiveTrackerCard();
 
-            if (objectiveText == null)
-            {
-                return;
-            }
-
-            if (!showObjectiveText)
+            if (objectiveText != null)
             {
                 objectiveText.gameObject.SetActive(false);
                 objectiveText.text = string.Empty;
+            }
+
+            if (objectiveCard == null) return;
+            if (!showObjectiveText || string.IsNullOrEmpty(objective.Description))
+            {
+                objectiveCard.SetActive(false);
                 return;
             }
 
-            if (!objectiveText.gameObject.activeSelf && !string.IsNullOrEmpty(objective.Description))
+            bool isEvac = objective.Id == ObjectiveData.EvacuateObjectiveId;
+            if (objectivePhaseLabel != null)
             {
-                objectiveText.gameObject.SetActive(true);
+                objectivePhaseLabel.text = isEvac ? "KHẨN CẤP  //  GIAI ĐOẠN 2/2" : "MỤC TIÊU  //  GIAI ĐOẠN 1/2";
+                objectivePhaseLabel.color = isEvac ? new Color(1f, 0.36f, 0.32f, 1f) : new Color(0.22f, 0.74f, 0.97f, 1f);
             }
 
-            objectiveText.text = string.IsNullOrEmpty(objective.Description)
-                ? string.Empty
-                : $"Objective: {objective.Description} ({objective.Status})";
+            if (objectiveDescLabel != null)
+            {
+                objectiveDescLabel.text = LocalizeObjectiveDescription(objective);
+            }
+        }
+
+        private static string LocalizeObjectiveDescription(ObjectiveData objective)
+        {
+            if (objective.Id == ObjectiveData.EvacuateObjectiveId)
+            {
+                return "Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (Bedroom)!";
+            }
+            if (objective.Id == "activate_reactor")
+            {
+                return "Xuống khu SubLevel & Kích hoạt Lò Phản Ứng (Reactor Core)";
+            }
+            if (objective.Id == "reach_exit")
+            {
+                return "Di chuyển tới khu vực thoát hiểm";
+            }
+            return objective.Description;
+        }
+
+        private void EnsureObjectiveTrackerCard()
+        {
+            if (objectiveCard != null) return;
+            if (runtimeEndUiFont == null) runtimeEndUiFont = GetSharedVietnameseFont();
+
+            objectiveCard = new GameObject("ObjectiveTrackerCard", typeof(RectTransform), typeof(Image), typeof(ContentSizeFitter));
+            objectiveCard.transform.SetParent(transform, false);
+            RectTransform rt = objectiveCard.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(24f, -20f);
+            rt.sizeDelta = new Vector2(430f, 0f);
+
+            objectiveCard.GetComponent<Image>().color = new Color(0.045f, 0.075f, 0.125f, 0.88f);
+            Outline outline = objectiveCard.AddComponent<Outline>();
+            outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.50f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            ContentSizeFitter csf = objectiveCard.GetComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            VerticalLayoutGroup vlg = objectiveCard.AddComponent<VerticalLayoutGroup>();
+            vlg.padding = new RectOffset(14, 14, 10, 10);
+            vlg.spacing = 4f;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, "MỤC TIÊU  //  GIAI ĐOẠN 1/2", new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
+            objectiveDescLabel = CreateCardLabel(objectiveCard.transform, "Xuống khu SubLevel & Kích hoạt Lò Phản Ứng", new Color(0.95f, 0.98f, 1f, 1f), 14.5f, FontStyles.Bold, 0f);
+            objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, new Color(1f, 0.36f, 0.32f, 1f), 16f, FontStyles.Bold, 22f);
+            objectiveTimerLabel.gameObject.SetActive(false);
+
+            CreateCardLabel(objectiveCard.transform, "[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [Enter] Chat",
+                new Color(0.58f, 0.69f, 0.80f, 0.92f), 11.5f, FontStyles.Normal, 16f);
+        }
+
+        private TextMeshProUGUI CreateCardLabel(Transform parent, string text, Color color, float fontSize, FontStyles style, float fixedHeight)
+        {
+            GameObject go = new GameObject("Label", typeof(RectTransform), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (fixedHeight > 0f)
+            {
+                le.minHeight = fixedHeight;
+                le.preferredHeight = fixedHeight;
+            }
+            else
+            {
+                le.minHeight = 0f;
+                le.preferredHeight = -1f;
+            }
+
+            TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            if (runtimeEndUiFont != null) tmp.font = runtimeEndUiFont;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = style;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.TopLeft;
+            tmp.raycastTarget = false;
+            return tmp;
         }
 
         private void HandleSessionStateChanged(GameSessionState state)
         {
             if (countdownText != null)
             {
-                if (state == GameSessionState.Evacuation)
-                {
-                    countdownText.gameObject.SetActive(true);
-                }
-                else
-                {
-                    countdownText.gameObject.SetActive(false);
-                    countdownText.text = string.Empty;
-                }
+                countdownText.gameObject.SetActive(false);
+                countdownText.text = string.Empty;
+            }
+            if (objectiveTimerLabel != null)
+            {
+                bool showTimer = state == GameSessionState.Evacuation;
+                objectiveTimerLabel.gameObject.SetActive(showTimer);
+                if (!showTimer) objectiveTimerLabel.text = string.Empty;
             }
 
             if (state == GameSessionState.GameStart || state == GameSessionState.Gameplay)
             {
+                _hasTriggeredMeltdownFlash = false;
                 ResetExplosionFlash();
                 HideEndMatchScreen();
+                if (state == GameSessionState.GameStart)
+                {
+                    CloseAllGameplayModals(keepControlLocked: false);
+                }
                 if (state == GameSessionState.Gameplay)
                 {
                     _matchStartRealtime = Time.unscaledTime;
@@ -166,22 +344,31 @@ namespace TheLastSignal.UI
 
             if (state == GameSessionState.Win || state == GameSessionState.GameComplete)
             {
+                CloseAllGameplayModals(keepControlLocked: true);
                 if (sessionStatusText != null) sessionStatusText.text = string.Empty;
-                ShowEndMatchScreen(isVictory: true, isMeltdown: false);
+                if (endMatchOverlay == null || !endMatchOverlay.activeSelf)
+                {
+                    ShowEndMatchScreen(isVictory: true, isMeltdown: false);
+                }
                 return;
             }
 
             if (state == GameSessionState.Lose || state == GameSessionState.GameOver)
             {
+                CloseAllGameplayModals(keepControlLocked: true);
                 bool isMeltdown = _lastObjective.Status == ObjectiveStatus.Failed
                     && _lastObjective.Id == ObjectiveData.EvacuateObjectiveId;
-                if (isMeltdown && state == GameSessionState.Lose)
+                if (isMeltdown && !_hasTriggeredMeltdownFlash)
                 {
+                    _hasTriggeredMeltdownFlash = true;
                     TriggerMeltdownExplosionFeedback();
                 }
 
                 if (sessionStatusText != null) sessionStatusText.text = string.Empty;
-                ShowEndMatchScreen(isVictory: false, isMeltdown: isMeltdown);
+                if (endMatchOverlay == null || !endMatchOverlay.activeSelf)
+                {
+                    ShowEndMatchScreen(isVictory: false, isMeltdown: isMeltdown);
+                }
                 return;
             }
 
@@ -197,8 +384,9 @@ namespace TheLastSignal.UI
                     sessionStatusText.text = string.Empty;
                     break;
                 case GameSessionState.HostDisconnected:
+                    CloseAllGameplayModals(keepControlLocked: true);
                     HideEndMatchScreen();
-                    sessionStatusText.text = "<b><color=#FFAA00>HOST DISCONNECTED</color></b>\n<size=24>Session Ended — Return to the Lobby to Host or Join a New Game</size>";
+                    sessionStatusText.text = "<b><color=#FFAA00>MẤT KẾT NỐI TỚI CHỦ PHÒNG</color></b>\n<size=24>Phiên đã kết thúc — Hãy quay về Menu chính để tạo hoặc vào phòng mới</size>";
                     break;
                 default:
                     sessionStatusText.text = string.Empty;
@@ -292,11 +480,15 @@ namespace TheLastSignal.UI
 
         private void EnsureEndMatchUi()
         {
-            if (endMatchOverlay != null) return;
-
-            if (runtimeEndUiFont == null)
+            if (endMatchOverlay != null)
             {
-                runtimeEndUiFont = ResolveVietnameseUiFont();
+                VietnameseUiFontUtility.EnsureValidFonts(endMatchOverlay);
+                return;
+            }
+
+            if (!VietnameseUiFontUtility.IsValid(runtimeEndUiFont))
+            {
+                runtimeEndUiFont = GetSharedVietnameseFont();
             }
 
             // Ensure EventSystem exists for button clicks
@@ -429,50 +621,6 @@ namespace TheLastSignal.UI
             return btn;
         }
 
-        private static TMP_FontAsset ResolveVietnameseUiFont()
-        {
-            const string probeText = "AÀÁẠộờưĐƠ";
-            string[] preferredFamilies = { "Segoe UI", "Arial", "Tahoma", "Helvetica Neue", "Helvetica", "Verdana" };
-            var installed = new System.Collections.Generic.HashSet<string>(Font.GetOSInstalledFontNames(), System.StringComparer.OrdinalIgnoreCase);
-
-            for (int i = 0; i < preferredFamilies.Length; i++)
-            {
-                string family = preferredFamilies[i];
-                if (!installed.Contains(family)) continue;
-
-                TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(family, "Regular", 44);
-                if (candidate != null && candidate.TryAddCharacters(probeText, out _))
-                {
-                    candidate.hideFlags = HideFlags.DontSave;
-                    return candidate;
-                }
-                if (candidate != null) Destroy(candidate);
-            }
-
-            string[] osPaths = Font.GetPathsToOSFonts();
-            string[] pathHints = { "segoeui.ttf", "arial.ttf", "tahoma.ttf", "helveticaneue", "sfns.ttf" };
-            for (int h = 0; h < pathHints.Length; h++)
-            {
-                for (int p = 0; p < osPaths.Length; p++)
-                {
-                    string fontPath = osPaths[p];
-                    if (fontPath.IndexOf(pathHints[h], System.StringComparison.OrdinalIgnoreCase) < 0) continue;
-
-                    TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(
-                        fontPath, 0, 44, 5,
-                        UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
-                    if (candidate != null && candidate.TryAddCharacters(probeText, out _))
-                    {
-                        candidate.hideFlags = HideFlags.DontSave;
-                        return candidate;
-                    }
-                    if (candidate != null) Destroy(candidate);
-                }
-            }
-
-            return null;
-        }
-
         private void TriggerMeltdownExplosionFeedback()
         {
             CameraFollow.Shake(1.0f, 0.45f);
@@ -549,14 +697,15 @@ namespace TheLastSignal.UI
 
         private void HandleTimerTicked(float remainingSeconds)
         {
-            if (countdownText == null)
+            if (countdownText != null && countdownText.gameObject.activeSelf)
             {
-                return;
+                countdownText.gameObject.SetActive(false);
             }
 
-            if (!countdownText.gameObject.activeSelf)
+            if (objectiveTimerLabel == null) return;
+            if (!objectiveTimerLabel.gameObject.activeSelf)
             {
-                countdownText.gameObject.SetActive(true);
+                objectiveTimerLabel.gameObject.SetActive(true);
             }
 
             int minutes = Mathf.FloorToInt(remainingSeconds / 60f);
@@ -564,7 +713,125 @@ namespace TheLastSignal.UI
             int tenths = Mathf.FloorToInt((remainingSeconds * 10f) % 10f);
 
             string colorHex = remainingSeconds <= 15f ? "#FF3333" : (remainingSeconds <= 30f ? "#FFAA00" : "#55FF55");
-            countdownText.text = $"<color={colorHex}>EVACUATION: {minutes:00}:{seconds:00}.{tenths}</color>";
+            objectiveTimerLabel.text = $"<color={colorHex}>THOÁT HIỂM TRƯỚC KHI NỔ: {minutes:00}:{seconds:00}.{tenths}</color>";
+        }
+
+        public static void ShowToast(string message, Color accentColor, float duration = 3.2f)
+        {
+            if (Instance != null)
+            {
+                Instance.ShowToastInternal(message, accentColor, duration);
+            }
+        }
+
+        private void ShowToastInternal(string message, Color accentColor, float duration)
+        {
+            EnsureToastBanner();
+            if (toastBanner == null || toastBannerText == null) return;
+
+            if (_toastCoroutine != null)
+            {
+                StopCoroutine(_toastCoroutine);
+            }
+
+            toastBannerText.text = message;
+            if (toastBannerBg != null)
+            {
+                toastBannerBg.color = new Color(0.05f, 0.08f, 0.13f, 0.92f);
+            }
+            toastBannerText.color = accentColor;
+            toastBanner.SetActive(true);
+            toastBanner.transform.SetAsLastSibling();
+            if (endMatchOverlay != null && endMatchOverlay.activeSelf)
+            {
+                endMatchOverlay.transform.SetAsLastSibling();
+            }
+
+            _toastCoroutine = StartCoroutine(ToastLifetimeRoutine(duration));
+        }
+
+        private IEnumerator ToastLifetimeRoutine(float duration)
+        {
+            yield return new WaitForSecondsRealtime(Mathf.Max(0.5f, duration));
+            if (toastBanner != null)
+            {
+                toastBanner.SetActive(false);
+            }
+            _toastCoroutine = null;
+        }
+
+        private void EnsureToastBanner()
+        {
+            if (toastBanner != null)
+            {
+                VietnameseUiFontUtility.EnsureValidFonts(toastBanner);
+                return;
+            }
+
+            if (!VietnameseUiFontUtility.IsValid(runtimeEndUiFont))
+            {
+                runtimeEndUiFont = GetSharedVietnameseFont();
+            }
+
+            toastBanner = new GameObject("StatusToastBanner", typeof(RectTransform), typeof(Image));
+            toastBanner.transform.SetParent(transform, false);
+            RectTransform rt = toastBanner.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0f);
+            rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, 148f);
+            rt.sizeDelta = new Vector2(540f, 44f);
+
+            toastBannerBg = toastBanner.GetComponent<Image>();
+            toastBannerBg.color = new Color(0.05f, 0.08f, 0.13f, 0.92f);
+            toastBannerBg.raycastTarget = false;
+
+            GameObject txtGo = new GameObject("ToastText", typeof(RectTransform));
+            txtGo.transform.SetParent(toastBanner.transform, false);
+            RectTransform trt = txtGo.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(16f, 4f);
+            trt.offsetMax = new Vector2(-16f, -4f);
+
+            toastBannerText = txtGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeEndUiFont != null) toastBannerText.font = runtimeEndUiFont;
+            toastBannerText.fontSize = 15f;
+            toastBannerText.fontStyle = FontStyles.Bold;
+            toastBannerText.alignment = TextAlignmentOptions.Center;
+            toastBannerText.raycastTarget = false;
+
+            toastBanner.SetActive(false);
+        }
+
+        private static void CloseAllGameplayModals(bool keepControlLocked)
+        {
+            if (PauseMenuUI.Instance != null && PauseMenuUI.Instance.IsOpen) PauseMenuUI.Instance.ClosePauseMenu(restoreControl: false);
+            if (WireTaskUI.Instance != null && WireTaskUI.Instance.IsOpen) WireTaskUI.Instance.CloseMinigame();
+            if (ValveTaskUI.Instance != null && ValveTaskUI.Instance.IsOpen) ValveTaskUI.Instance.CloseMinigame();
+            if (MemoryTaskUI.Instance != null && MemoryTaskUI.Instance.IsOpen) MemoryTaskUI.Instance.CloseMinigame();
+            if (WaveformTaskUI.Instance != null && WaveformTaskUI.Instance.IsOpen) WaveformTaskUI.Instance.CloseMinigame();
+            if (CalibrationTaskUI.Instance != null && CalibrationTaskUI.Instance.IsOpen) CalibrationTaskUI.Instance.CloseMinigame();
+            if (PowerGridTaskUI.Instance != null && PowerGridTaskUI.Instance.IsOpen) PowerGridTaskUI.Instance.CloseMinigame();
+            if (IsotopeTaskUI.Instance != null && IsotopeTaskUI.Instance.IsOpen) IsotopeTaskUI.Instance.CloseMinigame();
+            if (CipherRingTaskUI.Instance != null && CipherRingTaskUI.Instance.IsOpen) CipherRingTaskUI.Instance.CloseMinigame();
+            if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen) TaskIntermissionUI.Instance.TriggerExit();
+            if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) BedroomMissionTerminalUI.Instance.CloseTerminal();
+            if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) CrewOrientationTutorialUI.Instance.CloseTutorial();
+
+            RoomInspectionConsole[] consoles = FindObjectsByType<RoomInspectionConsole>(FindObjectsInactive.Include);
+            for (int i = 0; i < consoles.Length; i++)
+            {
+                if (consoles[i] != null && consoles[i].IsTerminalOpen)
+                {
+                    consoles[i].CloseTerminal();
+                }
+            }
+
+            if (keepControlLocked && PlayerController.Local != null)
+            {
+                PlayerController.Local.SetControlEnabled(false);
+            }
         }
     }
 }

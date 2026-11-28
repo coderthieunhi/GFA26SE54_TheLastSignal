@@ -430,6 +430,7 @@ namespace TheLastSignal.UI
             }
 
             BuildProceduralDroneHUD();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
             Canvas.ForceUpdateCanvases();
         }
 

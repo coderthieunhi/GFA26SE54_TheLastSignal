@@ -10,6 +10,8 @@ using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Entities;
+using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems;
@@ -29,6 +31,8 @@ namespace TheLastSignal.Core
     public class GameManager : MonoBehaviour
     {
         public static GameManager Instance { get; private set; }
+        public static SurvivorRole? PreferredSoloRole { get; set; } = null;
+        public static SoloDifficulty SelectedSoloDifficulty { get; set; } = SoloDifficulty.Normal;
 
         [Header("Session")]
         [SerializeField] private bool startSessionOnPlay = true;
@@ -284,18 +288,28 @@ namespace TheLastSignal.Core
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible && !IsTypingInUiInput())
+            if (!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
-                if (keyboard.rKey.wasPressedThisFrame)
+                bool allowRestartKey =
+                    !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                    !TheLastSignal.UI.HUDManager.IsAnyGameplayModalOpen &&
+                    !DroneController.IsLocalOperatorFlying &&
+                    !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                    !IsTypingInUiInput();
+
+                if (allowRestartKey && keyboard != null && keyboard.rKey.wasPressedThisFrame)
                 {
                     RestartSession();
                     return;
                 }
-            }
 
-            for (int i = 0; i < activeSystems.Length; i++)
-            {
-                activeSystems[i].Tick(Time.deltaTime);
+                if (!TheLastSignal.UI.PauseMenuUI.IsPaused)
+                {
+                    for (int i = 0; i < activeSystems.Length; i++)
+                    {
+                        activeSystems[i].Tick(Time.deltaTime);
+                    }
+                }
             }
         }
 
@@ -329,6 +343,8 @@ namespace TheLastSignal.Core
         {
             ShadeVisualView.ClearAllBloodDecals();
 
+            DroneController.Instance?.ResetForMatch();
+
             var doorControllers = FindObjectsByType<TheLastSignal.Entities.Environment.DoorController>(FindObjectsInactive.Include);
             for (int i = 0; i < doorControllers.Length; i++)
             {
@@ -352,6 +368,44 @@ namespace TheLastSignal.Core
             {
                 terminals[i]?.ResetTerminal();
             }
+
+            var substations = FindObjectsByType<ContestedPowerSubstation>(FindObjectsInactive.Include);
+            for (int i = 0; i < substations.Length; i++)
+            {
+                substations[i]?.ResetSubstation();
+            }
+
+            var consoles = FindObjectsByType<ReactorCoreConsole>(FindObjectsInactive.Include);
+            for (int i = 0; i < consoles.Length; i++)
+            {
+                consoles[i]?.ResetConsole();
+            }
+
+            var tasks = FindObjectsByType<TaskLocation>(FindObjectsInactive.Include);
+            for (int i = 0; i < tasks.Length; i++)
+            {
+                tasks[i]?.ResetTask();
+            }
+
+            var lockers = FindObjectsByType<NodeBLockerContainer>(FindObjectsInactive.Include);
+            for (int i = 0; i < lockers.Length; i++)
+            {
+                lockers[i]?.ResetLocker();
+            }
+
+            var datapads = FindObjectsByType<NodeBTechDatapad>(FindObjectsInactive.Include);
+            for (int i = 0; i < datapads.Length; i++)
+            {
+                datapads[i]?.ResetDatapad();
+            }
+
+            var orientationStations = FindObjectsByType<CrewOrientationStation>(FindObjectsInactive.Include);
+            for (int i = 0; i < orientationStations.Length; i++)
+            {
+                orientationStations[i]?.ResetStation();
+            }
+
+            SpawnManager.Instance?.ResetSpawnOccupancy();
         }
 
         private void SpawnOrCleanupSoloAIShade()
@@ -388,7 +442,8 @@ namespace TheLastSignal.Core
             GameObject aiGo = new GameObject("TheShade_AI");
             soloAiShade = aiGo.AddComponent<ShadeAIController>();
             soloAiShade.Initialize(monsterConfig, soloShadeSpawnPosition);
-            Debug.Log($"[GameManager] Solo AI The Shade spawned at {soloShadeSpawnPosition}.");
+            soloAiShade.ApplySoloDifficulty(SelectedSoloDifficulty);
+            Debug.Log($"[GameManager] Solo AI The Shade ({SelectedSoloDifficulty}) spawned at {soloShadeSpawnPosition}.");
         }
 
         public void RestartSession()
@@ -477,32 +532,29 @@ namespace TheLastSignal.Core
         {
             Debug.Log("[GameManager] Return to menu requested.");
 
-            if (IsHostAuthoritative)
+            for (int i = 0; i < activeSystems.Length; i++)
             {
-                for (int i = 0; i < activeSystems.Length; i++)
-                {
-                    activeSystems[i].Shutdown();
-                }
-                activeSystems = System.Array.Empty<IGameSystem>();
-
-                ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
-                for (int i = 0; i < strayAis.Length; i++)
-                {
-                    if (strayAis[i] != null)
-                    {
-                        strayAis[i].gameObject.SetActive(false);
-                        Destroy(strayAis[i].gameObject);
-                    }
-                }
-                soloAiShade = null;
-
-                ResetTriggerZones();
-                ResetMatchEnvironment();
-                currentState = GameSessionState.GameStart;
-                onGameSessionStateChanged?.Raise(currentState);
-                onEvacuationTimerTicked?.Raise(0f);
-                playerSpawner?.SetControlEnabled(false);
+                activeSystems[i].Shutdown();
             }
+            activeSystems = System.Array.Empty<IGameSystem>();
+
+            ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayAis.Length; i++)
+            {
+                if (strayAis[i] != null)
+                {
+                    strayAis[i].gameObject.SetActive(false);
+                    Destroy(strayAis[i].gameObject);
+                }
+            }
+            soloAiShade = null;
+
+            ResetTriggerZones();
+            ResetMatchEnvironment();
+            currentState = GameSessionState.GameStart;
+            onGameSessionStateChanged?.Raise(currentState);
+            onEvacuationTimerTicked?.Raise(0f);
+            playerSpawner?.SetControlEnabled(false);
         }
 
         /// <summary>
@@ -621,6 +673,15 @@ namespace TheLastSignal.Core
             }
 
             survivors.Sort((a, b) => a.SlotIndex.CompareTo(b.SlotIndex));
+
+            if (!IsNetworkSessionActive && survivors.Count == 1 && PreferredSoloRole.HasValue)
+            {
+                if (survivors[0].TryGetComponent(out PlayerRole soloRole))
+                {
+                    soloRole.ServerAssignRole(PreferredSoloRole.Value);
+                }
+                return;
+            }
 
             SurvivorRole[] roles = RoleAssignmentUtility.AssignRandomRoles(survivors.Count, new System.Random());
             for (int i = 0; i < survivors.Count && i < roles.Length; i++)
@@ -747,7 +808,8 @@ namespace TheLastSignal.Core
         /// </summary>
         private MatchPlayerResult[] BuildPlayerResults(MatchOutcome outcome)
         {
-            if (serverConnectionApproval == null || serverConnectionApproval.ApprovedPlayers.Count == 0)
+            var recorded = serverConnectionApproval != null ? serverConnectionApproval.AllRecordedPlayers : null;
+            if (recorded == null || recorded.Count == 0)
             {
                 return System.Array.Empty<MatchPlayerResult>();
             }
@@ -755,9 +817,9 @@ namespace TheLastSignal.Core
             bool incapacitated = outcome != MatchOutcome.SurvivorVictory;
             string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Evacuated" : "Incapacitated";
 
-            MatchPlayerResult[] players = new MatchPlayerResult[serverConnectionApproval.ApprovedPlayers.Count];
+            MatchPlayerResult[] players = new MatchPlayerResult[recorded.Count];
             int i = 0;
-            foreach (ServerConnectionApproval.ApprovedPlayer player in serverConnectionApproval.ApprovedPlayers)
+            foreach (ServerConnectionApproval.ApprovedPlayer player in recorded)
             {
                 players[i++] = new MatchPlayerResult
                 {
@@ -788,6 +850,11 @@ namespace TheLastSignal.Core
             }
 
             Debug.Log($"[GameManager] Match result ({result.Outcome}) reporting {(reported ? "succeeded" : "did NOT succeed")}. Shutting down.");
+
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                NetworkManager.Singleton.Shutdown();
+            }
 
             // Application.Quit is a no-op in the Editor (by design, same as StartDedicatedServer's own
             // Quit calls) — only a built Dedicated Server actually exits here.
@@ -840,6 +907,22 @@ namespace TheLastSignal.Core
         public void ApplyReplicatedSessionState(GameSessionState state)
         {
             currentState = state;
+            if (PlayerController.Local != null)
+            {
+                if (state == GameSessionState.GameStart)
+                {
+                    PlayerController.Local.ResetStateForNewMatch();
+                }
+                else if (state == GameSessionState.Gameplay)
+                {
+                    PlayerController.Local.SetControlEnabled(!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible);
+                }
+                else if (state == GameSessionState.Win || state == GameSessionState.GameComplete ||
+                         state == GameSessionState.Lose || state == GameSessionState.GameOver)
+                {
+                    PlayerController.Local.SetControlEnabled(false);
+                }
+            }
             onGameSessionStateChanged?.Raise(state);
         }
 

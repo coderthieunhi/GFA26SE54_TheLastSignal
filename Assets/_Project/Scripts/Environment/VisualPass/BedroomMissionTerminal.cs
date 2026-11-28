@@ -45,10 +45,27 @@ namespace TheLastSignal.VisualPass
                 if (terminalUI == null)
                 {
                     // Create UI component in scene dynamically if not yet attached to Canvas
-                    Canvas canvas = FindAnyObjectByType<Canvas>();
-                    if (canvas != null)
+                    Canvas targetCanvas = null;
+                    GameObject hudGo = GameObject.Find("HUD_Canvas");
+                    if (hudGo != null)
                     {
-                        terminalUI = canvas.gameObject.AddComponent<BedroomMissionTerminalUI>();
+                        targetCanvas = hudGo.GetComponent<Canvas>();
+                    }
+                    if (targetCanvas == null)
+                    {
+                        Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include);
+                        for (int i = 0; i < canvases.Length; i++)
+                        {
+                            if (canvases[i] != null && canvases[i].renderMode == RenderMode.ScreenSpaceOverlay)
+                            {
+                                targetCanvas = canvases[i];
+                                break;
+                            }
+                        }
+                    }
+                    if (targetCanvas != null)
+                    {
+                        terminalUI = targetCanvas.gameObject.AddComponent<BedroomMissionTerminalUI>();
                     }
                 }
             }
@@ -61,7 +78,7 @@ namespace TheLastSignal.VisualPass
                 }
                 else
                 {
-                    terminalUI.OpenTerminal(player);
+                    terminalUI.OpenTerminal(player, transform.position);
                 }
             }
         }

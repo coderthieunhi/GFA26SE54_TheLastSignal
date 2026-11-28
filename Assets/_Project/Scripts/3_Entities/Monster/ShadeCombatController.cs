@@ -3,8 +3,10 @@ using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using TheLastSignal.Core;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems.Lighting;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Monster
 {
@@ -90,7 +92,7 @@ namespace TheLastSignal.Entities.Monster
 
         private void Update()
         {
-            // Debug toggle hotkey: F7 or F8 toggles The Shade on local player
+            // Debug toggle hotkey: F7 or F8 toggles The Shade on local player (Editor/Debug only)
             CheckDebugToggleHotkey();
 
             // Only active when playing as The Shade
@@ -121,12 +123,36 @@ namespace TheLastSignal.Entities.Monster
                 return;
             }
 
+            // UI / Game-state input guard
+            if (RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                SurvivorChatUI.IsTyping ||
+                HUDManager.IsEndMatchVisible ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
+            {
+                return;
+            }
+
             // Read attack & dash inputs
             ReadCombatInputs();
         }
 
         private void CheckDebugToggleHotkey()
         {
+#if UNITY_EDITOR || DEBUG
+            if (RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                SurvivorChatUI.IsTyping ||
+                HUDManager.IsEndMatchVisible ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
+            {
+                return;
+            }
+
+            if (IsNetworkSessionActive && !IsOwner) return;
+
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
@@ -143,6 +169,7 @@ namespace TheLastSignal.Entities.Monster
                 string mode = playerController.IsMonster ? "<color=red>THE SHADE (PREDATOR)</color>" : "<color=green>SURVIVOR</color>";
                 Debug.Log($"<color=yellow>[ShadeCombatController]</color> Player role toggled to: {mode}!");
             }
+#endif
         }
 
         private void UpdateLightExposureSpeed()

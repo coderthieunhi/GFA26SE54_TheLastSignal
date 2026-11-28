@@ -5,16 +5,19 @@ namespace TheLastSignal.Systems.Comms
 {
     /// <summary>
     /// Audio receiver and playback component for voice chat.
-    /// Emits incoming voice chunks from the player's physical in-world position
-    /// blended with tactical radio transceiver audio filters (Band-pass & squelch chirps).
+    /// Streams incoming voice chunks smoothly through a dedicated 4-slot AudioSource ring
+    /// on child GameObjects with walkie-talkie band-pass filters (450Hz-3400Hz), avoiding
+    /// per-chunk AudioClip allocations/leaks and self-interruption on a single AudioSource.
     /// </summary>
-    [RequireComponent(typeof(AudioSource))]
     public class PlayerVoiceEmitter : MonoBehaviour
     {
-        private AudioSource voiceAudioSource;
+        private const int StreamSlotCount = 4;
+
+        private AudioSource[] voiceStreamSources;
+        private AudioClip[] voiceClipPool;
+        private int nextStreamIndex = 0;
+
         private AudioSource radioEffectsAudioSource;
-        private AudioHighPassFilter highPass;
-        private AudioLowPassFilter lowPass;
 
         private double nextPlayDspTime = 0.0;
         private float lastChunkReceivedTime = 0f;
@@ -33,29 +36,66 @@ namespace TheLastSignal.Systems.Comms
             EnsureAudioComponents();
         }
 
+        private void OnDestroy()
+        {
+            if (voiceClipPool != null)
+            {
+                for (int i = 0; i < voiceClipPool.Length; i++)
+                {
+                    if (voiceClipPool[i] != null)
+                    {
+                        Destroy(voiceClipPool[i]);
+                        voiceClipPool[i] = null;
+                    }
+                }
+            }
+        }
+
         private void EnsureAudioComponents()
         {
-            voiceAudioSource = GetComponent<AudioSource>();
-            if (voiceAudioSource == null)
+            if (voiceStreamSources != null && voiceStreamSources.Length == StreamSlotCount && voiceStreamSources[0] != null)
             {
-                voiceAudioSource = gameObject.AddComponent<AudioSource>();
+                return;
             }
 
-            voiceAudioSource.playOnAwake = false;
-            voiceAudioSource.loop = false;
-            voiceAudioSource.spatialBlend = 0.30f; // Subtle 2D/3D tactical radio positioning
-            voiceAudioSource.rolloffMode = AudioRolloffMode.Linear;
-            voiceAudioSource.minDistance = 2f;
-            voiceAudioSource.maxDistance = 25f;
+            // Disable any legacy filters left directly on the root Player object so non-radio SFX aren't muffled
+            var rootHp = GetComponent<AudioHighPassFilter>();
+            if (rootHp != null) rootHp.enabled = false;
+            var rootLp = GetComponent<AudioLowPassFilter>();
+            if (rootLp != null) rootLp.enabled = false;
 
-            // Space suit / walkie-talkie radio frequency band-pass filter
-            highPass = GetComponent<AudioHighPassFilter>();
-            if (highPass == null) highPass = gameObject.AddComponent<AudioHighPassFilter>();
-            highPass.cutoffFrequency = 450f;
+            voiceStreamSources = new AudioSource[StreamSlotCount];
+            voiceClipPool = new AudioClip[StreamSlotCount];
 
-            lowPass = GetComponent<AudioLowPassFilter>();
-            if (lowPass == null) lowPass = gameObject.AddComponent<AudioLowPassFilter>();
-            lowPass.cutoffFrequency = 3400f;
+            for (int i = 0; i < StreamSlotCount; i++)
+            {
+                string childName = $"VoiceStreamSlot_{i}";
+                Transform existing = transform.Find(childName);
+                GameObject slotGo = existing != null ? existing.gameObject : new GameObject(childName);
+                if (existing == null)
+                {
+                    slotGo.transform.SetParent(transform, false);
+                }
+
+                AudioSource src = slotGo.GetComponent<AudioSource>();
+                if (src == null) src = slotGo.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.loop = false;
+                src.spatialBlend = 0.30f; // Subtle 2D/3D tactical radio positioning
+                src.rolloffMode = AudioRolloffMode.Linear;
+                src.minDistance = 2f;
+                src.maxDistance = 25f;
+
+                AudioHighPassFilter hp = slotGo.GetComponent<AudioHighPassFilter>();
+                if (hp == null) hp = slotGo.AddComponent<AudioHighPassFilter>();
+                hp.cutoffFrequency = 450f;
+
+                AudioLowPassFilter lp = slotGo.GetComponent<AudioLowPassFilter>();
+                if (lp == null) lp = slotGo.AddComponent<AudioLowPassFilter>();
+                lp.cutoffFrequency = 3400f;
+
+                voiceStreamSources[i] = src;
+            }
 
             // Dedicated AudioSource for squelch radio chirps so they don't interrupt voice stream
             Transform fxChild = transform.Find("RadioEffectsSource");
@@ -90,13 +130,13 @@ namespace TheLastSignal.Systems.Comms
         }
 
         /// <summary>
-        /// Enqueues and plays a voice chunk from the network.
+        /// Enqueues and plays a voice chunk from the network without clip leaks or clipping prior chunks.
         /// </summary>
         public void PlayVoiceChunk(float[] samples, int sampleRate)
         {
             if (samples == null || samples.Length == 0) return;
 
-            if (voiceAudioSource == null) EnsureAudioComponents();
+            EnsureAudioComponents();
 
             // First chunk in a new transmission: play radio opening squelch chirp
             if (!isSpeaking)
@@ -114,8 +154,20 @@ namespace TheLastSignal.Systems.Comms
             currentVoiceLevel = VoiceAudioSynthesizer.CalculateRms(samples, samples.Length);
             OnSpeakingStateChanged?.Invoke(true, currentVoiceLevel);
 
-            AudioClip chunk = AudioClip.Create("VoiceStreamChunk", samples.Length, 1, sampleRate, false);
-            chunk.SetData(samples, 0);
+            int slot = nextStreamIndex;
+            nextStreamIndex = (nextStreamIndex + 1) % StreamSlotCount;
+
+            AudioClip reusable = voiceClipPool[slot];
+            if (reusable == null || reusable.samples != samples.Length || reusable.frequency != sampleRate)
+            {
+                if (reusable != null)
+                {
+                    Destroy(reusable);
+                }
+                reusable = AudioClip.Create($"VoiceStreamChunk_{slot}", samples.Length, 1, sampleRate, false);
+                voiceClipPool[slot] = reusable;
+            }
+            reusable.SetData(samples, 0);
 
             double currentDsp = AudioSettings.dspTime;
             if (nextPlayDspTime < currentDsp)
@@ -123,8 +175,10 @@ namespace TheLastSignal.Systems.Comms
                 nextPlayDspTime = currentDsp + 0.010;
             }
 
-            voiceAudioSource.clip = chunk;
-            voiceAudioSource.PlayScheduled(nextPlayDspTime);
+            AudioSource src = voiceStreamSources[slot];
+            src.Stop();
+            src.clip = reusable;
+            src.PlayScheduled(nextPlayDspTime);
 
             double chunkDuration = (double)samples.Length / sampleRate;
             nextPlayDspTime += chunkDuration;
@@ -135,10 +189,17 @@ namespace TheLastSignal.Systems.Comms
         /// </summary>
         public void StopVoice()
         {
-            if (voiceAudioSource != null && voiceAudioSource.isPlaying)
+            if (voiceStreamSources != null)
             {
-                voiceAudioSource.Stop();
+                for (int i = 0; i < voiceStreamSources.Length; i++)
+                {
+                    if (voiceStreamSources[i] != null && voiceStreamSources[i].isPlaying)
+                    {
+                        voiceStreamSources[i].Stop();
+                    }
+                }
             }
+
             if (isSpeaking)
             {
                 isSpeaking = false;

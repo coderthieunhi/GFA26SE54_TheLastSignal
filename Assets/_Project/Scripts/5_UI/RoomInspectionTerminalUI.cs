@@ -66,6 +66,8 @@ namespace TheLastSignal.UI
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(true);
+                terminalPanel.transform.SetAsLastSibling();
+                VietnameseUiFontUtility.EnsureValidFonts(terminalPanel);
             }
 
             if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
@@ -168,10 +170,22 @@ namespace TheLastSignal.UI
 
         public void EnsureUIHierarchy()
         {
-            if (terminalPanel != null) return;
+            if (terminalPanel != null)
+            {
+                BindExistingComponents();
+                return;
+            }
 
-            // Search if already created
+            // Search under own transform or parent canvas
             Transform existing = transform.Find("Terminal_Panel");
+            if (existing == null)
+            {
+                Canvas parentCanvas = GetComponentInParent<Canvas>() ?? FindAnyObjectByType<Canvas>();
+                if (parentCanvas != null)
+                {
+                    existing = parentCanvas.transform.Find("Terminal_Panel");
+                }
+            }
             if (existing != null)
             {
                 terminalPanel = existing.gameObject;
@@ -220,10 +234,10 @@ namespace TheLastSignal.UI
 
             if (parentCanvas == null) return;
 
-            // 1. Root Panel
+            // 1. Root Panel (must live inside Canvas so UI renders cleanly even if this component is standalone)
             GameObject panelGo = new GameObject("Terminal_Panel");
             panelGo.layer = 5;
-            panelGo.transform.SetParent(transform, false);
+            panelGo.transform.SetParent(parentCanvas.transform, false);
             terminalPanel = panelGo;
 
             RectTransform rtPanel = panelGo.AddComponent<RectTransform>();
@@ -336,6 +350,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) tmp.font = sharedFont;
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.fontStyle = style;

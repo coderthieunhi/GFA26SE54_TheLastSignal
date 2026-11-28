@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
 using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems.Comms;
 
@@ -37,6 +38,16 @@ namespace TheLastSignal.UI
 
         private PlayerController localPlayer;
         private SurvivorCommsAgent localCommsAgent;
+        private TMP_FontAsset runtimeUiFont;
+        private Texture2D runtimeWhiteTex;
+        private Sprite runtimeWhiteSprite;
+        private bool wasTypingLocked = false;
+
+        public static bool IsTyping =>
+            Instance != null &&
+            Instance.inputField != null &&
+            Instance.inputField.gameObject.activeInHierarchy &&
+            Instance.inputField.isFocused;
 
         private readonly List<string> messageHistory = new List<string>();
         private const int MaxMessagesHistory = 60;
@@ -77,6 +88,21 @@ namespace TheLastSignal.UI
             SurvivorCommsAgent.OnCommsBlocked += HandleCommsBlocked;
         }
 
+        private void OnDestroy()
+        {
+            runtimeUiFont = null;
+            if (runtimeWhiteSprite != null)
+            {
+                Destroy(runtimeWhiteSprite);
+                runtimeWhiteSprite = null;
+            }
+            if (runtimeWhiteTex != null)
+            {
+                Destroy(runtimeWhiteTex);
+                runtimeWhiteTex = null;
+            }
+        }
+
         private void OnDisable()
         {
             SurvivorCommsAgent.OnGlobalChatMessageReceived -= HandleGlobalChatMessageReceived;
@@ -88,11 +114,12 @@ namespace TheLastSignal.UI
             {
                 localPlayer.IsMovementLocked = false;
             }
+            wasTypingLocked = false;
         }
 
         private void Start()
         {
-            AddSystemMessage("Tactical Crew Radio Transceiver online. Press [ENTER] to chat, hold [V] for voice.");
+            AddSystemMessage("Bộ đàm chiến thuật sẵn sàng. Nhấn [ENTER] để chat, giữ [V] để nói.");
         }
 
         private void Update()
@@ -113,18 +140,41 @@ namespace TheLastSignal.UI
             }
 
             bool isMonster = (localCommsAgent != null && localCommsAgent.IsMonster) || (localPlayer != null && localPlayer.IsMonster);
+            bool hideOverlay =
+                RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                DroneController.IsLocalOperatorFlying ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying);
+
             if (chatRoot != null)
             {
-                bool shouldBeActive = !isMonster;
+                bool shouldBeActive = !isMonster && !hideOverlay;
                 if (chatRoot.activeSelf != shouldBeActive)
                 {
                     chatRoot.SetActive(shouldBeActive);
-                    if (isMonster && inputField != null && inputField.isFocused)
+                    if (!shouldBeActive && inputField != null && inputField.isFocused)
                     {
                         CancelChat();
                     }
                 }
             }
+
+            // Guarantee movement lock stays strictly synced with focus even if player clicks outside
+            bool isTypingFocused = inputField != null && inputField.isFocused && !isMonster && !hideOverlay;
+            if (localPlayer != null)
+            {
+                if (isTypingFocused)
+                {
+                    localPlayer.IsMovementLocked = true;
+                }
+                else if (wasTypingLocked)
+                {
+                    localPlayer.IsMovementLocked = false;
+                }
+            }
+            wasTypingLocked = isTypingFocused;
 
             // Read keyboard input for Enter and Esc
             HandleKeyboardInput();
@@ -135,7 +185,20 @@ namespace TheLastSignal.UI
 
         private void HandleKeyboardInput()
         {
-            if (RoomLobbyUI.IsLobbyVisible) return;
+            if (RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                DroneController.IsLocalOperatorFlying ||
+                HUDManager.IsAnyGameplayModalOpen)
+            {
+                if (inputField != null && inputField.isFocused) CancelChat();
+                return;
+            }
+            if (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying)
+            {
+                if (inputField != null && inputField.isFocused) CancelChat();
+                return;
+            }
 
             if (submitCooldown > 0f)
             {
@@ -153,7 +216,7 @@ namespace TheLastSignal.UI
             {
                 if (enterPressed)
                 {
-                    HandleCommsBlocked("THE SHADE HAS NO TRANSCEIVER // CANNOT TRANSMIT TEXT");
+                    HandleCommsBlocked("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN");
                 }
                 return;
             }
@@ -162,12 +225,6 @@ namespace TheLastSignal.UI
 
             if (inputField.isFocused)
             {
-                // Ensure player cannot move while typing
-                if (localPlayer != null)
-                {
-                    localPlayer.IsMovementLocked = true;
-                }
-
                 if (escPressed)
                 {
                     CancelChat();
@@ -184,11 +241,6 @@ namespace TheLastSignal.UI
                     OpenChatInput();
                 }
             }
-        }
-
-        private void HandleInputFieldSubmit(string text)
-        {
-            SubmitChat(text);
         }
 
         public void OpenChatInput()
@@ -208,6 +260,7 @@ namespace TheLastSignal.UI
             {
                 localPlayer.IsMovementLocked = true;
             }
+            wasTypingLocked = true;
 
             submitCooldown = 0.15f;
             lastActivityTime = Time.time;
@@ -220,7 +273,7 @@ namespace TheLastSignal.UI
             if (text == null) text = inputField.text;
 
             inputField.text = string.Empty;
-            inputField.DeactivateInputField();
+            inputField.DeactivateInputField(true);
 
             if (UnityEngine.EventSystems.EventSystem.current != null)
             {
@@ -231,6 +284,7 @@ namespace TheLastSignal.UI
             {
                 localPlayer.IsMovementLocked = false;
             }
+            wasTypingLocked = false;
 
             submitCooldown = 0.20f;
             lastActivityTime = Time.time;
@@ -249,7 +303,7 @@ namespace TheLastSignal.UI
             if (inputField == null) return;
 
             inputField.text = string.Empty;
-            inputField.DeactivateInputField();
+            inputField.DeactivateInputField(true);
 
             if (UnityEngine.EventSystems.EventSystem.current != null)
             {
@@ -260,6 +314,7 @@ namespace TheLastSignal.UI
             {
                 localPlayer.IsMovementLocked = false;
             }
+            wasTypingLocked = false;
 
             submitCooldown = 0.15f;
             lastActivityTime = Time.time;
@@ -270,9 +325,16 @@ namespace TheLastSignal.UI
             int colorIdx = Mathf.Clamp(slotIndex, 0, SlotColors.Length - 1);
             string hexColor = ColorUtility.ToHtmlStringRGB(SlotColors[colorIdx]);
             string timestamp = DateTime.Now.ToString("HH:mm");
+            string safeMessage = SanitizeForRichText(message);
 
-            string formatted = $"<color=#778899>[{timestamp}]</color> <color=#{hexColor}><b>[{senderName}]</b></color>: {message}";
+            string formatted = $"<color=#778899>[{timestamp}]</color> <color=#{hexColor}><b><noparse>[{senderName}]</noparse></b></color>: <noparse>{safeMessage}</noparse>";
             AddMessage(formatted);
+        }
+
+        private static string SanitizeForRichText(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            return raw.Replace("</noparse>", string.Empty).Replace("<noparse>", string.Empty);
         }
 
         public void AddSystemMessage(string text)
@@ -392,7 +454,7 @@ namespace TheLastSignal.UI
             Canvas canvas = GetComponent<Canvas>();
             if (canvas == null) canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 95; // Just below ShadeHUDOverlay (96) and Popups (100)
+            canvas.sortingOrder = 110; // Above base HUD (90) and Shade/Drone overlays (95-96), below Modals (150) & Pause (185)
 
             CanvasScaler scaler = GetComponent<CanvasScaler>();
             if (scaler == null) scaler = gameObject.AddComponent<CanvasScaler>();
@@ -405,21 +467,145 @@ namespace TheLastSignal.UI
 
             if (chatRoot != null && chatRoot.transform.childCount > 0)
             {
-                if (inputField == null) inputField = GetComponentInChildren<TMP_InputField>();
-                if (inputField != null)
-                {
-                    inputField.onSubmit.RemoveListener(HandleInputFieldSubmit);
-                    inputField.onSubmit.AddListener(HandleInputFieldSubmit);
-                }
+                UpgradeAndBindExistingUi();
+                VietnameseUiFontUtility.EnsureValidFonts(gameObject);
                 return;
             }
 
             // Build Procedural Hierarchy
             BuildProceduralUI();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
+        }
+
+        private void UpgradeAndBindExistingUi()
+        {
+            if (!VietnameseUiFontUtility.IsValid(runtimeUiFont))
+            {
+                runtimeUiFont = VietnameseUiFontUtility.GetSharedFont();
+            }
+
+            if (voiceStatusText == null)
+            {
+                Transform vst = chatRoot.transform.Find("HeaderBar/VoiceStatusText");
+                if (vst != null) voiceStatusText = vst.GetComponent<TextMeshProUGUI>();
+            }
+            if (messagesLogText == null)
+            {
+                Transform ml = chatRoot.transform.Find("MessagesScrollView/ContentText");
+                if (ml != null) messagesLogText = ml.GetComponent<TextMeshProUGUI>();
+            }
+            if (scrollRect == null) scrollRect = chatRoot.GetComponentInChildren<ScrollRect>(true);
+            if (inputField == null) inputField = chatRoot.GetComponentInChildren<TMP_InputField>(true);
+
+            // Apply Vietnamese-capable font across existing TMP texts
+            if (runtimeUiFont != null)
+            {
+                if (voiceStatusText != null) voiceStatusText.font = runtimeUiFont;
+                if (messagesLogText != null) messagesLogText.font = runtimeUiFont;
+                if (inputField != null)
+                {
+                    inputField.fontAsset = runtimeUiFont;
+                    if (inputField.textComponent != null) inputField.textComponent.font = runtimeUiFont;
+                    if (inputField.placeholder is TextMeshProUGUI phTmp) phTmp.font = runtimeUiFont;
+                }
+            }
+
+            if (inputField != null)
+            {
+                inputField.onSubmit.RemoveAllListeners();
+                if (inputField.textViewport != null && inputField.textViewport.GetComponent<RectMask2D>() == null)
+                {
+                    inputField.textViewport.gameObject.AddComponent<RectMask2D>();
+                }
+                if (inputField.placeholder is TextMeshProUGUI phTmp)
+                {
+                    phTmp.text = "Nhấn [ENTER] để nhập tin nhắn...";
+                }
+            }
+
+            // Upgrade ScrollView with RectMask2D and ContentSizeFitter so chat history scrolls cleanly
+            if (scrollRect != null)
+            {
+                if (scrollRect.GetComponent<RectMask2D>() == null)
+                {
+                    scrollRect.gameObject.AddComponent<RectMask2D>();
+                }
+                scrollRect.horizontal = false;
+                scrollRect.vertical = true;
+                scrollRect.movementType = ScrollRect.MovementType.Clamped;
+                scrollRect.scrollSensitivity = 20f;
+            }
+
+            if (messagesLogText != null)
+            {
+                RectTransform contentRt = messagesLogText.rectTransform;
+                contentRt.anchorMin = new Vector2(0f, 1f);
+                contentRt.anchorMax = new Vector2(1f, 1f);
+                contentRt.pivot = new Vector2(0.5f, 1f);
+                contentRt.anchoredPosition = Vector2.zero;
+                contentRt.sizeDelta = Vector2.zero;
+
+                ContentSizeFitter csf = messagesLogText.GetComponent<ContentSizeFitter>();
+                if (csf == null) csf = messagesLogText.gameObject.AddComponent<ContentSizeFitter>();
+                csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+                messagesLogText.alignment = TextAlignmentOptions.TopLeft;
+                messagesLogText.textWrappingMode = TextWrappingModes.Normal;
+                messagesLogText.overflowMode = TextOverflowModes.Overflow;
+            }
+
+            // Ensure real VU meter bar exists inside HeaderBar
+            Transform headerBar = chatRoot.transform.Find("HeaderBar");
+            if (headerBar != null && voiceMeterFill == null)
+            {
+                if (voiceStatusText != null)
+                {
+                    voiceStatusText.rectTransform.offsetMax = new Vector2(-106f, 0f);
+                }
+
+                Transform existingFill = headerBar.Find("VoiceMeterTrack/VoiceMeterFill");
+                if (existingFill != null)
+                {
+                    voiceMeterFill = existingFill.GetComponent<Image>();
+                }
+                else
+                {
+                    GameObject meterTrackGo = new GameObject("VoiceMeterTrack", typeof(RectTransform), typeof(Image));
+                    meterTrackGo.transform.SetParent(headerBar, false);
+                    RectTransform trackRt = meterTrackGo.GetComponent<RectTransform>();
+                    trackRt.anchorMin = new Vector2(1f, 0.5f);
+                    trackRt.anchorMax = new Vector2(1f, 0.5f);
+                    trackRt.pivot = new Vector2(1f, 0.5f);
+                    trackRt.anchoredPosition = new Vector2(-10f, 0f);
+                    trackRt.sizeDelta = new Vector2(86f, 8f);
+                    meterTrackGo.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.10f, 1f);
+
+                    GameObject meterFillGo = new GameObject("VoiceMeterFill", typeof(RectTransform), typeof(Image));
+                    meterFillGo.transform.SetParent(meterTrackGo.transform, false);
+                    RectTransform fillRt = meterFillGo.GetComponent<RectTransform>();
+                    fillRt.anchorMin = Vector2.zero;
+                    fillRt.anchorMax = Vector2.one;
+                    fillRt.offsetMin = Vector2.zero;
+                    fillRt.offsetMax = Vector2.zero;
+                    voiceMeterFill = meterFillGo.GetComponent<Image>();
+                    voiceMeterFill.sprite = GetOrCreateWhitePixelSprite();
+                    voiceMeterFill.type = Image.Type.Filled;
+                    voiceMeterFill.fillMethod = Image.FillMethod.Horizontal;
+                    voiceMeterFill.fillOrigin = 0;
+                    voiceMeterFill.fillAmount = 0f;
+                    voiceMeterFill.color = new Color(0f, 1f, 0.8f, 1f);
+                }
+            }
         }
 
         private void BuildProceduralUI()
         {
+            if (!VietnameseUiFontUtility.IsValid(runtimeUiFont))
+            {
+                runtimeUiFont = VietnameseUiFontUtility.GetSharedFont();
+            }
+
             // 1. Root Container (Bottom Left)
             chatRoot = new GameObject("ChatRoot");
             chatRoot.transform.SetParent(transform, false);
@@ -427,7 +613,7 @@ namespace TheLastSignal.UI
             rootRt.anchorMin = new Vector2(0f, 0f);
             rootRt.anchorMax = new Vector2(0f, 0f);
             rootRt.pivot = new Vector2(0f, 0f);
-            rootRt.anchoredPosition = new Vector2(30f, 118f);
+            rootRt.anchoredPosition = new Vector2(30f, 152f);
             rootRt.sizeDelta = new Vector2(440f, 240f);
 
             chatCanvasGroup = chatRoot.AddComponent<CanvasGroup>();
@@ -456,15 +642,42 @@ namespace TheLastSignal.UI
             stRt.anchorMin = new Vector2(0f, 0f);
             stRt.anchorMax = new Vector2(1f, 1f);
             stRt.offsetMin = new Vector2(10f, 0f);
-            stRt.offsetMax = new Vector2(-10f, 0f);
+            stRt.offsetMax = new Vector2(-106f, 0f);
 
             voiceStatusText = statusTextGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) voiceStatusText.font = runtimeUiFont;
             voiceStatusText.fontSize = 13f;
             voiceStatusText.fontStyle = FontStyles.Bold;
             voiceStatusText.alignment = TextAlignmentOptions.MidlineLeft;
             voiceStatusText.text = "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>";
 
-            // 3. Scrollable Message View
+            // Real VU meter bar on right side of Header
+            GameObject meterTrackGo = new GameObject("VoiceMeterTrack", typeof(RectTransform), typeof(Image));
+            meterTrackGo.transform.SetParent(headerGo.transform, false);
+            RectTransform trackRt = meterTrackGo.GetComponent<RectTransform>();
+            trackRt.anchorMin = new Vector2(1f, 0.5f);
+            trackRt.anchorMax = new Vector2(1f, 0.5f);
+            trackRt.pivot = new Vector2(1f, 0.5f);
+            trackRt.anchoredPosition = new Vector2(-10f, 0f);
+            trackRt.sizeDelta = new Vector2(86f, 8f);
+            meterTrackGo.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.10f, 1f);
+
+            GameObject meterFillGo = new GameObject("VoiceMeterFill", typeof(RectTransform), typeof(Image));
+            meterFillGo.transform.SetParent(meterTrackGo.transform, false);
+            RectTransform fillRt = meterFillGo.GetComponent<RectTransform>();
+            fillRt.anchorMin = Vector2.zero;
+            fillRt.anchorMax = Vector2.one;
+            fillRt.offsetMin = Vector2.zero;
+            fillRt.offsetMax = Vector2.zero;
+            voiceMeterFill = meterFillGo.GetComponent<Image>();
+            voiceMeterFill.sprite = GetOrCreateWhitePixelSprite();
+            voiceMeterFill.type = Image.Type.Filled;
+            voiceMeterFill.fillMethod = Image.FillMethod.Horizontal;
+            voiceMeterFill.fillOrigin = 0;
+            voiceMeterFill.fillAmount = 0f;
+            voiceMeterFill.color = new Color(0f, 1f, 0.8f, 1f);
+
+            // 3. Scrollable Message View with RectMask2D + Auto-Sizing Content
             GameObject scrollGo = new GameObject("MessagesScrollView");
             scrollGo.transform.SetParent(chatRoot.transform, false);
             RectTransform scrollRt = scrollGo.AddComponent<RectTransform>();
@@ -473,25 +686,34 @@ namespace TheLastSignal.UI
             scrollRt.offsetMin = new Vector2(10f, 40f);
             scrollRt.offsetMax = new Vector2(-10f, -32f);
 
+            scrollGo.AddComponent<RectMask2D>();
             scrollRect = scrollGo.AddComponent<ScrollRect>();
             scrollRect.horizontal = false;
             scrollRect.vertical = true;
             scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 20f;
 
-            // Content Text
+            // Content Text anchored top-stretch with ContentSizeFitter so long chat logs scroll smoothly
             GameObject contentGo = new GameObject("ContentText");
             contentGo.transform.SetParent(scrollGo.transform, false);
             RectTransform contentRt = contentGo.AddComponent<RectTransform>();
-            contentRt.anchorMin = new Vector2(0f, 0f);
+            contentRt.anchorMin = new Vector2(0f, 1f);
             contentRt.anchorMax = new Vector2(1f, 1f);
-            contentRt.offsetMin = Vector2.zero;
-            contentRt.offsetMax = Vector2.zero;
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = new Vector2(0f, 0f);
+
+            ContentSizeFitter csf = contentGo.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             messagesLogText = contentGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) messagesLogText.font = runtimeUiFont;
             messagesLogText.fontSize = 13f;
             messagesLogText.lineSpacing = 4f;
-            messagesLogText.alignment = TextAlignmentOptions.BottomLeft;
-            messagesLogText.overflowMode = TextOverflowModes.Truncate;
+            messagesLogText.alignment = TextAlignmentOptions.TopLeft;
+            messagesLogText.textWrappingMode = TextWrappingModes.Normal;
+            messagesLogText.overflowMode = TextOverflowModes.Overflow;
             messagesLogText.text = string.Empty;
 
             scrollRect.content = contentRt;
@@ -517,6 +739,7 @@ namespace TheLastSignal.UI
             textAreaRt.anchorMax = Vector2.one;
             textAreaRt.offsetMin = new Vector2(8f, 2f);
             textAreaRt.offsetMax = new Vector2(-8f, -2f);
+            textArea.AddComponent<RectMask2D>();
 
             // Input Text
             GameObject textGo = new GameObject("Text");
@@ -528,6 +751,7 @@ namespace TheLastSignal.UI
             textRt.offsetMax = Vector2.zero;
 
             TextMeshProUGUI inputText = textGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) inputText.font = runtimeUiFont;
             inputText.fontSize = 13f;
             inputText.color = Color.white;
             inputText.alignment = TextAlignmentOptions.MidlineLeft;
@@ -542,19 +766,36 @@ namespace TheLastSignal.UI
             phRt.offsetMax = Vector2.zero;
 
             TextMeshProUGUI placeholderText = placeholderGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) placeholderText.font = runtimeUiFont;
             placeholderText.fontSize = 13f;
             placeholderText.fontStyle = FontStyles.Italic;
             placeholderText.color = new Color(0.45f, 0.55f, 0.65f, 0.8f);
-            placeholderText.text = "Press [ENTER] to broadcast to crew...";
+            placeholderText.text = "Nhấn [ENTER] để nhập tin nhắn...";
             placeholderText.alignment = TextAlignmentOptions.MidlineLeft;
 
             inputField = inputGo.AddComponent<TMP_InputField>();
+            if (runtimeUiFont != null) inputField.fontAsset = runtimeUiFont;
             inputField.textViewport = textAreaRt;
             inputField.textComponent = inputText;
             inputField.placeholder = placeholderText;
             inputField.characterLimit = 120;
             inputField.lineType = TMP_InputField.LineType.SingleLine;
-            inputField.onSubmit.AddListener(HandleInputFieldSubmit);
+        }
+
+        private Sprite GetOrCreateWhitePixelSprite()
+        {
+            if (runtimeWhiteSprite != null && runtimeWhiteTex != null)
+            {
+                return runtimeWhiteSprite;
+            }
+            if (runtimeWhiteTex == null)
+            {
+                runtimeWhiteTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                runtimeWhiteTex.SetPixel(0, 0, Color.white);
+                runtimeWhiteTex.Apply();
+            }
+            runtimeWhiteSprite = Sprite.Create(runtimeWhiteTex, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
+            return runtimeWhiteSprite;
         }
 
         /// <summary>

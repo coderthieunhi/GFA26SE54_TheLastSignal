@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Systems.Comms
 {
@@ -16,12 +17,17 @@ namespace TheLastSignal.Systems.Comms
     [RequireComponent(typeof(PlayerController))]
     public class SurvivorCommsAgent : NetworkBehaviour
     {
+        [Header("Offline Voice Options")]
+        [SerializeField] private bool enableOfflineMicLoopback = false;
+
         private PlayerController playerController;
+        private PlayerHealth playerHealth;
         private PlayerRole playerRole;
         private PlayerVoiceEmitter voiceEmitter;
         private VoiceRecorder voiceRecorder;
 
         private bool wasPttPressedLastFrame = false;
+        private bool wasLocalPttUiActive = false;
 
         private static bool IsNetworkSessionActive =>
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
@@ -61,6 +67,7 @@ namespace TheLastSignal.Systems.Comms
         private void Awake()
         {
             playerController = GetComponent<PlayerController>();
+            playerHealth = GetComponent<PlayerHealth>();
             playerRole = GetComponent<PlayerRole>();
 
             voiceEmitter = GetComponent<PlayerVoiceEmitter>();
@@ -130,52 +137,74 @@ namespace TheLastSignal.Systems.Comms
             }
         }
 
+        private bool IsPlayerIncapacitated => playerHealth != null && !playerHealth.IsAlive;
+
+        private bool CanTransmitNow()
+        {
+            if (RoomLobbyUI.IsLobbyVisible) return false;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return false;
+            if (IsMonster || IsPlayerIncapacitated) return false;
+            return true;
+        }
+
         private void Update()
         {
             bool isLocal = !IsNetworkSessionActive || (IsSpawned && IsOwner);
             if (!isLocal) return;
 
-            bool isMonster = IsMonster;
-            bool allowTransmit = !isMonster;
+            bool isTyping = SurvivorChatUI.IsTyping;
+            bool allowPtt = !isTyping && CanTransmitNow();
 
             // Update voice recording capture
             if (voiceRecorder != null)
             {
-                voiceRecorder.Update(allowTransmit);
+                voiceRecorder.Update(allowPtt);
 
-                // Notify UI of local transmission state
                 if (voiceRecorder.IsPushToTalkActive)
                 {
+                    wasLocalPttUiActive = true;
                     OnGlobalVoiceStateChanged?.Invoke(this, true, voiceRecorder.CurrentVoiceLevel);
+                }
+                else if (wasLocalPttUiActive)
+                {
+                    wasLocalPttUiActive = false;
+                    OnGlobalVoiceStateChanged?.Invoke(this, false, 0f);
                 }
             }
 
-            // Check if player attempts to press Push-to-Talk while being The Shade
-            bool pttKeyPressed = Keyboard.current != null && Keyboard.current.vKey.isPressed;
-            if (isMonster && pttKeyPressed && !wasPttPressedLastFrame)
+            // Provide clear feedback if player tries Push-to-Talk while disallowed
+            bool pttKeyPressed = !isTyping && !RoomLobbyUI.IsLobbyVisible &&
+                                 (GameManager.Instance == null || GameManager.Instance.IsPlaying) &&
+                                 Keyboard.current != null && Keyboard.current.vKey.isPressed;
+            if (pttKeyPressed && !wasPttPressedLastFrame)
             {
-                TriggerCommsBlockedFeedback("THE SHADE HAS NO TRANSCEIVER // CANNOT TRANSMIT VOICE");
+                if (IsMonster)
+                {
+                    TriggerCommsBlockedFeedback("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ PHÁT VOICE");
+                }
+                else if (IsPlayerIncapacitated)
+                {
+                    TriggerCommsBlockedFeedback("TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ NÓI KHI ĐÃ NGÃ GỤC");
+                }
             }
             wasPttPressedLastFrame = pttKeyPressed;
         }
 
         private void HandleLocalVoiceChunkReady(byte[] pcmData, int sampleCount, int sampleRate, float rms)
         {
-            // Monster role check safety guard
-            if (IsMonster) return;
+            if (!CanTransmitNow()) return;
 
             if (IsNetworkSessionActive)
             {
-                SubmitVoicePacketServerRpc(pcmData, sampleCount, sampleRate);
-            }
-            else
-            {
-                // Single-player / offline mic loopback test
-                if (voiceEmitter != null)
+                if (IsSpawned)
                 {
-                    float[] samples = VoiceAudioSynthesizer.Pcm16ToFloat(pcmData, pcmData.Length);
-                    voiceEmitter.PlayVoiceChunk(samples, sampleRate);
+                    SubmitVoicePacketServerRpc(pcmData, sampleCount, sampleRate);
                 }
+            }
+            else if (enableOfflineMicLoopback && voiceEmitter != null)
+            {
+                float[] samples = VoiceAudioSynthesizer.Pcm16ToFloat(pcmData, pcmData.Length);
+                voiceEmitter.PlayVoiceChunk(samples, sampleRate);
             }
         }
 
@@ -190,16 +219,23 @@ namespace TheLastSignal.Systems.Comms
 
         /// <summary>
         /// Submits a global text chat message.
-        /// Rejects transmission if local player is The Shade.
+        /// Rejects transmission if local player is The Shade or incapacitated.
         /// </summary>
         public void SendChatMessage(string message)
         {
             if (string.IsNullOrWhiteSpace(message)) return;
+            if (RoomLobbyUI.IsLobbyVisible) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
 
-            // Reject if Monster
             if (IsMonster)
             {
-                TriggerCommsBlockedFeedback("THE SHADE HAS NO TRANSCEIVER // CANNOT TRANSMIT TEXT");
+                TriggerCommsBlockedFeedback("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN");
+                return;
+            }
+
+            if (IsPlayerIncapacitated)
+            {
+                TriggerCommsBlockedFeedback("TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ CHAT KHI ĐÃ NGÃ GỤC");
                 return;
             }
 
@@ -226,10 +262,10 @@ namespace TheLastSignal.Systems.Comms
         [ServerRpc]
         private void SubmitChatMessageServerRpc(string message, ServerRpcParams rpcParams = default)
         {
-            // Strict Server-Authoritative check: Reject if sender is Monster
-            if (playerController != null && playerController.IsMonster)
+            // Strict Server-Authoritative check: Reject if sender is Monster or dead/downed
+            if ((playerController != null && playerController.IsMonster) || IsPlayerIncapacitated)
             {
-                Debug.LogWarning($"<color=orange>[SurvivorCommsAgent]</color> Server rejected chat from Monster (ClientId={rpcParams.Receive.SenderClientId}).");
+                Debug.LogWarning($"<color=orange>[SurvivorCommsAgent]</color> Server rejected chat from ineligible sender (ClientId={rpcParams.Receive.SenderClientId}).");
                 return;
             }
 
@@ -270,11 +306,11 @@ namespace TheLastSignal.Systems.Comms
         // VOICE CHAT TRANSMISSION
         // =====================================================================
 
-        [ServerRpc]
+        [ServerRpc(Delivery = RpcDelivery.Unreliable)]
         private void SubmitVoicePacketServerRpc(byte[] voiceData, int sampleCount, int sampleRate, ServerRpcParams rpcParams = default)
         {
-            // Strict Server-Authoritative check: Reject if sender is Monster
-            if (playerController != null && playerController.IsMonster)
+            // Strict Server-Authoritative check: Reject if sender is Monster or incapacitated
+            if ((playerController != null && playerController.IsMonster) || IsPlayerIncapacitated)
             {
                 return;
             }
@@ -296,7 +332,7 @@ namespace TheLastSignal.Systems.Comms
             ReceiveVoicePacketClientRpc(voiceData, sampleCount, sampleRate, targetParams);
         }
 
-        [ClientRpc]
+        [ClientRpc(Delivery = RpcDelivery.Unreliable)]
         private void ReceiveVoicePacketClientRpc(byte[] voiceData, int sampleCount, int sampleRate, ClientRpcParams clientRpcParams = default)
         {
             // Client-side guard: Monster cannot hear human radio

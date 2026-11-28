@@ -310,6 +310,13 @@ namespace TheLastSignal.UI
 
         private void HandleLocalDisconnected(ulong clientId)
         {
+            if (NetworkManager.Singleton != null &&
+                NetworkManager.Singleton.IsServer &&
+                clientId != NetworkManager.Singleton.LocalClientId)
+            {
+                return;
+            }
+
             if (connectionTimeoutCoroutine != null)
             {
                 StopCoroutine(connectionTimeoutCoroutine);

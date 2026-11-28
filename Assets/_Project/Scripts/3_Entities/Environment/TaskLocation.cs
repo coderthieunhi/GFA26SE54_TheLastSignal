@@ -65,22 +65,22 @@ namespace TheLastSignal.Entities.Environment
         {
             get
             {
-                if (isCompleted) return $"{stationDisplayName} (Finished)";
+                if (isCompleted) return $"{stationDisplayName} (Đã hoàn thành)";
 
                 if (TryGetComponent(out StationRepair repair))
                 {
                     if (repair.IsLocked)
                     {
-                        return $"{stationDisplayName} (In use)";
+                        return $"{stationDisplayName} (Đang có người sửa)";
                     }
 
                     int steps = repair.CompletedSteps;
                     if (steps > 0)
                     {
-                        return $"Repair {stationDisplayName} [Stage {steps}/5]";
+                        return $"[E] Sửa {stationDisplayName} [Bước {steps}/5]";
                     }
                 }
-                return $"Interact with {stationDisplayName}";
+                return $"[E] Tương tác {stationDisplayName}";
             }
         }
 
@@ -89,6 +89,11 @@ namespace TheLastSignal.Entities.Environment
         public bool CanInteract(PlayerController player)
         {
             if (isCompleted) return false;
+            if (player != null)
+            {
+                if (player.IsMonster) return false;
+                if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive) return false;
+            }
             if (TryGetComponent(out StationRepair repair))
             {
                 if (repair.IsStationLockedByOther(player, out _))
@@ -285,6 +290,8 @@ namespace TheLastSignal.Entities.Environment
             }
         }
 
+        private Coroutine pendingCloseCoroutine;
+
         /// <summary>
         /// Called when any minigame completes. Advances the repair pipeline and either completes the station
         /// or presents the Intermission screen allowing the player to continue or exit and save.
@@ -299,7 +306,8 @@ namespace TheLastSignal.Entities.Environment
                 {
                     SetCompleted(true);
                     repair.ReleaseRepairLock(player);
-                    StartCoroutine(CloseMinigameRoutine(currentMinigameUI, 0.85f, player));
+                    if (pendingCloseCoroutine != null) StopCoroutine(pendingCloseCoroutine);
+                    pendingCloseCoroutine = StartCoroutine(CloseMinigameRoutine(currentMinigameUI, 0.85f, player));
                     return;
                 }
 
@@ -358,8 +366,9 @@ namespace TheLastSignal.Entities.Environment
         private IEnumerator CloseMinigameRoutine(MonoBehaviour minigameUI, float delay, PlayerController player)
         {
             yield return new WaitForSeconds(delay);
+            pendingCloseCoroutine = null;
             CloseMinigame(minigameUI);
-            if (player != null)
+            if (player != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 player.SetControlEnabled(true);
             }
@@ -369,15 +378,15 @@ namespace TheLastSignal.Entities.Environment
         {
             switch (type)
             {
-                case TaskMinigameType.WireBridging: return "ELECTRICAL WIRE BRIDGING";
-                case TaskMinigameType.ValveBalancing: return "PRESSURE VALVE BALANCING";
-                case TaskMinigameType.MemorySequence: return "REACTOR MEMORY CORE KEYPAD";
-                case TaskMinigameType.WaveformTuning: return "RADIO WAVEFORM SYNCHRONIZER";
-                case TaskMinigameType.TimingCalibration: return "POWER SURGE PULSE CALIBRATION";
-                case TaskMinigameType.PowerGridRouting: return "HIGH-VOLTAGE POWER GRID ROUTING";
-                case TaskMinigameType.IsotopeDecryption: return "REACTOR ISOTOPE DECRYPTION";
-                case TaskMinigameType.CipherRingAlignment: return "CONCENTRIC CIPHER RING ALIGNMENT";
-                default: return "SYSTEM MAINTENANCE";
+                case TaskMinigameType.WireBridging: return "NỐI MẠCH ĐIỆN TỬ";
+                case TaskMinigameType.ValveBalancing: return "CÂN BẰNG ÁP SUẤT VAN";
+                case TaskMinigameType.MemorySequence: return "MÃ HÓA BỘ NHỚ LÒ";
+                case TaskMinigameType.WaveformTuning: return "ĐỒNG BỘ SÓNG RADIO";
+                case TaskMinigameType.TimingCalibration: return "HIỆU CHUẨN XUNG NGUỒN";
+                case TaskMinigameType.PowerGridRouting: return "ĐỊNH TUYẾN LƯỚI ĐIỆN CAO ÁP";
+                case TaskMinigameType.IsotopeDecryption: return "GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG";
+                case TaskMinigameType.CipherRingAlignment: return "CĂN CHỈNH VÒNG MẬT MÃ";
+                default: return "BẢO TRÌ HỆ THỐNG";
             }
         }
 
@@ -387,6 +396,29 @@ namespace TheLastSignal.Entities.Environment
             if (markerRenderer != null)
             {
                 markerRenderer.color = completed ? completedColor : activeColor;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (pendingCloseCoroutine != null)
+            {
+                StopCoroutine(pendingCloseCoroutine);
+                pendingCloseCoroutine = null;
+            }
+        }
+
+        public void ResetTask()
+        {
+            if (pendingCloseCoroutine != null)
+            {
+                StopCoroutine(pendingCloseCoroutine);
+                pendingCloseCoroutine = null;
+            }
+            SetCompleted(false);
+            if (TryGetComponent(out StationRepair repair))
+            {
+                repair.ResetRepairState();
             }
         }
 

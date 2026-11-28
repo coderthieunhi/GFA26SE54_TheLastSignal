@@ -97,11 +97,13 @@ namespace TheLastSignal.UI.Tasks
             {
                 _instance = null;
             }
+            if (intermissionBeepClip != null) { Destroy(intermissionBeepClip); intermissionBeepClip = null; }
+            if (clickClip != null) { Destroy(clickClip); clickClip = null; }
         }
 
         private void Update()
         {
-            if (!IsOpen || !isDisplaying) return;
+            if (!IsOpen || !isDisplaying || TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
 
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb != null)
@@ -250,10 +252,12 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
             }
+            activePlayer = null;
+            activeStation = null;
 
             Action exitAction = onExitCallback;
             onContinueCallback = null;
@@ -343,7 +347,7 @@ namespace TheLastSignal.UI.Tasks
                 Canvas panelCanvas = rootPanel.GetComponent<Canvas>();
                 if (panelCanvas == null) panelCanvas = rootPanel.AddComponent<Canvas>();
                 panelCanvas.overrideSorting = true;
-                panelCanvas.sortingOrder = 1000;
+                panelCanvas.sortingOrder = 150;
 
                 if (rootPanel.GetComponent<GraphicRaycaster>() == null)
                 {

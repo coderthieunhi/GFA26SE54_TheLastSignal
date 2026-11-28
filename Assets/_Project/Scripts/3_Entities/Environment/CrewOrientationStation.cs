@@ -189,6 +189,14 @@ namespace TheLastSignal.Entities.Environment
             Debug.Log("[CrewOrientationStation] Crew Orientation session completed.");
         }
 
+        public void ResetStation()
+        {
+            isCompleted = false;
+            isBusy = false;
+            interactingPlayer = null;
+            SetVisualState(StationState.Idle);
+        }
+
         public void SetVisualState(StationState state)
         {
             currentState = state;

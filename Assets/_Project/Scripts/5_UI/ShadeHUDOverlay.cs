@@ -1,7 +1,9 @@
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core;
 using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Monster;
 
@@ -69,8 +71,16 @@ namespace TheLastSignal.UI
                 combatController = localPlayer.GetComponent<ShadeCombatController>();
             }
 
-            // Only show HUD if local player is The Shade
-            bool isShade = localPlayer != null && localPlayer.IsMonster;
+            // Only show HUD if local player is The Shade during active unpaused gameplay
+            bool isShade =
+                localPlayer != null &&
+                localPlayer.IsMonster &&
+                !RoomLobbyUI.IsLobbyVisible &&
+                !PauseMenuUI.IsPaused &&
+                !HUDManager.IsEndMatchVisible &&
+                !DroneController.IsLocalOperatorFlying &&
+                !HUDManager.IsAnyGameplayModalOpen &&
+                (GameManager.Instance == null || GameManager.Instance.IsPlaying);
             if (overlayRoot != null && overlayRoot.activeSelf != isShade)
             {
                 overlayRoot.SetActive(isShade);
@@ -228,6 +238,7 @@ namespace TheLastSignal.UI
                 }
 
                 Canvas.ForceUpdateCanvases();
+                VietnameseUiFontUtility.EnsureValidFonts(gameObject);
                 return;
             }
 
@@ -238,6 +249,7 @@ namespace TheLastSignal.UI
             }
 
             BuildProceduralShadeHUD();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
             Canvas.ForceUpdateCanvases();
         }
 
@@ -485,18 +497,26 @@ namespace TheLastSignal.UI
         }
 #endif
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCache()
+        {
+            cachedSolidWhite = null;
+        }
+
         private static Sprite GetSolidWhiteSprite()
         {
-            if (cachedSolidWhite == null)
+            if (cachedSolidWhite == null || cachedSolidWhite.texture == null)
             {
                 Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                 tex.filterMode = FilterMode.Point;
+                tex.hideFlags = HideFlags.DontSave | HideFlags.DontUnloadUnusedAsset;
                 tex.SetPixel(0, 0, Color.white);
                 tex.SetPixel(0, 1, Color.white);
                 tex.SetPixel(1, 0, Color.white);
                 tex.SetPixel(1, 1, Color.white);
                 tex.Apply();
                 cachedSolidWhite = Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f), 100f);
+                cachedSolidWhite.hideFlags = HideFlags.DontSave | HideFlags.DontUnloadUnusedAsset;
             }
             return cachedSolidWhite;
         }

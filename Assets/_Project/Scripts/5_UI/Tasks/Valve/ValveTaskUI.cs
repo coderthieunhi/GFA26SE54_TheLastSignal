@@ -76,6 +76,7 @@ namespace TheLastSignal.UI.Tasks
         private float currentPressure = 15f;
         private float holdTimer = 0f;
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private bool isDraggingValve = false;
         private bool isKeyboardTurning = false;
         private float lastActiveTurnTime = 0f;
@@ -121,14 +122,19 @@ namespace TheLastSignal.UI.Tasks
             {
                 _instance = null;
             }
+            if (proceduralTurnClip != null) { Destroy(proceduralTurnClip); proceduralTurnClip = null; }
+            if (proceduralCompleteClip != null) { Destroy(proceduralCompleteClip); proceduralCompleteClip = null; }
         }
 
         private void Update()
         {
             if (!IsOpen) return;
 
+            bool isTyping = TheLastSignal.UI.SurvivorChatUI.IsTyping;
+
             // Emergency cancel on ESC
-            if (UnityEngine.InputSystem.Keyboard.current != null &&
+            if (!isTyping &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 CloseMinigame();
@@ -138,7 +144,7 @@ namespace TheLastSignal.UI.Tasks
             if (isFinished) return;
 
             // Keyboard steering (A / D or Arrow keys)
-            HandleKeyboardInput();
+            if (!isTyping) HandleKeyboardInput();
 
             // Check if player is actively rotating the valve (moving mouse while dragging OR holding keyboard keys)
             bool isActivelyRotating = isKeyboardTurning || (isDraggingValve && (Time.time - lastActiveTurnTime <= 0.12f));
@@ -347,6 +353,7 @@ namespace TheLastSignal.UI.Tasks
             currentPressure = 15f;
             holdTimer = 0f;
             isFinished = false;
+            subTaskReported = false;
             isDraggingValve = false;
             isKeyboardTurning = false;
             lastActiveTurnTime = 0f;
@@ -417,7 +424,7 @@ namespace TheLastSignal.UI.Tasks
                 Canvas panelCanvas = rootPanel.GetComponent<Canvas>();
                 if (panelCanvas == null) panelCanvas = rootPanel.AddComponent<Canvas>();
                 panelCanvas.overrideSorting = true;
-                panelCanvas.sortingOrder = 1000;
+                panelCanvas.sortingOrder = 150;
 
                 if (rootPanel.GetComponent<GraphicRaycaster>() == null)
                 {
@@ -948,6 +955,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -958,7 +966,9 @@ namespace TheLastSignal.UI.Tasks
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -971,12 +981,11 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
-                activePlayer = null;
             }
-
+            activePlayer = null;
             activeTaskLocation = null;
         }
 
@@ -1202,7 +1211,7 @@ namespace TheLastSignal.UI.Tasks
             // Enforce top-level canvas sorting order so 2D world sprites can never draw over UI
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();

@@ -2,7 +2,10 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
+using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Systems.Lighting;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Player
 {
@@ -49,10 +52,20 @@ namespace TheLastSignal.Entities.Player
                 TickCooldown(Time.deltaTime);
             }
 
-            if (!isLocalOwner)
+            if (!isLocalOwner ||
+                RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                SurvivorChatUI.IsTyping ||
+                DroneController.IsLocalOperatorFlying ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
             {
                 return;
             }
+
+            if (playerController != null && playerController.IsMonster) return;
+            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
 
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null && keyboard.qKey.wasPressedThisFrame)
@@ -101,6 +114,15 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         private void TryUseAbility(PlayerRole role, PlayerController controller)
         {
+            if (controller == null || controller.IsMonster)
+            {
+                return;
+            }
+            if (controller.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                return;
+            }
+
             if (!RoleAbilityValidator.CanUseLogisticsAbility(role.Role))
             {
                 Debug.LogWarning($"[LogisticsStunAbility] Rejected: {controller.name} is not Logistics.");
@@ -177,12 +199,32 @@ namespace TheLastSignal.Entities.Player
         private bool IsOccludedByWall(Vector2 from, Vector2 to)
         {
             LayerMask wallLayer = lightingConfig != null ? lightingConfig.WallLayer : (LayerMask)0;
-            if (wallLayer.value == 0)
+            LayerMask interactableLayer = LayerMask.GetMask("Interactable");
+            LayerMask combinedMask = wallLayer | interactableLayer;
+            if (combinedMask.value == 0)
             {
                 return false;
             }
 
-            return Physics2D.Linecast(from, to, wallLayer);
+            RaycastHit2D[] hits = Physics2D.LinecastAll(from, to, combinedMask);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider2D col = hits[i].collider;
+                if (col == null || col.isTrigger) continue;
+
+                if (wallLayer.value != 0 && ((wallLayer.value & (1 << col.gameObject.layer)) != 0))
+                {
+                    return true;
+                }
+
+                DoorController door = col.GetComponentInParent<DoorController>();
+                if (door != null && !door.IsOpen) return true;
+
+                Door legacyDoor = col.GetComponentInParent<Door>();
+                if (legacyDoor != null && !legacyDoor.IsOpen) return true;
+            }
+
+            return false;
         }
     }
 }

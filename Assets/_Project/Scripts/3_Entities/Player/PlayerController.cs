@@ -110,6 +110,7 @@ namespace TheLastSignal.Entities.Player
         private bool isMovementLocked = false;
         private Vector2 knockbackVelocity;
         private Coroutine staggerCoroutine;
+        private float preStaggerSpeedMultiplier = 1.0f;
 
         /// <summary>
         /// When true, movement input from WASD is ignored (e.g. during Shadow Dash).
@@ -151,6 +152,10 @@ namespace TheLastSignal.Entities.Player
             {
                 StopCoroutine(staggerCoroutine);
             }
+            else
+            {
+                preStaggerSpeedMultiplier = speedMultiplier;
+            }
             staggerCoroutine = StartCoroutine(HitStaggerRoutine(impulseDirection.normalized * force, staggerDuration, slowMultiplier));
         }
 
@@ -158,8 +163,7 @@ namespace TheLastSignal.Entities.Player
         {
             knockbackVelocity = initialKnockback;
             float elapsed = 0f;
-            float originalMultiplier = speedMultiplier;
-            speedMultiplier = Mathf.Min(speedMultiplier, slowFactor);
+            speedMultiplier = Mathf.Min(preStaggerSpeedMultiplier, slowFactor);
 
             while (elapsed < duration)
             {
@@ -170,7 +174,7 @@ namespace TheLastSignal.Entities.Player
             }
 
             knockbackVelocity = Vector2.zero;
-            speedMultiplier = originalMultiplier;
+            speedMultiplier = preStaggerSpeedMultiplier;
             staggerCoroutine = null;
         }
 
@@ -318,7 +322,7 @@ namespace TheLastSignal.Entities.Player
         {
             base.OnNetworkSpawn();
 
-            int slot = (int)(OwnerClientId % (ulong)PlayerSpawnPoint.MaxSlots);
+            int slot = ResolveUniqueNetworkSlot();
             BindSlot(slot);
 
             if (!IsOwner)
@@ -374,6 +378,39 @@ namespace TheLastSignal.Entities.Player
                 Local = null;
             }
             base.OnDestroy();
+        }
+
+        private int ResolveUniqueNetworkSlot()
+        {
+            var usedSlots = new System.Collections.Generic.HashSet<int>();
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == this || !other.IsSpawned) continue;
+                usedSlots.Add(other.SlotIndex);
+            }
+
+            int preferred = (int)(OwnerClientId % (ulong)PlayerSpawnPoint.MaxSlots);
+            if (!usedSlots.Contains(preferred))
+            {
+                return preferred;
+            }
+
+            for (int s = 0; s < PlayerSpawnPoint.MaxSlots; s++)
+            {
+                if (!usedSlots.Contains(s))
+                {
+                    return s;
+                }
+            }
+
+            return preferred;
+        }
+
+        public void ResetStateForNewMatch()
+        {
+            ResetState(ResolveNetworkSpawnPosition(slotIndex));
         }
 
         /// <summary>
@@ -468,6 +505,15 @@ namespace TheLastSignal.Entities.Player
                 rb = GetComponent<Rigidbody2D>();
             }
 
+            if (staggerCoroutine != null)
+            {
+                StopCoroutine(staggerCoroutine);
+                staggerCoroutine = null;
+            }
+            knockbackVelocity = Vector2.zero;
+            speedMultiplier = 1.0f;
+            preStaggerSpeedMultiplier = 1.0f;
+            isMovementLocked = false;
             moveInput = Vector2.zero;
             currentVelocity = Vector2.zero;
             facingDirection = Vector2.down;
@@ -534,9 +580,10 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            if (!controlEnabled)
+            if (!controlEnabled || (playerHealth != null && playerHealth.IsDead))
             {
                 moveInput = Vector2.zero;
+                currentVelocity = Vector2.zero;
                 CurrentInteractable = null;
                 return;
             }
@@ -564,6 +611,7 @@ namespace TheLastSignal.Entities.Player
 
         private void HandleInteractionInput()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null && keyboard.eKey.wasPressedThisFrame)
             {
@@ -583,7 +631,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public void TriggerInteraction()
         {
-            if (playerHealth != null && playerHealth.IsDowned)
+            if (playerHealth != null && !playerHealth.IsAlive)
             {
                 return;
             }
@@ -650,11 +698,15 @@ namespace TheLastSignal.Entities.Player
 
         private void FixedUpdate()
         {
-            if (!controlEnabled || isMovementLocked)
+            if (!controlEnabled || isMovementLocked || (playerHealth != null && playerHealth.IsDead))
             {
                 if (isPositionLocked && rb != null)
                 {
                     rb.position = lockedAnchorPosition;
+                    rb.linearVelocity = Vector2.zero;
+                }
+                else if (rb != null)
+                {
                     rb.linearVelocity = Vector2.zero;
                 }
                 return;

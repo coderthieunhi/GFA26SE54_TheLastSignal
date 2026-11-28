@@ -229,7 +229,15 @@ namespace TheLastSignal.Core
             }
 
             PlayerController player = client.PlayerObject.GetComponent<PlayerController>();
-            float range = (player != null ? player.InteractionRange : 1f) + 1.2f;
+            if (player == null || player.IsMonster)
+            {
+                return false;
+            }
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                return false;
+            }
+            float range = player.InteractionRange + 1.2f;
             float sqrRange = range * range;
             Vector2 playerPos = client.PlayerObject.transform.position;
 

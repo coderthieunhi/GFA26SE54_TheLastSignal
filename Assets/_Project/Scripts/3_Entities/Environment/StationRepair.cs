@@ -315,6 +315,19 @@ namespace TheLastSignal.Entities.Environment
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void AdvanceStepRpc(bool finished, RpcParams rpcParams = default)
         {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (IsCompleted) return;
+            if (activeRepairerClientId.Value != ulong.MaxValue && activeRepairerClientId.Value != sender)
+            {
+                return;
+            }
+            if (NetworkManager != null && NetworkManager.ConnectedClients.TryGetValue(sender, out NetworkClient client) && client.PlayerObject != null)
+            {
+                if (client.PlayerObject.TryGetComponent(out PlayerController requester) && !IsSenderInRange(requester))
+                {
+                    return;
+                }
+            }
             int next = completedSteps.Value + 1;
             ServerApplyStep(next, finished);
         }
@@ -387,6 +400,19 @@ namespace TheLastSignal.Entities.Environment
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void CompleteRepairRpc(RpcParams rpcParams = default)
         {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (IsCompleted) return;
+            if (activeRepairerClientId.Value != ulong.MaxValue && activeRepairerClientId.Value != sender)
+            {
+                return;
+            }
+            if (NetworkManager != null && NetworkManager.ConnectedClients.TryGetValue(sender, out NetworkClient client) && client.PlayerObject != null)
+            {
+                if (client.PlayerObject.TryGetComponent(out PlayerController requester) && !IsSenderInRange(requester))
+                {
+                    return;
+                }
+            }
             completedSteps.Value = 5;
             progress.Value = 1f;
             completed.Value = true;
@@ -489,6 +515,26 @@ namespace TheLastSignal.Entities.Environment
         private void ApplyCompletionVisual(bool isCompleted)
         {
             taskLocation.SetCompleted(isCompleted);
+        }
+
+        public void ResetRepairState()
+        {
+            engineerSessionStartSteps = -1;
+            offlineProgress = 0f;
+            offlineCompleted = false;
+            offlineCompletedSteps = 0;
+            offlineRepairerId = ulong.MaxValue;
+
+            if (IsSpawned && IsServer)
+            {
+                progress.Value = 0f;
+                completed.Value = false;
+                completedSteps.Value = 0;
+                activeRepairerClientId.Value = ulong.MaxValue;
+            }
+
+            ApplyCompletionVisual(false);
+            lightZone?.ServerSetLit(false);
         }
     }
 }

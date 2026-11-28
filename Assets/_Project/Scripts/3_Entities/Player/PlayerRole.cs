@@ -58,7 +58,13 @@ namespace TheLastSignal.Entities.Player
         {
 #if UNITY_EDITOR || DEBUG
             bool isLocal = !IsNetworkSessionActive || (IsSpawned && IsOwner);
-            if (isLocal && UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f2Key.wasPressedThisFrame)
+            if (isLocal &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.HUDManager.IsAnyGameplayModalOpen &&
+                !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.f2Key.wasPressedThisFrame)
             {
                 SurvivorRole nextRole = Role switch
                 {
@@ -79,10 +85,13 @@ namespace TheLastSignal.Entities.Player
 #endif
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestSwitchRoleServerRpc(SurvivorRole newRole)
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestSwitchRoleServerRpc(SurvivorRole newRole, RpcParams rpcParams = default)
         {
+#if UNITY_EDITOR || DEBUG
+            if (rpcParams.Receive.SenderClientId != OwnerClientId) return;
             ServerAssignRole(newRole);
+#endif
         }
 
         /// <summary>Server-only (and the offline-fallback writer). Called once by GameManager.AssignRoles

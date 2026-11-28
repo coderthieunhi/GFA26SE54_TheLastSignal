@@ -6,7 +6,9 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core.Interaction;
+using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.Systems.Lighting;
 
 namespace TheLastSignal.Entities.Environment
 {
@@ -40,6 +42,7 @@ namespace TheLastSignal.Entities.Environment
 
         [Header("Node A Network Environmental Lighting")]
         [SerializeField] private List<Light2D> nodeAEnvironmentalLights = new List<Light2D>();
+        [SerializeField] private GameplayLightSource gameplayLightSource;
 
         [Header("Calibrated Base Lighting Intensities")]
         [SerializeField] private float baseCoreIntensity = 1.6f;
@@ -74,7 +77,8 @@ namespace TheLastSignal.Entities.Environment
 
         // Boundary of Node A junction chamber for monster debuff
         private Bounds nodeABounds = new Bounds(new Vector3(-0.5f, 27.5f, 0f), new Vector3(8f, 8f, 10f));
-        private List<PlayerController> slowedMonsters = new List<PlayerController>();
+        private readonly List<PlayerController> slowedMonsters = new List<PlayerController>();
+        private readonly List<ShadeAIController> slowedAiShades = new List<ShadeAIController>();
 
         public SubstationState State => state;
         public float RemainingPowerTime => currentPowerTimer;
@@ -82,6 +86,8 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
+            nodeABounds = new Bounds(transform.position, new Vector3(8.5f, 8.5f, 10f));
+
             if (audioSource == null)
             {
                 audioSource = GetComponent<AudioSource>();
@@ -97,6 +103,8 @@ namespace TheLastSignal.Entities.Environment
             {
                 consoleLight = GetComponentInChildren<Light2D>();
             }
+
+            EnsureGameplayLightSource();
 
             if (spriteRenderer == null)
             {
@@ -146,6 +154,7 @@ namespace TheLastSignal.Entities.Environment
         public override bool CanInteract(PlayerController player)
         {
             if (player == null) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
             if (activeChanneler != null && activeChanneler != player) return false;
 
             bool isMonster = player.IsMonster;
@@ -214,6 +223,18 @@ namespace TheLastSignal.Entities.Environment
         {
             if (activeChanneler == null) return;
 
+            if (TheLastSignal.UI.PauseMenuUI.IsPaused || TheLastSignal.UI.SurvivorChatUI.IsTyping)
+            {
+                CancelChanneling();
+                return;
+            }
+
+            if (activeChanneler.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive)
+            {
+                CancelChanneling();
+                return;
+            }
+
             // Check distance to closest edge of console collider
             Collider2D col = GetComponent<Collider2D>();
             Vector2 closest = col != null ? col.ClosestPoint(activeChanneler.transform.position) : (Vector2)transform.position;
@@ -221,6 +242,19 @@ namespace TheLastSignal.Entities.Environment
             float maxAllowedDist = Mathf.Max(activeChanneler.InteractionRange + 0.8f, 2.5f);
 
             if (distSqr > maxAllowedDist * maxAllowedDist)
+            {
+                CancelChanneling();
+                return;
+            }
+
+            bool isHoldingE = false;
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed)
+            {
+                isHoldingE = true;
+            }
+#endif
+            if (!isHoldingE)
             {
                 CancelChanneling();
                 return;
@@ -393,36 +427,107 @@ namespace TheLastSignal.Entities.Environment
                 var allPlayers = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
                 foreach (var p in allPlayers)
                 {
-                    if (p == null) continue;
+                    if (p == null || !p.IsMonster) continue;
 
-                    if (p.IsMonster)
+                    bool isInsideLight = nodeABounds.Contains(p.transform.position);
+                    if (isInsideLight)
                     {
-                        bool isInsideLight = nodeABounds.Contains(p.transform.position);
-                        if (isInsideLight)
-                        {
-                            p.SpeedMultiplier = monsterSlowMultiplier;
-                            if (!slowedMonsters.Contains(p)) slowedMonsters.Add(p);
-                        }
-                        else
+                        p.SpeedMultiplier = monsterSlowMultiplier;
+                        if (!slowedMonsters.Contains(p)) slowedMonsters.Add(p);
+                    }
+                    else if (slowedMonsters.Contains(p))
+                    {
+                        if (p.SpeedMultiplier <= monsterSlowMultiplier + 0.01f)
                         {
                             p.SpeedMultiplier = 1.0f;
-                            slowedMonsters.Remove(p);
                         }
+                        slowedMonsters.Remove(p);
+                    }
+                }
+
+                var aiShades = ShadeAIController.ActiveInstances;
+                for (int i = 0; i < aiShades.Count; i++)
+                {
+                    ShadeAIController ai = aiShades[i];
+                    if (ai == null) continue;
+
+                    bool isInsideLight = nodeABounds.Contains(ai.transform.position);
+                    if (isInsideLight)
+                    {
+                        ai.SetExternalSpeedMultiplier(monsterSlowMultiplier);
+                        if (!slowedAiShades.Contains(ai)) slowedAiShades.Add(ai);
+                    }
+                    else if (slowedAiShades.Contains(ai))
+                    {
+                        ai.SetExternalSpeedMultiplier(1.0f);
+                        slowedAiShades.Remove(ai);
                     }
                 }
             }
             else
             {
-                // Revert any slowed monsters when dark
-                if (slowedMonsters.Count > 0)
+                RevertAllMonsterSlows();
+            }
+        }
+
+        private void RevertAllMonsterSlows()
+        {
+            for (int i = 0; i < slowedMonsters.Count; i++)
+            {
+                if (slowedMonsters[i] != null && slowedMonsters[i].SpeedMultiplier <= monsterSlowMultiplier + 0.01f)
                 {
-                    foreach (var m in slowedMonsters)
-                    {
-                        if (m != null) m.SpeedMultiplier = 1.0f;
-                    }
-                    slowedMonsters.Clear();
+                    slowedMonsters[i].SpeedMultiplier = 1.0f;
                 }
             }
+            slowedMonsters.Clear();
+
+            for (int i = 0; i < slowedAiShades.Count; i++)
+            {
+                if (slowedAiShades[i] != null) slowedAiShades[i].SetExternalSpeedMultiplier(1.0f);
+            }
+            slowedAiShades.Clear();
+        }
+
+        private void EnsureGameplayLightSource()
+        {
+            if (gameplayLightSource == null)
+            {
+                gameplayLightSource = GetComponentInChildren<GameplayLightSource>();
+                if (gameplayLightSource == null)
+                {
+                    GameObject lightGo = new GameObject("GameplayLightSource_NodeA");
+                    lightGo.transform.SetParent(transform, false);
+                    gameplayLightSource = lightGo.AddComponent<GameplayLightSource>();
+                }
+            }
+
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ConfigureCircle(4.25f);
+                gameplayLightSource.ServerSetEnabled(state == SubstationState.Powered);
+            }
+        }
+
+        private void OnDisable()
+        {
+            RevertAllMonsterSlows();
+        }
+
+        public void ResetSubstation()
+        {
+            StopAllCoroutines();
+            if (activeChanneler != null)
+            {
+                CancelChanneling();
+            }
+            state = SubstationState.Unpowered;
+            currentPowerTimer = 0f;
+            RevertAllMonsterSlows();
+            if (audioSource != null && audioSource.isPlaying)
+            {
+                audioSource.Stop();
+            }
+            UpdateVisualState();
         }
 
         public void UpdateVisualState()
@@ -518,6 +623,12 @@ namespace TheLastSignal.Entities.Environment
                 {
                     if (beamParticles.isPlaying) beamParticles.Stop();
                 }
+            }
+
+            // 7. Gameplay Light Source for Sanity Recovery & AI Detection
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ServerSetEnabled(isPowered);
             }
         }
 

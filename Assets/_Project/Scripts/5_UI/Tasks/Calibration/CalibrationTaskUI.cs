@@ -74,6 +74,7 @@ namespace TheLastSignal.UI.Tasks
         private float currentTargetX = 0f;
         private float currentZoneWidth = 160f;
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private bool isHandlingHit = false;
         private float lastBounceDir = 0f;
 
@@ -135,14 +136,22 @@ namespace TheLastSignal.UI.Tasks
             {
                 _instance = null;
             }
+            if (tickClip != null) { Destroy(tickClip); tickClip = null; }
+            if (latchNormalClip != null) { Destroy(latchNormalClip); latchNormalClip = null; }
+            if (latchCritClip != null) { Destroy(latchCritClip); latchCritClip = null; }
+            if (errorBuzzClip != null) { Destroy(errorBuzzClip); errorBuzzClip = null; }
+            if (completeChimeClip != null) { Destroy(completeChimeClip); completeChimeClip = null; }
         }
 
         private void Update()
         {
             if (!IsOpen) return;
 
+            bool isTyping = TheLastSignal.UI.SurvivorChatUI.IsTyping;
+
             // Emergency exit with ESC
-            if (UnityEngine.InputSystem.Keyboard.current != null &&
+            if (!isTyping &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 CloseMinigame();
@@ -153,7 +162,7 @@ namespace TheLastSignal.UI.Tasks
 
             // Trigger calibration via Keyboard [SPACE] or [E]
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb != null)
+            if (!isTyping && kb != null)
             {
                 if (kb.spaceKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame)
                 {
@@ -175,6 +184,7 @@ namespace TheLastSignal.UI.Tasks
             activePlayer = player;
             activeTaskLocation = taskLocation;
             isFinished = false;
+            subTaskReported = false;
             isHandlingHit = false;
             currentStage = 0;
             needleNormalizedTime = Random.Range(0.1f, 0.4f);
@@ -218,7 +228,9 @@ namespace TheLastSignal.UI.Tasks
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -231,12 +243,11 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
-                activePlayer = null;
             }
-
+            activePlayer = null;
             activeTaskLocation = null;
         }
 
@@ -465,6 +476,7 @@ namespace TheLastSignal.UI.Tasks
             // Notify Station
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -693,7 +705,7 @@ namespace TheLastSignal.UI.Tasks
                 Canvas panelCanvas = rootPanel.GetComponent<Canvas>();
                 if (panelCanvas == null) panelCanvas = rootPanel.AddComponent<Canvas>();
                 panelCanvas.overrideSorting = true;
-                panelCanvas.sortingOrder = 1000;
+                panelCanvas.sortingOrder = 150;
 
                 if (rootPanel.GetComponent<GraphicRaycaster>() == null)
                 {
@@ -771,7 +783,7 @@ namespace TheLastSignal.UI.Tasks
             // Enforce top-level canvas sorting order so 2D world sprites can never draw over UI
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();

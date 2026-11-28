@@ -76,6 +76,7 @@ namespace TheLastSignal.UI
         private bool savedCursorVisible;
         private CursorLockMode savedCursorLockMode;
         private readonly List<GameObject> subduedHudObjects = new List<GameObject>();
+        private int openedFrame = -1;
 
         public bool IsOpen => modalPanel != null && modalPanel.activeSelf;
         public bool IsOrientationFullyCompleted => isOrientationFullyCompleted;
@@ -114,7 +115,8 @@ namespace TheLastSignal.UI
 
         private void Update()
         {
-            if (!IsOpen) return;
+            if (!IsOpen || SurvivorChatUI.IsTyping || PauseMenuUI.IsPaused || RoomLobbyUI.IsLobbyVisible) return;
+            if (Time.frameCount <= openedFrame) return;
 
             Keyboard kb = Keyboard.current;
             Mouse mouse = Mouse.current;
@@ -231,12 +233,15 @@ namespace TheLastSignal.UI
         {
             activePlayer = player;
             onClosedCallback = onClose;
+            openedFrame = Time.frameCount;
 
             EnsureUIHierarchy();
 
             if (modalPanel != null)
             {
                 modalPanel.SetActive(true);
+                modalPanel.transform.SetAsLastSibling();
+                VietnameseUiFontUtility.EnsureValidFonts(modalPanel);
             }
 
             if (activePlayer != null)
@@ -276,6 +281,14 @@ namespace TheLastSignal.UI
             onClosedCallback = null;
         }
 
+        private void OnDisable()
+        {
+            if (IsOpen)
+            {
+                CloseTutorial();
+            }
+        }
+
         private void FindAndSubdueBackgroundHUD(bool subdue)
         {
             if (subdue)
@@ -294,9 +307,23 @@ namespace TheLastSignal.UI
             }
             else
             {
+                bool allowHudRestore =
+                    !RoomLobbyUI.IsLobbyVisible &&
+                    !HUDManager.IsEndMatchVisible &&
+                    (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying);
+
                 foreach (var go in subduedHudObjects)
                 {
-                    if (go != null) go.SetActive(true);
+                    if (go == null) continue;
+                    // Avoid turning back on legacy placeholders or dynamically driven prompt containers.
+                    if (go.name == "ObjectiveText" || go.name == "CountdownText" || go.name == "InteractionPrompt_Container")
+                    {
+                        continue;
+                    }
+                    if (allowHudRestore)
+                    {
+                        go.SetActive(true);
+                    }
                 }
                 subduedHudObjects.Clear();
             }
@@ -537,8 +564,11 @@ namespace TheLastSignal.UI
                 if (modalPanel.transform.Find("Orientation_Card/Content_Container/Modular_Views_Container") == null)
                 {
                     RebuildUI();
+                    WireNavigationListeners();
                     return;
                 }
+                BindExistingElements();
+                WireNavigationListeners();
                 return;
             }
 
@@ -561,14 +591,45 @@ namespace TheLastSignal.UI
                 if (existing.Find("Orientation_Card/Content_Container/Modular_Views_Container") == null)
                 {
                     RebuildUI();
+                    WireNavigationListeners();
                     return;
                 }
                 modalPanel = existing.gameObject;
                 BindExistingElements();
+                WireNavigationListeners();
                 return;
             }
 
             BuildUI();
+            WireNavigationListeners();
+        }
+
+        private void WireNavigationListeners()
+        {
+            if (btnClose != null)
+            {
+                btnClose.onClick.RemoveListener(CloseTutorial);
+                btnClose.onClick.AddListener(CloseTutorial);
+            }
+            if (btnPrevious != null)
+            {
+                btnPrevious.onClick.RemoveListener(PreviousChapter);
+                btnPrevious.onClick.AddListener(PreviousChapter);
+            }
+            if (btnNext != null)
+            {
+                btnNext.onClick.RemoveListener(NextChapter);
+                btnNext.onClick.AddListener(NextChapter);
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                if (tabButtons[i] != null)
+                {
+                    int chapterIndex = i;
+                    tabButtons[i].onClick.RemoveAllListeners();
+                    tabButtons[i].onClick.AddListener(() => SelectChapter(chapterIndex));
+                }
+            }
         }
 
         private void BindExistingElements()
@@ -629,14 +690,49 @@ namespace TheLastSignal.UI
                 if (v3 != null) chapterViews[2] = v3.gameObject;
                 if (v4 != null) chapterViews[3] = v4.gameObject;
                 if (v5 != null) chapterViews[4] = v5.gameObject;
+
+                if (chapterViews[0] != null)
+                {
+                    Transform hero = chapterViews[0].transform.Find("Hero_Keyboard_Showcase");
+                    if (hero != null)
+                    {
+                        var wTf = hero.Find("Key_W");
+                        if (wTf != null) { keyW_Img = wTf.GetComponent<Image>(); keyW_Txt = wTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var aTf = hero.Find("Key_A");
+                        if (aTf != null) { keyA_Img = aTf.GetComponent<Image>(); keyA_Txt = aTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var sTf = hero.Find("Key_S");
+                        if (sTf != null) { keyS_Img = sTf.GetComponent<Image>(); keyS_Txt = sTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var dTf = hero.Find("Key_D");
+                        if (dTf != null) { keyD_Img = dTf.GetComponent<Image>(); keyD_Txt = dTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var shiftTf = hero.Find("Key_Shift");
+                        if (shiftTf != null) keyShift_Img = shiftTf.GetComponent<Image>();
+                        var mouseTf = hero.Find("Key_Mouse");
+                        if (mouseTf != null) keyMouse_Img = mouseTf.GetComponent<Image>();
+                        var eTf = hero.Find("Key_E");
+                        if (eTf != null) keyE_Img = eTf.GetComponent<Image>();
+                        var promptTf = hero.Find("Test_Prompt");
+                        if (promptTf != null) testLocomotionPrompt_Txt = promptTf.GetComponent<TextMeshProUGUI>();
+                    }
+                }
             }
+            VietnameseUiFontUtility.EnsureValidFonts(modalPanel);
         }
 
         private static Sprite LoadTutorialSprite(string spriteName)
         {
+            Sprite sp = Resources.Load<Sprite>($"UI/Tutorial/{spriteName}");
+            if (sp == null && spriteName == "Icon_Role_Drone")
+            {
+                sp = Resources.Load<Sprite>("UI/Tutorial/Icon_Role_Mechanic");
+            }
+            if (sp != null) return sp;
 #if UNITY_EDITOR
             string path = $"Assets/_Project/Sprites/UI/Tutorial/{spriteName}.png";
-            var sp = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            sp = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            if (sp == null && spriteName == "Icon_Role_Drone")
+            {
+                sp = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Sprites/UI/Tutorial/Icon_Role_Mechanic.png");
+            }
             if (sp != null) return sp;
 #endif
             return null;
@@ -667,6 +763,7 @@ namespace TheLastSignal.UI
                 GameObject canvasGo = new GameObject("CrewOrientationCanvas");
                 parentCanvas = canvasGo.AddComponent<Canvas>();
                 parentCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                parentCanvas.sortingOrder = 150;
                 var scaler = canvasGo.AddComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
                 scaler.referenceResolution = new Vector2(1920, 1080);
@@ -1029,11 +1126,11 @@ namespace TheLastSignal.UI
                 "<color=#38BDF8>Stamina: 140</color>  (Enhanced)\n<color=#22C55E>Repair: +40% Speed (1.4x)</color>",
                 "Rapid electrical grid overhaul and substation bypass.\n\n<color=#F8FAFC><b>Specialty:</b> Solves blackout crises in record time.</color>");
 
-            // Card 2: MECHANIC
+            // Card 2: DRONE OPERATOR
             BuildToweringRoleCard(view.transform, new Vector2(spacing, 0), cardW, 375f,
-                "Icon_Role_Mechanic", "MECHANIC", "HULL & LIFE SUPPORT", ColorCyan,
-                "<color=#38BDF8>Stamina: 100</color>  (Standard)\n<color=#22C55E>Repair: Standard (1.0x)</color>",
-                "Pneumatic conduits, hydraulic blast doors & airlock seals.\n\n<color=#F8FAFC><b>Specialty:</b> Rapid pathway unsealing and life support.</color>");
+                "Icon_Role_Drone", "DRONE OPERATOR", "RECON & SURVEILLANCE", ColorCyan,
+                "<color=#38BDF8>Stamina: 100</color>  (Standard)\n<color=#22C55E>Drone Recon: Airlock Terminal [E]</color>",
+                "Pilots reconnaissance drone through dark corridors and radar sweeps.\n\n<color=#F8FAFC><b>Specialty:</b> Remote radar scan, door ping, and team intel.</color>");
 
             // Card 3: LOGISTICS
             BuildToweringRoleCard(view.transform, new Vector2(spacing * 2, 0), cardW, 375f,
@@ -1575,6 +1672,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) tmp.font = sharedFont;
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.fontStyle = style;

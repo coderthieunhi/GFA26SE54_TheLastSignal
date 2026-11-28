@@ -46,13 +46,18 @@ namespace TheLastSignal.Entities
                 return;
             }
 
-            // Zero-overhead early exit during Phase 1: only active when evacuation is underway
-            if (GameManager.Instance == null || !GameManager.Instance.IsEvacuating)
+            if (GameManager.Instance == null || !GameManager.Instance.IsEvacuating || !GameManager.Instance.IsHostAuthoritative)
             {
                 return;
             }
 
-            if (other.GetComponent<PlayerController>() == null)
+            PlayerController pc = other.GetComponent<PlayerController>() ?? other.GetComponentInParent<PlayerController>();
+            if (pc == null || pc.IsMonster)
+            {
+                return;
+            }
+
+            if (pc.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
             {
                 return;
             }

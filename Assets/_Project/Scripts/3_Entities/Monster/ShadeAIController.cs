@@ -100,10 +100,19 @@ namespace TheLastSignal.Entities.Monster
         private bool isPerformingAction;
         private Coroutine actionCoroutine;
 
+        private static readonly List<ShadeAIController> activeInstances = new List<ShadeAIController>();
+        public static IReadOnlyList<ShadeAIController> ActiveInstances => activeInstances;
+
         private readonly RaycastHit2D[] rayBuffer = new RaycastHit2D[12];
+        private float externalSpeedMultiplier = 1f;
 
         public MonsterState CurrentState => fsm != null ? fsm.CurrentState : MonsterState.Lurk;
         public bool IsStunned => stunState != null && stunState.IsStunned;
+
+        public void SetExternalSpeedMultiplier(float multiplier)
+        {
+            externalSpeedMultiplier = Mathf.Clamp(multiplier, 0.25f, 2f);
+        }
 
         /// <summary>Alerts active offline Shade AI to loud world noise within radius.</summary>
         public static void NotifyNoise(Vector2 noiseOrigin, float alertRadius)
@@ -143,6 +152,50 @@ namespace TheLastSignal.Entities.Monster
             patrolIndex = PickStartingPatrolIndex(spawnPosition);
         }
 
+        public void ApplySoloDifficulty(SoloDifficulty difficulty)
+        {
+            switch (difficulty)
+            {
+                case SoloDifficulty.Easy:
+                    lurkSpeed *= 0.85f;
+                    stalkSpeed *= 0.86f;
+                    sightRange = 7.2f;
+                    slashDamage = 26f;
+                    slashCooldown *= 1.35f;
+                    dashCooldown *= 1.30f;
+                    break;
+                case SoloDifficulty.Hard:
+                    lurkSpeed *= 1.12f;
+                    stalkSpeed *= 1.12f;
+                    sightRange = 9.8f;
+                    slashDamage = 38f;
+                    slashCooldown *= 0.80f;
+                    dashCooldown *= 0.78f;
+                    break;
+                case SoloDifficulty.Normal:
+                default:
+                    break;
+            }
+        }
+
+        private void OnEnable()
+        {
+            if (!activeInstances.Contains(this))
+            {
+                activeInstances.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            activeInstances.Remove(this);
+        }
+
+        private void OnDestroy()
+        {
+            activeInstances.Remove(this);
+        }
+
         private void Awake()
         {
             // AI Shade never runs during multiplayer PvP sessions
@@ -150,6 +203,11 @@ namespace TheLastSignal.Entities.Monster
             {
                 Destroy(gameObject);
                 return;
+            }
+
+            if (!CompareTag("Monster"))
+            {
+                tag = "Monster";
             }
 
             rb = GetComponent<Rigidbody2D>();
@@ -309,11 +367,10 @@ namespace TheLastSignal.Entities.Monster
 
             bool canSee = false;
             bool canHear = false;
+            float effectiveSight = sightRange;
+            if (isEvacuation) effectiveSight += 2.0f;
             if (hasTarget)
             {
-                float effectiveSight = monsterConfig != null ? Mathf.Max(sightRange, monsterConfig.LurkToStalkDetectionRange) : sightRange;
-                if (isEvacuation) effectiveSight += 2.0f;
-
                 float dist = Vector2.Distance(selfPos, targetPos);
                 canSee = dist <= effectiveSight && HasLineOfSight(selfPos, targetPos);
 
@@ -332,7 +389,8 @@ namespace TheLastSignal.Entities.Monster
                 canSee,
                 canHear,
                 isEvacuation,
-                Time.deltaTime);
+                Time.deltaTime,
+                sightRange);
 
             if (previousState == MonsterState.Lurk && (state == MonsterState.Stalk || state == MonsterState.Attack))
             {
@@ -363,7 +421,7 @@ namespace TheLastSignal.Entities.Monster
             }
 
             // Compute desired NavMesh speed and destination
-            float baseSpeed = state == MonsterState.Stalk || state == MonsterState.Attack ? stalkSpeed : lurkSpeed;
+            float baseSpeed = (state == MonsterState.Stalk || state == MonsterState.Attack ? stalkSpeed : lurkSpeed) * externalSpeedMultiplier;
             if (inSafeZone)
             {
                 baseSpeed *= safeZoneDebuffMultiplier;
@@ -410,7 +468,7 @@ namespace TheLastSignal.Entities.Monster
 
         private bool ShouldPauseAI()
         {
-            if (RoomLobbyUI.IsLobbyVisible) return true;
+            if (RoomLobbyUI.IsLobbyVisible || PauseMenuUI.IsPaused) return true;
             if (GameManager.Instance == null || !GameManager.Instance.IsPlaying) return true;
             return false;
         }
@@ -552,15 +610,19 @@ namespace TheLastSignal.Entities.Monster
                 return;
             }
 
-            // Anti-stuck safeguard
-            if (desiredVelocity2D.sqrMagnitude > 0.05f)
+            // Anti-stuck safeguard (only advance patrol index during Lurk patrol)
+            if (fsm != null && fsm.CurrentState == MonsterState.Lurk && patrolWaitTimer <= 0f && desiredVelocity2D.sqrMagnitude > 0.05f)
             {
                 stuckCheckTimer += Time.deltaTime;
                 if (stuckCheckTimer >= 1.1f)
                 {
                     if ((selfPos - lastStuckSamplePos).sqrMagnitude < 0.04f)
                     {
-                        patrolIndex = (patrolIndex + 1) % ShadeNavMeshWorld.GetPatrolWaypoints(wasEvacuation).Count;
+                        var patrolPts = ShadeNavMeshWorld.GetPatrolWaypoints(wasEvacuation);
+                        if (patrolPts.Count > 0)
+                        {
+                            patrolIndex = (patrolIndex + 1) % patrolPts.Count;
+                        }
                         agent.ResetPath();
                         SnapAgentTo2DPosition(selfPos);
                     }
@@ -875,7 +937,7 @@ namespace TheLastSignal.Entities.Monster
             for (int i = 0; i < players.Count; i++)
             {
                 PlayerHealth ph = players[i];
-                if (ph == null || ph.IsDead) continue;
+                if (ph == null || !ph.IsAlive) continue;
                 if (ph.TryGetComponent(out PlayerController ctrl) && ctrl.IsMonster) continue;
 
                 float d2 = ((Vector2)ph.transform.position - myPos).sqrMagnitude;

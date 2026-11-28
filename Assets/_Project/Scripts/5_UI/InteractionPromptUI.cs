@@ -1,5 +1,7 @@
 using UnityEngine;
 using TMPro;
+using TheLastSignal.Core;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.UI
@@ -22,8 +24,18 @@ namespace TheLastSignal.UI
         {
             if (localPlayer == null)
             {
-                localPlayer = FindAnyObjectByType<PlayerController>();
+                localPlayer = PlayerController.Local ?? FindAnyObjectByType<PlayerController>();
             }
+
+            if (promptText != null)
+            {
+                TMP_FontAsset sharedFont = HUDManager.GetSharedVietnameseFont();
+                if (sharedFont != null)
+                {
+                    promptText.font = sharedFont;
+                }
+            }
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
 
             if (promptContainer != null)
             {
@@ -33,7 +45,39 @@ namespace TheLastSignal.UI
 
         private void Update()
         {
-            if (localPlayer == null || promptText == null) return;
+            if (PlayerController.Local != null && localPlayer != PlayerController.Local)
+            {
+                localPlayer = PlayerController.Local;
+            }
+            else if (localPlayer == null)
+            {
+                localPlayer = FindAnyObjectByType<PlayerController>();
+            }
+
+            if (promptText == null) return;
+
+            bool blockedByOverlay =
+                localPlayer == null ||
+                RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                SurvivorChatUI.IsTyping ||
+                DroneController.IsLocalOperatorFlying ||
+                localPlayer.IsMonster ||
+                (PlayerHealth.Local != null && !PlayerHealth.Local.IsAlive) ||
+                !localPlayer.ControlEnabled ||
+                localPlayer.IsMovementLocked ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying);
+
+            if (blockedByOverlay)
+            {
+                if (promptContainer != null && promptContainer.activeSelf)
+                {
+                    promptContainer.SetActive(false);
+                }
+                return;
+            }
 
             var hit = localPlayer.CurrentInteractable;
             if (hit != null)

@@ -77,12 +77,14 @@ namespace TheLastSignal.UI.Tasks
         private int currentSequenceStep = 0;
         private int connectedCount = 0;
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private bool isFaultLocked = false;
 
         private AudioClip proceduralConnectClip;
         private AudioClip proceduralCompleteClip;
         private AudioClip proceduralOverloadClip;
         private AudioClip proceduralMismatchClip;
+        private readonly Dictionary<float, AudioClip> cachedToneClips = new Dictionary<float, AudioClip>();
 
         // Visual Colors
         private readonly Color LedInactive = new Color(0.18f, 0.22f, 0.28f, 1f);
@@ -124,11 +126,20 @@ namespace TheLastSignal.UI.Tasks
             {
                 _instance = null;
             }
+            if (proceduralConnectClip != null) { Destroy(proceduralConnectClip); proceduralConnectClip = null; }
+            if (proceduralCompleteClip != null) { Destroy(proceduralCompleteClip); proceduralCompleteClip = null; }
+            if (proceduralOverloadClip != null) { Destroy(proceduralOverloadClip); proceduralOverloadClip = null; }
+            if (proceduralMismatchClip != null) { Destroy(proceduralMismatchClip); proceduralMismatchClip = null; }
+            foreach (var kvp in cachedToneClips)
+            {
+                if (kvp.Value != null) Destroy(kvp.Value);
+            }
+            cachedToneClips.Clear();
         }
 
         private void Update()
         {
-            if (!IsOpen) return;
+            if (!IsOpen || TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
 
             // Emergency exit with ESC when in danger
             if (UnityEngine.InputSystem.Keyboard.current != null &&
@@ -217,7 +228,7 @@ namespace TheLastSignal.UI.Tasks
             // Enforce top-level canvas sorting order so 2D world sprites can never draw over UI
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();
@@ -627,7 +638,7 @@ namespace TheLastSignal.UI.Tasks
                 Canvas panelCanvas = rootPanel.GetComponent<Canvas>();
                 if (panelCanvas == null) panelCanvas = rootPanel.AddComponent<Canvas>();
                 panelCanvas.overrideSorting = true;
-                panelCanvas.sortingOrder = 1000;
+                panelCanvas.sortingOrder = 150;
 
                 if (rootPanel.GetComponent<GraphicRaycaster>() == null)
                 {
@@ -1012,6 +1023,7 @@ namespace TheLastSignal.UI.Tasks
             currentSequenceStep = 0;
             connectedCount = 0;
             isFinished = false;
+            subTaskReported = false;
             isFaultLocked = false;
 
             if (canvas == null)
@@ -1063,6 +1075,7 @@ namespace TheLastSignal.UI.Tasks
             currentSequenceStep = 0;
             connectedCount = 0;
             isFinished = false;
+            subTaskReported = false;
             isFaultLocked = false;
 
             // Both bays are shuffled independently so positions are unpredictable!
@@ -1155,7 +1168,12 @@ namespace TheLastSignal.UI.Tasks
             connectedCount++;
 
             float pitchFreq = 480f + currentSequenceStep * 90f;
-            PlaySfx(CreateTone(pitchFreq, 0.16f, 0.45f));
+            if (!cachedToneClips.TryGetValue(pitchFreq, out AudioClip toneClip) || toneClip == null)
+            {
+                toneClip = CreateTone(pitchFreq, 0.16f, 0.45f);
+                cachedToneClips[pitchFreq] = toneClip;
+            }
+            PlaySfx(toneClip);
 
             UpdateSequenceHUD();
             UpdateProgressText();
@@ -1388,6 +1406,7 @@ namespace TheLastSignal.UI.Tasks
             // Notify station
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -1398,7 +1417,9 @@ namespace TheLastSignal.UI.Tasks
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -1412,12 +1433,11 @@ namespace TheLastSignal.UI.Tasks
             }
 
             // Restore player control
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
-                activePlayer = null;
             }
-
+            activePlayer = null;
             activeTaskLocation = null;
         }
 
