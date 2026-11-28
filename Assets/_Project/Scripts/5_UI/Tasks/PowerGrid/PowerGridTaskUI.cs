@@ -258,8 +258,8 @@ namespace TheLastSignal.UI.Tasks
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            // Close on ESC
-            if (kb.escapeKey.wasPressedThisFrame)
+            // Close on ESC (guard: don't fire while Pause Menu is open)
+            if (kb.escapeKey.wasPressedThisFrame && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 CloseMinigame();
                 return;
@@ -1121,6 +1121,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
 
             // Initial Flow check

@@ -237,7 +237,7 @@ namespace TheLastSignal.UI.Tasks
                     ResetPuzzleForRetry();
                 }
 
-                if (!TheLastSignal.UI.SurvivorChatUI.IsTyping && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                if (!TheLastSignal.UI.SurvivorChatUI.IsTyping && !TheLastSignal.UI.PauseMenuUI.IsPaused && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
                 {
                     CloseMinigame();
                 }
@@ -270,8 +270,8 @@ namespace TheLastSignal.UI.Tasks
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            // ESC to Close
-            if (kb.escapeKey.wasPressedThisFrame)
+            // ESC to Close (guard: don't fire while Pause Menu is open)
+            if (kb.escapeKey.wasPressedThisFrame && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 CloseMinigame();
                 return;
@@ -802,6 +802,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
         }
 

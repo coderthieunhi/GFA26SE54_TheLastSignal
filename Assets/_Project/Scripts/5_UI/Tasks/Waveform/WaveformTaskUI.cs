@@ -185,8 +185,9 @@ namespace TheLastSignal.UI.Tasks
 
             bool isTyping = TheLastSignal.UI.SurvivorChatUI.IsTyping;
 
-            // Emergency exit with ESC
+            // Emergency exit with ESC (guard: don't fire while Pause Menu is open)
             if (!isTyping &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
                 UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
@@ -270,6 +271,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
 
             // Start looping radio static sound

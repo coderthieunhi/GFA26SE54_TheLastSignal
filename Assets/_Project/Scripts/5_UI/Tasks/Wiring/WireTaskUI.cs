@@ -141,8 +141,9 @@ namespace TheLastSignal.UI.Tasks
         {
             if (!IsOpen || TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
 
-            // Emergency exit with ESC when in danger
-            if (UnityEngine.InputSystem.Keyboard.current != null &&
+            // Emergency exit with ESC (guard: don't fire while Pause Menu is open)
+            if (!TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 CloseMinigame();
@@ -1067,6 +1068,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
         }
 

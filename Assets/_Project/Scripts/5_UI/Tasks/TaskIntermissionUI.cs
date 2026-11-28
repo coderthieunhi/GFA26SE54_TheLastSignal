@@ -115,8 +115,8 @@ namespace TheLastSignal.UI.Tasks
                     return;
                 }
 
-                // Escape: Disengage and save progress
-                if (kb.escapeKey.wasPressedThisFrame)
+                // Escape: Disengage and save progress (guard: don't fire while Pause Menu is open)
+                if (kb.escapeKey.wasPressedThisFrame && !TheLastSignal.UI.PauseMenuUI.IsPaused)
                 {
                     TriggerExit();
                     return;

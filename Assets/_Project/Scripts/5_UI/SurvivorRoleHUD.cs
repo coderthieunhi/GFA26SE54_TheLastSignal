@@ -589,8 +589,46 @@ namespace TheLastSignal.UI
             if (leftAccentBar != null) leftAccentBar.color = ColorGreen;
             if (roleTitleText != null) roleTitleText.text = "<color=#22C55E>DRONE OPERATOR</color>";
             if (abilityTitleText != null) abilityTitleText.text = "<b>RECON DRONE</b>";
-            if (statusDetailText != null) statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
-            if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
+
+            // Lazy-resolve DroneController
+            if (droneController == null)
+                droneController = UnityEngine.Object.FindAnyObjectByType<DroneController>();
+
+            if (droneController != null)
+            {
+                float battery = droneController.BatteryPercent;
+                bool isFlying = droneController.IsFlightActive;
+                bool isRecharging = !isFlying && battery < 1f;
+
+                if (statusDetailText != null)
+                {
+                    if (isFlying)
+                        statusDetailText.text = $"<color=#22C55E>DRONE AIRBORNE // BATTERY: {battery * 100f:F0}%</color>";
+                    else if (isRecharging)
+                        statusDetailText.text = $"<color=#F59E0B>RECHARGING // {battery * 100f:F0}%</color>";
+                    else
+                        statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
+                }
+
+                // Show battery bar
+                if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
+                if (cooldownBarFill != null)
+                {
+                    cooldownBarFill.fillAmount = battery;
+                    if (battery > 0.6f)
+                        cooldownBarFill.color = ColorGreen;
+                    else if (battery > 0.25f)
+                        cooldownBarFill.color = ColorAmber;
+                    else
+                        cooldownBarFill.color = ColorDanger;
+                }
+            }
+            else
+            {
+                if (statusDetailText != null)
+                    statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
+                if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
+            }
         }
 
         // =====================================================================
