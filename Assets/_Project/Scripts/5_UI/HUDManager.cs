@@ -128,6 +128,11 @@ namespace TheLastSignal.UI
             {
                 onEvacuationTimerTicked.OnEventRaised += HandleTimerTicked;
             }
+
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.OnRepairProgressChanged += HandleRepairProgressChanged;
+            }
         }
 
         private void Start()
@@ -142,6 +147,9 @@ namespace TheLastSignal.UI
             {
                 return;
             }
+
+            GameManager.Instance.OnRepairProgressChanged -= HandleRepairProgressChanged;
+            GameManager.Instance.OnRepairProgressChanged += HandleRepairProgressChanged;
 
             HandleObjectiveChanged(GameManager.Instance.CurrentObjective);
             HandleSessionStateChanged(GameManager.Instance.CurrentState);
@@ -196,6 +204,19 @@ namespace TheLastSignal.UI
             {
                 onEvacuationTimerTicked.OnEventRaised -= HandleTimerTicked;
             }
+
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.OnRepairProgressChanged -= HandleRepairProgressChanged;
+            }
+        }
+
+        private void HandleRepairProgressChanged(int repaired, int required)
+        {
+            if (objectiveDescLabel != null && !string.IsNullOrEmpty(_lastObjective.Id))
+            {
+                objectiveDescLabel.text = LocalizeObjectiveDescription(_lastObjective);
+            }
         }
 
         private void HandleObjectiveChanged(ObjectiveData objective)
@@ -237,7 +258,11 @@ namespace TheLastSignal.UI
             }
             if (objective.Id == "activate_reactor")
             {
-                return "Xuống khu SubLevel & Kích hoạt Lò Phản Ứng (Reactor Core)";
+                bool readyForLever = GameManager.Instance != null
+                    && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs;
+                return readyForLever
+                    ? "Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát"
+                    : "Xuống SubLevel sửa đủ các trạm rồi gạt Lò Phản Ứng (Reactor Core)";
             }
             if (objective.Id == "reach_exit")
             {

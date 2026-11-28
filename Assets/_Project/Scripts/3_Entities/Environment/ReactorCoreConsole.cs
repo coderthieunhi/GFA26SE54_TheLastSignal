@@ -33,7 +33,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 consoleRenderer = GetComponent<SpriteRenderer>();
             }
-            promptMessage = "[E] Kích Hoạt Lò Phản Ứng";
+            promptMessage = "[E] Gạt Cần Kích Hoạt Lò Phản Ứng";
             ApplyVisualState();
         }
 
@@ -58,11 +58,6 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void ResetConsole()
         {
-            if (!isActivated)
-            {
-                return;
-            }
-
             isActivated = false;
             isAvailable = true;
             ApplyVisualState();
@@ -85,7 +80,7 @@ namespace TheLastSignal.Entities.Environment
                 return "Lò Đã Kích Hoạt [Hãy Di Tản Ngay!]";
             }
 
-            return "[E] Kích Hoạt Lò Phản Ứng";
+            return "[E] Gạt Cần Kích Hoạt Lò Phản Ứng";
         }
 
         public bool CanActivateState()
@@ -138,6 +133,12 @@ namespace TheLastSignal.Entities.Environment
 
         protected override void ProcessInteraction(PlayerController player)
         {
+            ReactorCoreConsole[] allConsoles = FindObjectsByType<ReactorCoreConsole>(FindObjectsInactive.Include);
+            for (int i = 0; i < allConsoles.Length; i++)
+            {
+                allConsoles[i]?.ApplyNetworkActivation(true);
+            }
+
             isActivated = true;
             isAvailable = false;
             ApplyVisualState();

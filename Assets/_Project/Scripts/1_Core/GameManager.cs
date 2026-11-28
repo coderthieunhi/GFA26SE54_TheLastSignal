@@ -116,7 +116,7 @@ namespace TheLastSignal.Core
         public float EvacuationDuration => evacuationDuration;
         public int RepairedMachinesCount => IsHostAuthoritative ? repairedMachinesCount : replicatedRepairedMachines;
         public int RequiredRepairs => IsHostAuthoritative ? Mathf.Max(1, requiredRepairs) : Mathf.Max(1, replicatedRequiredRepairs);
-        public bool AreEmergencyExitsUnlocked => RepairedMachinesCount >= RequiredRepairs || IsEvacuating;
+        public bool AreEmergencyExitsUnlocked => IsEvacuating;
         public SanityConfigSO SanityConfig => sanityConfig;
 
         public ObjectiveData CurrentObjective =>
@@ -574,13 +574,7 @@ namespace TheLastSignal.Core
 
             if (repairedMachinesCount >= targetRepairs)
             {
-                UnlockEmergencyExits();
-                if (currentState == GameSessionState.Gameplay)
-                {
-                    objectiveSystem?.TryComplete();
-                    Debug.Log("<color=lime>[GameManager]</color> All required machines repaired! Emergency Exits UNLOCKED.");
-                    SetState(GameSessionState.Evacuation);
-                }
+                Debug.Log($"<color=cyan>[GameManager]</color> All required machines repaired ({repairedMachinesCount}/{targetRepairs})! Pull the Reactor Core lever to unlock Emergency Exits.");
             }
         }
 
@@ -698,8 +692,39 @@ namespace TheLastSignal.Core
         /// </summary>
         private void SelectRandomRepairStationsForMatch()
         {
-            StationRepair[] stations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
-            if (stations == null || stations.Length == 0)
+            StationRepair[] allStations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
+            if (allStations == null || allStations.Length == 0)
+            {
+                return;
+            }
+
+            // Reactor Core is the Phase-1 activation lever, never a minigame repair station.
+            List<StationRepair> stations = new List<StationRepair>(allStations.Length);
+            for (int i = 0; i < allStations.Length; i++)
+            {
+                StationRepair st = allStations[i];
+                if (st == null) continue;
+
+                bool isReactorStation = st.GetComponent<ReactorCoreConsole>() != null
+                    || st.name.IndexOf("ReactorCore", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (!isReactorStation && st.TryGetComponent(out TaskLocation candidateLoc))
+                {
+                    isReactorStation = !string.IsNullOrEmpty(candidateLoc.StationId)
+                        && candidateLoc.StationId.IndexOf("ReactorCore", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+
+                if (isReactorStation)
+                {
+                    st.ServerConfigureForMatch(false, 0);
+                }
+                else
+                {
+                    stations.Add(st);
+                }
+            }
+
+            if (stations.Count == 0)
             {
                 return;
             }
@@ -707,18 +732,17 @@ namespace TheLastSignal.Core
             System.Random rng = new System.Random(unchecked(Environment.TickCount ^ Guid.NewGuid().GetHashCode()));
 
             // Fisher-Yates shuffle across all repair stations on the map
-            for (int i = stations.Length - 1; i > 0; i--)
+            for (int i = stations.Count - 1; i > 0; i--)
             {
                 int swapIdx = rng.Next(0, i + 1);
                 (stations[i], stations[swapIdx]) = (stations[swapIdx], stations[i]);
             }
 
-            int activeTargetCount = Mathf.Min(stations.Length, RequiredRepairs);
+            int activeTargetCount = Mathf.Min(stations.Count, RequiredRepairs);
             List<string> activeNames = new List<string>(activeTargetCount);
 
-            for (int i = 0; i < stations.Length; i++)
+            for (int i = 0; i < stations.Count; i++)
             {
-                if (stations[i] == null) continue;
                 bool isActive = i < activeTargetCount;
                 int randomSeed = rng.Next(1, int.MaxValue);
                 stations[i].ServerConfigureForMatch(isActive, randomSeed);
@@ -1104,6 +1128,19 @@ namespace TheLastSignal.Core
         public void ApplyReplicatedSessionState(GameSessionState state)
         {
             currentState = state;
+            if (state == GameSessionState.Evacuation)
+            {
+                UnlockEmergencyExits();
+            }
+            else if (state == GameSessionState.GameStart)
+            {
+                ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+                for (int i = 0; i < exitZones.Length; i++)
+                {
+                    exitZones[i]?.SetUnlocked(false);
+                }
+            }
+
             if (PlayerController.Local != null)
             {
                 if (state == GameSessionState.GameStart)
@@ -1146,16 +1183,12 @@ namespace TheLastSignal.Core
 
         /// <summary>
         /// Called only by NetworkGameState's shared repair progress callback on non-Host peers.
-        /// Mirrors repaired machine count and unlocks ExitZone visuals when threshold is reached.
+        /// Mirrors repaired machine count without unlocking Emergency Exits (exits unlock on Reactor activation).
         /// </summary>
         public void ApplyReplicatedRepairProgress(int repaired, int required)
         {
             replicatedRepairedMachines = repaired;
             replicatedRequiredRepairs = Mathf.Max(1, required);
-            if (replicatedRepairedMachines >= replicatedRequiredRepairs)
-            {
-                UnlockEmergencyExits();
-            }
             OnRepairProgressChanged?.Invoke(replicatedRepairedMachines, replicatedRequiredRepairs);
         }
     }

@@ -104,7 +104,7 @@ namespace TheLastSignal.Core
                 GameManager.Instance?.ApplyReplicatedObjective(networkObjectivePhase.Value, networkObjectiveStatus.Value);
                 GameManager.Instance?.ApplyReplicatedEvacuationSeconds(networkEvacuationSeconds.Value);
                 GameManager.Instance?.ApplyReplicatedRepairProgress(networkRepairedMachines.Value, networkRequiredRepairs.Value);
-                ResolveReactorConsole()?.ApplyNetworkActivation(networkReactorActivated.Value);
+                ApplyReactorActivationToScene(networkReactorActivated.Value);
             }
         }
 
@@ -342,16 +342,34 @@ namespace TheLastSignal.Core
                 return true;
             }
 
+            ReactorCoreConsole[] allConsoles = FindObjectsByType<ReactorCoreConsole>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < allConsoles.Length; i++)
+            {
+                if (allConsoles[i] != null && IsWithinRange(playerPos, allConsoles[i].gameObject, sqrRange))
+                {
+                    return true;
+                }
+            }
+
             ReactorCoreInteractionProxy[] proxies = FindObjectsByType<ReactorCoreInteractionProxy>(FindObjectsSortMode.None);
             for (int i = 0; i < proxies.Length; i++)
             {
-                if (proxies[i] != null && proxies[i].TargetReactor == console && IsWithinRange(playerPos, proxies[i].gameObject, sqrRange))
+                if (proxies[i] != null && IsWithinRange(playerPos, proxies[i].gameObject, sqrRange))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private static void ApplyReactorActivationToScene(bool activated)
+        {
+            ReactorCoreConsole[] consoles = FindObjectsByType<ReactorCoreConsole>(FindObjectsInactive.Include);
+            for (int i = 0; i < consoles.Length; i++)
+            {
+                consoles[i]?.ApplyNetworkActivation(activated);
+            }
         }
 
         private static bool IsWithinRange(Vector2 playerPos, GameObject target, float sqrRange)
@@ -387,7 +405,7 @@ namespace TheLastSignal.Core
         {
             // No IsServer guard: unlike session state, nothing else updates the Host's own console
             // visuals/availability — this callback is the only path that ever does, on every peer.
-            ResolveReactorConsole()?.ApplyNetworkActivation(current);
+            ApplyReactorActivationToScene(current);
         }
 
         private void HandleObjectiveChanged(int previous, int current)

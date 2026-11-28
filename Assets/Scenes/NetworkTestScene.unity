@@ -35718,9 +35718,6 @@ GameObject:
   - component: {fileID: 670386605}
   - component: {fileID: 670386604}
   - component: {fileID: 670386603}
-  - component: {fileID: 670386607}
-  - component: {fileID: 670386609}
-  - component: {fileID: 670386608}
   m_Layer: 10
   m_Name: TaskLoc_ReactorCore
   m_TagString: Untagged
@@ -35887,69 +35884,6 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
---- !u!114 &670386607
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 670386601}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1917980710
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &670386608
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 670386601}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &670386609
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 670386601}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_ReactorCore
-  stationDisplayName: ReactorCore
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &679336645
 GameObject:
   m_ObjectHideFlags: 0

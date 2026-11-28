@@ -171,21 +171,22 @@ namespace TheLastSignal.UI
             {
                 repaired = NetworkGameState.Instance.RepairedMachinesCount;
                 required = NetworkGameState.Instance.RequiredRepairs;
-                exitsUnlocked = repaired >= required;
+                exitsUnlocked = false;
             }
 
             required = Mathf.Max(1, required);
+            bool allRepairsComplete = repaired >= required;
             float ratio = Mathf.Clamp01((float)repaired / required);
 
             if (repairProgressFill != null)
             {
                 repairProgressFill.fillAmount = ratio;
-                repairProgressFill.color = exitsUnlocked ? ColorGreen : ColorCyan;
+                repairProgressFill.color = exitsUnlocked ? ColorGreen : (allRepairsComplete ? ColorAmber : ColorCyan);
             }
 
             if (repairAccentLine != null)
             {
-                repairAccentLine.color = exitsUnlocked ? ColorGreen : ColorCyan;
+                repairAccentLine.color = exitsUnlocked ? ColorGreen : (allRepairsComplete ? ColorAmber : ColorCyan);
             }
 
             if (repairCounterText != null)
@@ -195,6 +196,12 @@ namespace TheLastSignal.UI
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
                     string hex = pulse > 0.5f ? "#22C55E" : "#86EFAC";
                     repairCounterText.text = $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO AIRLOCK!</color></b>";
+                }
+                else if (allRepairsComplete)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+                    string hex = pulse > 0.5f ? "#F59E0B" : "#FDE68A";
+                    repairCounterText.text = $"<b><color={hex}>ALL MACHINES REPAIRED ({repaired} / {required}) — ACTIVATE REACTOR CORE!</color></b>";
                 }
                 else
                 {
@@ -207,6 +214,11 @@ namespace TheLastSignal.UI
                 if (isMonster || exitsUnlocked)
                 {
                     repairTargetsListText.gameObject.SetActive(false);
+                }
+                else if (allRepairsComplete)
+                {
+                    repairTargetsListText.gameObject.SetActive(true);
+                    repairTargetsListText.text = "<color=#FBBF24>NEXT STEP:</color> <color=#FDE68A>Activate Reactor Core switch in SubLevel to unlock Exits</color>";
                 }
                 else
                 {
@@ -246,6 +258,9 @@ namespace TheLastSignal.UI
             if (cam == null) return;
 
             bool exitsUnlocked = GameManager.Instance != null && GameManager.Instance.AreEmergencyExitsUnlocked;
+            bool allRepairsComplete = !exitsUnlocked && (
+                (GameManager.Instance != null && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs) ||
+                (GameManager.Instance == null && NetworkGameState.Instance != null && NetworkGameState.Instance.RepairedMachinesCount >= NetworkGameState.Instance.RequiredRepairs));
             Vector2 playerPos = localPlayer.transform.position;
             int usedMarkers = 0;
 
@@ -255,7 +270,23 @@ namespace TheLastSignal.UI
                 for (int i = 0; i < exits.Length; i++)
                 {
                     if (exits[i] == null) continue;
-                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, exits[i].transform.position, isExit: true);
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, exits[i].transform.position, isExit: true, isReactor: false);
+                }
+            }
+            else if (allRepairsComplete)
+            {
+                ReactorCoreInteractionProxy proxy = FindAnyObjectByType<ReactorCoreInteractionProxy>(FindObjectsInactive.Exclude);
+                if (proxy != null)
+                {
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, proxy.transform.position, isExit: false, isReactor: true);
+                }
+                else
+                {
+                    ReactorCoreConsole reactor = FindAnyObjectByType<ReactorCoreConsole>(FindObjectsInactive.Exclude);
+                    if (reactor != null)
+                    {
+                        PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, reactor.transform.position, isExit: false, isReactor: true);
+                    }
                 }
             }
             else
@@ -268,7 +299,7 @@ namespace TheLastSignal.UI
                     {
                         continue;
                     }
-                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, st.transform.position, isExit: false);
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, st.transform.position, isExit: false, isReactor: false);
                 }
             }
 
@@ -278,7 +309,7 @@ namespace TheLastSignal.UI
             }
         }
 
-        private void PlaceWaypointIfOffscreen(int poolIndex, UnityEngine.Camera cam, Vector2 playerPos, Vector3 worldPos, bool isExit)
+        private void PlaceWaypointIfOffscreen(int poolIndex, UnityEngine.Camera cam, Vector2 playerPos, Vector3 worldPos, bool isExit, bool isReactor)
         {
             Vector3 vp = cam.WorldToViewportPoint(worldPos);
             bool inFront = vp.z > 0f;
@@ -324,6 +355,14 @@ namespace TheLastSignal.UI
                 marker.iconImage.color = ColorGreen;
                 marker.distanceText.text = $"EXIT\n{Vector2.Distance(playerPos, worldPos):0}m";
                 marker.distanceText.color = new Color(0.55f, 1.0f, 0.70f, 1f);
+            }
+            else if (isReactor)
+            {
+                marker.iconImage.sprite = TaskLocation.GetWrenchIconSprite();
+                float pulse = 0.80f + 0.20f * Mathf.Sin(Time.time * 6f);
+                marker.iconImage.color = new Color(1.0f, 0.58f, 0.12f, pulse);
+                marker.distanceText.text = $"REACTOR\n{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.color = new Color(1.0f, 0.72f, 0.25f, 1f);
             }
             else
             {
@@ -449,7 +488,7 @@ namespace TheLastSignal.UI
             if (leftAccentBar != null) leftAccentBar.color = ColorAmber;
             if (roleTitleText != null)
             {
-                roleTitleText.text = "<color=#F59E0B>ROLE // LOGISTICS</color>";
+                roleTitleText.text = "<color=#F59E0B>LOGISTICS</color>";
             }
 
             if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
@@ -495,7 +534,7 @@ namespace TheLastSignal.UI
                 }
                 else if (cooldown > 0f)
                 {
-                    abilityTitleText.text = $"<b>[Q] EMP SHOCKWAVE</b>  <color=#94A3B8>[{cooldown:0.1}s]</color>";
+                    abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>";
                 }
                 else
                 {
@@ -534,13 +573,13 @@ namespace TheLastSignal.UI
         private void UpdateEngineerView(RoleData data)
         {
             if (leftAccentBar != null) leftAccentBar.color = ColorCyan;
-            if (roleTitleText != null) roleTitleText.text = "<color=#38BDF8>ROLE // ENGINEER</color>";
+            if (roleTitleText != null) roleTitleText.text = "<color=#38BDF8>ENGINEER</color>";
 
             float stamina = data != null ? data.staminaCapacity : 140f;
             float repairMult = data != null ? data.repairSpeedMultiplier : 1.4f;
             int bonusPct = Mathf.RoundToInt((repairMult - 1f) * 100f);
 
-            if (abilityTitleText != null) abilityTitleText.text = "<b>PASSIVE // OVERHAUL</b>";
+            if (abilityTitleText != null) abilityTitleText.text = "<b>OVERHAUL</b>";
             if (statusDetailText != null) statusDetailText.text = $"<color=#CBD5E1>Stamina: {stamina:0}  |  Repair: +{bonusPct}% (3 Stages)</color>";
             if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
         }
@@ -548,8 +587,8 @@ namespace TheLastSignal.UI
         private void UpdateDroneOperatorView(RoleData data)
         {
             if (leftAccentBar != null) leftAccentBar.color = ColorGreen;
-            if (roleTitleText != null) roleTitleText.text = "<color=#22C55E>ROLE // DRONE OPERATOR</color>";
-            if (abilityTitleText != null) abilityTitleText.text = "<b>STATION // RECON DRONE</b>";
+            if (roleTitleText != null) roleTitleText.text = "<color=#22C55E>DRONE OPERATOR</color>";
+            if (abilityTitleText != null) abilityTitleText.text = "<b>RECON DRONE</b>";
             if (statusDetailText != null) statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
             if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
         }
@@ -698,7 +737,7 @@ namespace TheLastSignal.UI
             panelRect.anchorMax = new Vector2(1f, 0f);
             panelRect.pivot = new Vector2(1f, 0f);
             panelRect.anchoredPosition = new Vector2(-30f, 30f);
-            panelRect.sizeDelta = new Vector2(310f, 82f);
+            panelRect.sizeDelta = new Vector2(400f, 112f);
 
             Image panelBg = rolePanel.AddComponent<Image>();
             panelBg.color = new Color(0.06f, 0.08f, 0.11f, 0.88f);
@@ -715,13 +754,13 @@ namespace TheLastSignal.UI
             accentRt.anchorMax = new Vector2(0f, 1f);
             accentRt.pivot = new Vector2(0f, 0.5f);
             accentRt.anchoredPosition = Vector2.zero;
-            accentRt.sizeDelta = new Vector2(4f, 0f);
+            accentRt.sizeDelta = new Vector2(5f, 0f);
 
             // Role header
             GameObject roleObj = new GameObject("Role_Title");
             roleObj.transform.SetParent(rolePanel.transform, false);
             roleTitleText = roleObj.AddComponent<TextMeshProUGUI>();
-            roleTitleText.fontSize = 12;
+            roleTitleText.fontSize = 15;
             roleTitleText.fontStyle = FontStyles.Bold;
             roleTitleText.alignment = TextAlignmentOptions.Left;
             roleTitleText.raycastTarget = false;
@@ -729,14 +768,14 @@ namespace TheLastSignal.UI
             roleRt.anchorMin = new Vector2(0f, 1f);
             roleRt.anchorMax = new Vector2(1f, 1f);
             roleRt.pivot = new Vector2(0.5f, 1f);
-            roleRt.anchoredPosition = new Vector2(4f, -8f);
-            roleRt.sizeDelta = new Vector2(-24f, 18f);
+            roleRt.anchoredPosition = new Vector2(5f, -10f);
+            roleRt.sizeDelta = new Vector2(-28f, 22f);
 
             // Ability headline
             GameObject abilityObj = new GameObject("Ability_Title");
             abilityObj.transform.SetParent(rolePanel.transform, false);
             abilityTitleText = abilityObj.AddComponent<TextMeshProUGUI>();
-            abilityTitleText.fontSize = 14;
+            abilityTitleText.fontSize = 19;
             abilityTitleText.color = Color.white;
             abilityTitleText.alignment = TextAlignmentOptions.Left;
             abilityTitleText.raycastTarget = false;
@@ -744,22 +783,22 @@ namespace TheLastSignal.UI
             abRt.anchorMin = new Vector2(0f, 1f);
             abRt.anchorMax = new Vector2(1f, 1f);
             abRt.pivot = new Vector2(0.5f, 1f);
-            abRt.anchoredPosition = new Vector2(4f, -27f);
-            abRt.sizeDelta = new Vector2(-24f, 20f);
+            abRt.anchoredPosition = new Vector2(5f, -35f);
+            abRt.sizeDelta = new Vector2(-28f, 26f);
 
             // Status / Feedback detail
             GameObject statusObj = new GameObject("Status_Detail");
             statusObj.transform.SetParent(rolePanel.transform, false);
             statusDetailText = statusObj.AddComponent<TextMeshProUGUI>();
-            statusDetailText.fontSize = 11.5f;
+            statusDetailText.fontSize = 14f;
             statusDetailText.alignment = TextAlignmentOptions.Left;
             statusDetailText.raycastTarget = false;
             RectTransform stRt = statusObj.GetComponent<RectTransform>();
             stRt.anchorMin = new Vector2(0f, 0f);
             stRt.anchorMax = new Vector2(1f, 0f);
             stRt.pivot = new Vector2(0.5f, 0f);
-            stRt.anchoredPosition = new Vector2(4f, 16f);
-            stRt.sizeDelta = new Vector2(-24f, 18f);
+            stRt.anchoredPosition = new Vector2(5f, 21f);
+            stRt.sizeDelta = new Vector2(-28f, 22f);
 
             // Cooldown charge bar track
             GameObject trackObj = new GameObject("Cooldown_Track");
@@ -771,8 +810,8 @@ namespace TheLastSignal.UI
             trRt.anchorMin = new Vector2(0f, 0f);
             trRt.anchorMax = new Vector2(1f, 0f);
             trRt.pivot = new Vector2(0.5f, 0f);
-            trRt.anchoredPosition = new Vector2(4f, 7f);
-            trRt.sizeDelta = new Vector2(-24f, 6f);
+            trRt.anchoredPosition = new Vector2(5f, 9f);
+            trRt.sizeDelta = new Vector2(-28f, 8f);
 
             // Cooldown fill bar (must assign a sprite for Image.Type.Filled)
             GameObject fillObj = new GameObject("Cooldown_Fill");

@@ -101,6 +101,16 @@ namespace TheLastSignal.UI
                             break;
                         }
                     }
+
+                    if (string.IsNullOrEmpty(prompt) && GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.Gameplay)
+                    {
+                        var reactor = hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>()
+                            ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor;
+                        if (reactor != null && !reactor.IsActivated && GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+                        {
+                            prompt = $"Lò Phản Ứng Đang Khóa (Cần sửa {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} trạm)";
+                        }
+                    }
                 }
 
                 if (!string.IsNullOrEmpty(prompt))
