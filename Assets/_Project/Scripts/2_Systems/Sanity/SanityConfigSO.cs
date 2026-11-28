@@ -29,6 +29,16 @@ namespace TheLastSignal.Systems.Sanity
         [SerializeField] private float distressedThreshold = 40f;
         [SerializeField] private float breakingThreshold = 15f;
 
+        [Header("Gameplay Debuffs (F-09 — applied below low-Sanity thresholds)")]
+        [Tooltip("Movement speed multiplier while Distressed (Sanity <= distressedThreshold).")]
+        [SerializeField, Range(0.4f, 1f)] private float distressedMoveSpeedMultiplier = 0.88f;
+        [Tooltip("Movement speed multiplier while Breaking (Sanity <= breakingThreshold).")]
+        [SerializeField, Range(0.4f, 1f)] private float breakingMoveSpeedMultiplier = 0.76f;
+        [Tooltip("Repair / revive speed multiplier while Distressed.")]
+        [SerializeField, Range(0.4f, 1f)] private float distressedActionSpeedMultiplier = 0.80f;
+        [Tooltip("Repair / revive speed multiplier while Breaking.")]
+        [SerializeField, Range(0.4f, 1f)] private float breakingActionSpeedMultiplier = 0.65f;
+
         public float MaxSanity => maxSanity;
         public float StartingSanity => startingSanity;
         public float TickIntervalSeconds => tickIntervalSeconds;
@@ -40,6 +50,32 @@ namespace TheLastSignal.Systems.Sanity
         public float UneasyThreshold => uneasyThreshold;
         public float DistressedThreshold => distressedThreshold;
         public float BreakingThreshold => breakingThreshold;
+        public float DistressedMoveSpeedMultiplier => distressedMoveSpeedMultiplier;
+        public float BreakingMoveSpeedMultiplier => breakingMoveSpeedMultiplier;
+        public float DistressedActionSpeedMultiplier => distressedActionSpeedMultiplier;
+        public float BreakingActionSpeedMultiplier => breakingActionSpeedMultiplier;
+
+        public float GetMoveSpeedMultiplier(float sanityValue)
+        {
+            SanityLevel level = LevelFor(sanityValue);
+            return level switch
+            {
+                SanityLevel.Breaking => breakingMoveSpeedMultiplier,
+                SanityLevel.Distressed => distressedMoveSpeedMultiplier,
+                _ => 1f
+            };
+        }
+
+        public float GetActionSpeedMultiplier(float sanityValue)
+        {
+            SanityLevel level = LevelFor(sanityValue);
+            return level switch
+            {
+                SanityLevel.Breaking => breakingActionSpeedMultiplier,
+                SanityLevel.Distressed => distressedActionSpeedMultiplier,
+                _ => 1f
+            };
+        }
 
         /// <summary>Classifies a sanity value into its named band. Values are checked in descending
         /// order so exactly-on-a-threshold lands in the lower (more severe-leaning) band consistently.</summary>

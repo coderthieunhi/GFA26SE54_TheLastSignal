@@ -84,12 +84,22 @@ namespace TheLastSignal.UI
             {
                 string prompt = null;
 
-                if (hit.TryGetComponent(out TheLastSignal.Core.Interaction.IInteractable interactable) ||
-                    hit.GetComponentInParent<TheLastSignal.Core.Interaction.IInteractable>() is { } parent && (interactable = parent) != null)
+                var taskLoc = hit.GetComponent<TheLastSignal.Entities.Environment.TaskLocation>()
+                    ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.TaskLocation>();
+                if (taskLoc != null && taskLoc.CanInteract(localPlayer))
                 {
-                    if (interactable.CanInteract(localPlayer))
+                    prompt = taskLoc.InteractionPrompt;
+                }
+                else
+                {
+                    var interactables = hit.GetComponentsInParent<TheLastSignal.Core.Interaction.IInteractable>();
+                    for (int i = 0; i < interactables.Length; i++)
                     {
-                        prompt = interactable.InteractionPrompt;
+                        if (interactables[i] != null && interactables[i].CanInteract(localPlayer))
+                        {
+                            prompt = interactables[i].InteractionPrompt;
+                            break;
+                        }
                     }
                 }
 

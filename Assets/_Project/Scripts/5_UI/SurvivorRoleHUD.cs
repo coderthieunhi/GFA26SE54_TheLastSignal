@@ -1,0 +1,825 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
+using TheLastSignal.Core;
+using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Entities;
+using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
+using TheLastSignal.Entities.Player;
+
+namespace TheLastSignal.UI
+{
+    /// <summary>
+    /// Dedicated ScreenSpaceOverlay HUD providing:
+    /// 1. Bottom-Right Survivor Role & Active Ability Panel (Logistics [Q] EMP Stun, Engineer, Drone Operator).
+    /// 2. Top-Center Shared Machine Repair Progress Counter + remaining station names.
+    /// 3. Screen-edge directional Repair Waypoint Icons pointing Survivors toward active stations (and Exits when unlocked).
+    /// Strictly visual (ARCHITECTURE_RULES.md Rule 2); disabled on DedicatedServer.
+    /// </summary>
+    public class SurvivorRoleHUD : MonoBehaviour
+    {
+        public static SurvivorRoleHUD Instance { get; private set; }
+
+        // Bottom-Right Role & Ability Panel
+        private GameObject rolePanel;
+        private Image leftAccentBar;
+        private TextMeshProUGUI roleTitleText;
+        private TextMeshProUGUI abilityTitleText;
+        private TextMeshProUGUI statusDetailText;
+        private Image cooldownBarTrack;
+        private Image cooldownBarFill;
+
+        // Top-Center Shared Repair Progress Panel
+        private GameObject repairProgressPanel;
+        private RectTransform repairPanelRect;
+        private Image repairAccentLine;
+        private TextMeshProUGUI repairCounterText;
+        private TextMeshProUGUI repairTargetsListText;
+        private Image repairProgressFill;
+
+        // Screen-edge Repair Waypoint Icons
+        private class WaypointMarker
+        {
+            public GameObject root;
+            public RectTransform rect;
+            public Image iconImage;
+            public TextMeshProUGUI distanceText;
+        }
+        private readonly List<WaypointMarker> waypointPool = new List<WaypointMarker>();
+        private Transform waypointContainer;
+
+        private PlayerController localPlayer;
+        private PlayerRole localRole;
+        private PlayerHealth localHealth;
+        private LogisticsStunAbility localStunAbility;
+        private DroneController droneController;
+
+        private string feedbackMessage = string.Empty;
+        private bool feedbackSuccess = false;
+        private float feedbackTimer = 0f;
+
+        private static Sprite cachedSolidWhite;
+
+        private static readonly Color ColorAmber = new Color(0.96f, 0.62f, 0.04f, 1f);
+        private static readonly Color ColorCyan = new Color(0.05f, 0.85f, 1.0f, 1f);
+        private static readonly Color ColorGreen = new Color(0.18f, 0.84f, 0.45f, 1f);
+        private static readonly Color ColorReadyPulse = new Color(0.05f, 0.95f, 1.0f, 1f);
+        private static readonly Color ColorCooldown = new Color(0.45f, 0.55f, 0.65f, 1f);
+        private static readonly Color ColorDanger = new Color(0.95f, 0.25f, 0.25f, 1f);
+
+        private void Awake()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
+            {
+                gameObject.SetActive(false);
+                return;
+            }
+
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            EnsureCanvasAndHierarchy();
+        }
+
+        private void OnDisable()
+        {
+            UnbindEvents();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+            UnbindEvents();
+        }
+
+        private void Update()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+
+            BindLocalPlayerIfNeeded();
+
+            bool isMonster = localPlayer != null && localPlayer.IsMonster;
+            bool isPilotingDrone = IsLocalPilotingDrone();
+
+            // 1. Update Shared Machine Repair Progress HUD (Top-Center)
+            if (repairProgressPanel != null)
+            {
+                bool showRepair = localPlayer != null && !isPilotingDrone;
+                if (repairProgressPanel.activeSelf != showRepair)
+                {
+                    repairProgressPanel.SetActive(showRepair);
+                }
+
+                if (showRepair)
+                {
+                    if (repairPanelRect != null)
+                    {
+                        repairPanelRect.anchoredPosition = new Vector2(0f, isMonster ? -68f : -18f);
+                    }
+                    RefreshRepairProgressDisplay(isMonster);
+                }
+            }
+
+            // 2. Update Screen-Edge Waypoint Icons (Survivors only, outside Drone)
+            UpdateObjectiveWaypoints(!isMonster && !isPilotingDrone && localPlayer != null);
+
+            // 3. Update Role & Ability HUD (Bottom-Right, Survivors only)
+            if (rolePanel == null) return;
+
+            bool shouldShowRole = localPlayer != null && !isMonster && !isPilotingDrone;
+            if (rolePanel.activeSelf != shouldShowRole)
+            {
+                rolePanel.SetActive(shouldShowRole);
+            }
+
+            if (!shouldShowRole || localRole == null) return;
+
+            if (feedbackTimer > 0f)
+            {
+                feedbackTimer -= Time.deltaTime;
+                if (feedbackTimer <= 0f)
+                {
+                    feedbackMessage = string.Empty;
+                }
+            }
+
+            RefreshRoleDisplay();
+        }
+
+        private void RefreshRepairProgressDisplay(bool isMonster)
+        {
+            int repaired = 0;
+            int required = 6;
+            bool exitsUnlocked = false;
+
+            if (GameManager.Instance != null)
+            {
+                repaired = GameManager.Instance.RepairedMachinesCount;
+                required = GameManager.Instance.RequiredRepairs;
+                exitsUnlocked = GameManager.Instance.AreEmergencyExitsUnlocked;
+            }
+            else if (NetworkGameState.Instance != null)
+            {
+                repaired = NetworkGameState.Instance.RepairedMachinesCount;
+                required = NetworkGameState.Instance.RequiredRepairs;
+                exitsUnlocked = repaired >= required;
+            }
+
+            required = Mathf.Max(1, required);
+            float ratio = Mathf.Clamp01((float)repaired / required);
+
+            if (repairProgressFill != null)
+            {
+                repairProgressFill.fillAmount = ratio;
+                repairProgressFill.color = exitsUnlocked ? ColorGreen : ColorCyan;
+            }
+
+            if (repairAccentLine != null)
+            {
+                repairAccentLine.color = exitsUnlocked ? ColorGreen : ColorCyan;
+            }
+
+            if (repairCounterText != null)
+            {
+                if (exitsUnlocked)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+                    string hex = pulse > 0.5f ? "#22C55E" : "#86EFAC";
+                    repairCounterText.text = $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO AIRLOCK!</color></b>";
+                }
+                else
+                {
+                    repairCounterText.text = $"<b><color=#E2E8F0>MACHINES REPAIRED:</color> <color=#00E5FF>{repaired} / {required}</color></b>";
+                }
+            }
+
+            if (repairTargetsListText != null)
+            {
+                if (isMonster || exitsUnlocked)
+                {
+                    repairTargetsListText.gameObject.SetActive(false);
+                }
+                else
+                {
+                    repairTargetsListText.gameObject.SetActive(true);
+                    List<string> remainingNames = new List<string>();
+                    var stations = TaskLocation.AllStations;
+                    for (int i = 0; i < stations.Count; i++)
+                    {
+                        TaskLocation s = stations[i];
+                        if (s != null && s.HasStationRepair && s.IsActiveForMatch && !s.IsCompleted)
+                        {
+                            remainingNames.Add(s.StationDisplayName);
+                        }
+                    }
+
+                    repairTargetsListText.text = remainingNames.Count > 0
+                        ? $"<color=#FBBF24>NEED REPAIR:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>"
+                        : string.Empty;
+                }
+            }
+        }
+
+        private void UpdateObjectiveWaypoints(bool visible)
+        {
+            if (waypointContainer == null) return;
+
+            if (!visible)
+            {
+                for (int i = 0; i < waypointPool.Count; i++)
+                {
+                    if (waypointPool[i].root.activeSelf) waypointPool[i].root.SetActive(false);
+                }
+                return;
+            }
+
+            UnityEngine.Camera cam = UnityEngine.Camera.main;
+            if (cam == null) return;
+
+            bool exitsUnlocked = GameManager.Instance != null && GameManager.Instance.AreEmergencyExitsUnlocked;
+            Vector2 playerPos = localPlayer.transform.position;
+            int usedMarkers = 0;
+
+            if (exitsUnlocked)
+            {
+                ExitZone[] exits = FindObjectsByType<ExitZone>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < exits.Length; i++)
+                {
+                    if (exits[i] == null) continue;
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, exits[i].transform.position, isExit: true);
+                }
+            }
+            else
+            {
+                var stations = TaskLocation.AllStations;
+                for (int i = 0; i < stations.Count; i++)
+                {
+                    TaskLocation st = stations[i];
+                    if (st == null || !st.HasStationRepair || !st.IsActiveForMatch || st.IsCompleted)
+                    {
+                        continue;
+                    }
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, st.transform.position, isExit: false);
+                }
+            }
+
+            for (int i = usedMarkers; i < waypointPool.Count; i++)
+            {
+                if (waypointPool[i].root.activeSelf) waypointPool[i].root.SetActive(false);
+            }
+        }
+
+        private void PlaceWaypointIfOffscreen(int poolIndex, UnityEngine.Camera cam, Vector2 playerPos, Vector3 worldPos, bool isExit)
+        {
+            Vector3 vp = cam.WorldToViewportPoint(worldPos);
+            bool inFront = vp.z > 0f;
+
+            // If target is already clearly visible on screen, let the world icon highlight it without HUD clutter
+            if (inFront && vp.x >= 0.06f && vp.x <= 0.94f && vp.y >= 0.08f && vp.y <= 0.90f)
+            {
+                if (poolIndex < waypointPool.Count && waypointPool[poolIndex].root.activeSelf)
+                {
+                    waypointPool[poolIndex].root.SetActive(false);
+                }
+                return;
+            }
+
+            WaypointMarker marker = GetOrCreateWaypointMarker(poolIndex);
+            marker.root.SetActive(true);
+
+            if (!inFront)
+            {
+                vp.x = 1f - vp.x;
+                vp.y = 1f - vp.y;
+            }
+
+            Vector2 dirFromCenter = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
+            if (dirFromCenter.sqrMagnitude < 0.0001f) dirFromCenter = Vector2.up;
+
+            // Project ray onto clamped viewport box [0.04..0.96, 0.09..0.88]
+            float scaleX = Mathf.Abs(dirFromCenter.x) > 0.0001f ? 0.45f / Mathf.Abs(dirFromCenter.x) : 99f;
+            float scaleY = Mathf.Abs(dirFromCenter.y) > 0.0001f ? 0.38f / Mathf.Abs(dirFromCenter.y) : 99f;
+            float scale = Mathf.Min(scaleX, scaleY);
+            Vector2 clampedVp = new Vector2(
+                Mathf.Clamp(0.5f + dirFromCenter.x * scale, 0.04f, 0.96f),
+                Mathf.Clamp(0.5f + dirFromCenter.y * scale, 0.09f, 0.88f)
+            );
+
+            marker.rect.anchorMin = clampedVp;
+            marker.rect.anchorMax = clampedVp;
+            marker.rect.anchoredPosition = Vector2.zero;
+
+            if (isExit)
+            {
+                marker.iconImage.sprite = TaskLocation.GetCheckIconSprite();
+                marker.iconImage.color = ColorGreen;
+                marker.distanceText.text = $"EXIT\n{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.color = new Color(0.55f, 1.0f, 0.70f, 1f);
+            }
+            else
+            {
+                marker.iconImage.sprite = TaskLocation.GetWrenchIconSprite();
+                float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 5f + poolIndex);
+                marker.iconImage.color = new Color(1f, 0.92f, 0.7f, pulse);
+                marker.distanceText.text = $"{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.color = new Color(1.0f, 0.82f, 0.30f, 1f);
+            }
+        }
+
+        private WaypointMarker GetOrCreateWaypointMarker(int index)
+        {
+            while (waypointPool.Count <= index)
+            {
+                GameObject go = new GameObject($"RepairWaypoint_{waypointPool.Count}", typeof(RectTransform));
+                go.transform.SetParent(waypointContainer, false);
+                RectTransform rt = go.GetComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(36f, 44f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+
+                GameObject iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+                iconGo.transform.SetParent(go.transform, false);
+                RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+                iconRt.anchorMin = new Vector2(0.5f, 1f);
+                iconRt.anchorMax = new Vector2(0.5f, 1f);
+                iconRt.pivot = new Vector2(0.5f, 1f);
+                iconRt.anchoredPosition = Vector2.zero;
+                iconRt.sizeDelta = new Vector2(26f, 26f);
+                Image img = iconGo.GetComponent<Image>();
+                img.raycastTarget = false;
+
+                GameObject distGo = new GameObject("Distance", typeof(RectTransform), typeof(TextMeshProUGUI));
+                distGo.transform.SetParent(go.transform, false);
+                RectTransform dRt = distGo.GetComponent<RectTransform>();
+                dRt.anchorMin = new Vector2(0.5f, 0f);
+                dRt.anchorMax = new Vector2(0.5f, 0f);
+                dRt.pivot = new Vector2(0.5f, 0f);
+                dRt.anchoredPosition = Vector2.zero;
+                dRt.sizeDelta = new Vector2(54f, 18f);
+                TextMeshProUGUI txt = distGo.GetComponent<TextMeshProUGUI>();
+                txt.fontSize = 10.5f;
+                txt.fontStyle = FontStyles.Bold;
+                txt.alignment = TextAlignmentOptions.Center;
+                txt.raycastTarget = false;
+
+                go.SetActive(false);
+                waypointPool.Add(new WaypointMarker
+                {
+                    root = go,
+                    rect = rt,
+                    iconImage = img,
+                    distanceText = txt
+                });
+            }
+
+            return waypointPool[index];
+        }
+
+        private void BindLocalPlayerIfNeeded()
+        {
+            PlayerController current = PlayerController.Local;
+            if (current == null || current == localPlayer) return;
+
+            UnbindEvents();
+
+            localPlayer = current;
+            localRole = localPlayer.GetComponent<PlayerRole>();
+            localHealth = localPlayer.GetComponent<PlayerHealth>();
+            localStunAbility = localPlayer.GetComponent<LogisticsStunAbility>();
+
+            if (localStunAbility != null)
+            {
+                localStunAbility.OnAbilityFeedback += HandleAbilityFeedback;
+            }
+        }
+
+        private void UnbindEvents()
+        {
+            if (localStunAbility != null)
+            {
+                localStunAbility.OnAbilityFeedback -= HandleAbilityFeedback;
+            }
+        }
+
+        private bool IsLocalPilotingDrone()
+        {
+            if (droneController == null)
+            {
+                droneController = FindAnyObjectByType<DroneController>();
+            }
+            return droneController != null && droneController.IsFlightActive && droneController.CurrentOperator == localPlayer;
+        }
+
+        private void HandleAbilityFeedback(string message, bool success)
+        {
+            feedbackMessage = message;
+            feedbackSuccess = success;
+            feedbackTimer = 2.2f;
+        }
+
+        private void RefreshRoleDisplay()
+        {
+            SurvivorRole role = localRole.Role;
+            RoleData data = localRole.Data;
+
+            switch (role)
+            {
+                case SurvivorRole.Logistics:
+                    UpdateLogisticsView(data);
+                    break;
+                case SurvivorRole.Engineer:
+                    UpdateEngineerView(data);
+                    break;
+                default:
+                    UpdateDroneOperatorView(data);
+                    break;
+            }
+        }
+
+        private void UpdateLogisticsView(RoleData data)
+        {
+            if (leftAccentBar != null) leftAccentBar.color = ColorAmber;
+            if (roleTitleText != null)
+            {
+                roleTitleText.text = "<color=#F59E0B>ROLE // LOGISTICS</color>";
+            }
+
+            if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
+
+            if (localStunAbility == null)
+            {
+                if (abilityTitleText != null) abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>";
+                if (statusDetailText != null) statusDetailText.text = "<color=#94A3B8>INITIALIZING...</color>";
+                return;
+            }
+
+            float cooldown = localStunAbility.CooldownRemaining;
+            float maxCd = Mathf.Max(0.1f, localStunAbility.MaxCooldown);
+            float range = data != null ? data.stunRange : 4f;
+            float duration = data != null ? data.stunDuration : 3f;
+            bool isDowned = localHealth != null && !localHealth.IsAlive;
+
+            if (cooldownBarFill != null)
+            {
+                float ratio = 1f - Mathf.Clamp01(cooldown / maxCd);
+                cooldownBarFill.fillAmount = ratio;
+
+                if (isDowned)
+                {
+                    cooldownBarFill.color = ColorDanger;
+                }
+                else if (cooldown > 0f)
+                {
+                    cooldownBarFill.color = ColorCooldown;
+                }
+                else
+                {
+                    bool targetInRange = localStunAbility.HasShadeInRangeAndSight(out _);
+                    cooldownBarFill.color = targetInRange ? ColorReadyPulse : ColorAmber;
+                }
+            }
+
+            if (abilityTitleText != null)
+            {
+                if (isDowned)
+                {
+                    abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>  <color=#EF4444>[LOCKED]</color>";
+                }
+                else if (cooldown > 0f)
+                {
+                    abilityTitleText.text = $"<b>[Q] EMP SHOCKWAVE</b>  <color=#94A3B8>[{cooldown:0.1}s]</color>";
+                }
+                else
+                {
+                    abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>  <color=#22C55E>[READY]</color>";
+                }
+            }
+
+            if (statusDetailText != null)
+            {
+                if (feedbackTimer > 0f && !string.IsNullOrEmpty(feedbackMessage))
+                {
+                    string hex = feedbackSuccess ? "#00E5FF" : "#FF5555";
+                    statusDetailText.text = $"<b><color={hex}>{feedbackMessage}</color></b>";
+                }
+                else if (isDowned)
+                {
+                    statusDetailText.text = "<color=#EF4444>DISABLED WHILE DOWNED</color>";
+                }
+                else if (cooldown > 0f)
+                {
+                    statusDetailText.text = $"<color=#94A3B8>CAPACITOR RECHARGING ({cooldown:0.0}s)</color>";
+                }
+                else if (localStunAbility.HasShadeInRangeAndSight(out float dist))
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 10f);
+                    string col = pulse > 0.5f ? "#00E5FF" : "#FDE047";
+                    statusDetailText.text = $"<b><color={col}>SHADE IN RANGE ({dist:0.1}m) — PRESS [Q]!</color></b>";
+                }
+                else
+                {
+                    statusDetailText.text = $"<color=#CBD5E1>Range: {range:0.0}m  |  Stun: {duration:0.0}s</color>";
+                }
+            }
+        }
+
+        private void UpdateEngineerView(RoleData data)
+        {
+            if (leftAccentBar != null) leftAccentBar.color = ColorCyan;
+            if (roleTitleText != null) roleTitleText.text = "<color=#38BDF8>ROLE // ENGINEER</color>";
+
+            float stamina = data != null ? data.staminaCapacity : 140f;
+            float repairMult = data != null ? data.repairSpeedMultiplier : 1.4f;
+            int bonusPct = Mathf.RoundToInt((repairMult - 1f) * 100f);
+
+            if (abilityTitleText != null) abilityTitleText.text = "<b>PASSIVE // OVERHAUL</b>";
+            if (statusDetailText != null) statusDetailText.text = $"<color=#CBD5E1>Stamina: {stamina:0}  |  Repair: +{bonusPct}% (3 Stages)</color>";
+            if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
+        }
+
+        private void UpdateDroneOperatorView(RoleData data)
+        {
+            if (leftAccentBar != null) leftAccentBar.color = ColorGreen;
+            if (roleTitleText != null) roleTitleText.text = "<color=#22C55E>ROLE // DRONE OPERATOR</color>";
+            if (abilityTitleText != null) abilityTitleText.text = "<b>STATION // RECON DRONE</b>";
+            if (statusDetailText != null) statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
+            if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
+        }
+
+        // =====================================================================
+        // PROCEDURAL DEDICATED CANVAS & HUD BUILDER
+        // =====================================================================
+
+        private void EnsureCanvasAndHierarchy()
+        {
+            if (transform.parent != null)
+            {
+                transform.SetParent(null, false);
+            }
+
+            Canvas canvas = GetComponent<Canvas>();
+            if (canvas == null) canvas = gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 95;
+
+            CanvasScaler scaler = GetComponent<CanvasScaler>();
+            if (scaler == null) scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            if (waypointContainer == null)
+            {
+                GameObject wpObj = new GameObject("Waypoint_Container", typeof(RectTransform));
+                wpObj.transform.SetParent(transform, false);
+                RectTransform wpRt = wpObj.GetComponent<RectTransform>();
+                wpRt.anchorMin = Vector2.zero;
+                wpRt.anchorMax = Vector2.one;
+                wpRt.offsetMin = Vector2.zero;
+                wpRt.offsetMax = Vector2.zero;
+                waypointContainer = wpObj.transform;
+            }
+
+            BuildRepairProgressPanel();
+            BuildRolePanel();
+        }
+
+        private void BuildRepairProgressPanel()
+        {
+            if (repairProgressPanel != null) return;
+
+            repairProgressPanel = new GameObject("Repair_Progress_HUD_Panel");
+            repairProgressPanel.transform.SetParent(transform, false);
+
+            repairPanelRect = repairProgressPanel.AddComponent<RectTransform>();
+            repairPanelRect.anchorMin = new Vector2(0.5f, 1f);
+            repairPanelRect.anchorMax = new Vector2(0.5f, 1f);
+            repairPanelRect.pivot = new Vector2(0.5f, 1f);
+            repairPanelRect.anchoredPosition = new Vector2(0f, -18f);
+            repairPanelRect.sizeDelta = new Vector2(640f, 62f);
+
+            Image panelBg = repairProgressPanel.AddComponent<Image>();
+            panelBg.color = new Color(0.05f, 0.08f, 0.12f, 0.86f);
+            panelBg.raycastTarget = false;
+
+            // Top accent line
+            GameObject accentObj = new GameObject("Top_Accent");
+            accentObj.transform.SetParent(repairProgressPanel.transform, false);
+            repairAccentLine = accentObj.AddComponent<Image>();
+            repairAccentLine.color = ColorCyan;
+            repairAccentLine.raycastTarget = false;
+            RectTransform acRt = accentObj.GetComponent<RectTransform>();
+            acRt.anchorMin = new Vector2(0f, 1f);
+            acRt.anchorMax = new Vector2(1f, 1f);
+            acRt.pivot = new Vector2(0.5f, 1f);
+            acRt.anchoredPosition = Vector2.zero;
+            acRt.sizeDelta = new Vector2(0f, 2f);
+
+            // Counter Label
+            GameObject textObj = new GameObject("Repair_Counter_Text");
+            textObj.transform.SetParent(repairProgressPanel.transform, false);
+            repairCounterText = textObj.AddComponent<TextMeshProUGUI>();
+            repairCounterText.fontSize = 13;
+            repairCounterText.alignment = TextAlignmentOptions.Center;
+            repairCounterText.raycastTarget = false;
+            repairCounterText.text = "<b>MACHINES REPAIRED: 0 / 6</b>";
+            RectTransform txtRt = textObj.GetComponent<RectTransform>();
+            txtRt.anchorMin = new Vector2(0f, 1f);
+            txtRt.anchorMax = new Vector2(1f, 1f);
+            txtRt.pivot = new Vector2(0.5f, 1f);
+            txtRt.anchoredPosition = new Vector2(0f, -5f);
+            txtRt.sizeDelta = new Vector2(-20f, 18f);
+
+            // Active Targets List
+            GameObject targetsObj = new GameObject("Repair_Targets_Text");
+            targetsObj.transform.SetParent(repairProgressPanel.transform, false);
+            repairTargetsListText = targetsObj.AddComponent<TextMeshProUGUI>();
+            repairTargetsListText.fontSize = 10.5f;
+            repairTargetsListText.alignment = TextAlignmentOptions.Center;
+            repairTargetsListText.raycastTarget = false;
+            repairTargetsListText.text = string.Empty;
+            RectTransform tgRt = targetsObj.GetComponent<RectTransform>();
+            tgRt.anchorMin = new Vector2(0f, 1f);
+            tgRt.anchorMax = new Vector2(1f, 1f);
+            tgRt.pivot = new Vector2(0.5f, 1f);
+            tgRt.anchoredPosition = new Vector2(0f, -24f);
+            tgRt.sizeDelta = new Vector2(-20f, 18f);
+
+            // Progress Bar Track
+            GameObject trackObj = new GameObject("Repair_Bar_Track");
+            trackObj.transform.SetParent(repairProgressPanel.transform, false);
+            Image trackImg = trackObj.AddComponent<Image>();
+            trackImg.color = new Color(0.14f, 0.18f, 0.24f, 0.95f);
+            trackImg.raycastTarget = false;
+            RectTransform trRt = trackObj.GetComponent<RectTransform>();
+            trRt.anchorMin = new Vector2(0f, 0f);
+            trRt.anchorMax = new Vector2(1f, 0f);
+            trRt.pivot = new Vector2(0.5f, 0f);
+            trRt.anchoredPosition = new Vector2(0f, 7f);
+            trRt.sizeDelta = new Vector2(-24f, 6f);
+
+            // Progress Bar Fill
+            GameObject fillObj = new GameObject("Repair_Bar_Fill");
+            fillObj.transform.SetParent(trackObj.transform, false);
+            repairProgressFill = fillObj.AddComponent<Image>();
+            repairProgressFill.sprite = GetSolidWhiteSprite();
+            repairProgressFill.type = Image.Type.Filled;
+            repairProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            repairProgressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            repairProgressFill.fillAmount = 0f;
+            repairProgressFill.color = ColorCyan;
+            repairProgressFill.raycastTarget = false;
+            RectTransform flRt = fillObj.GetComponent<RectTransform>();
+            flRt.anchorMin = Vector2.zero;
+            flRt.anchorMax = Vector2.one;
+            flRt.sizeDelta = Vector2.zero;
+
+            repairProgressPanel.SetActive(false);
+        }
+
+        private void BuildRolePanel()
+        {
+            if (rolePanel != null) return;
+
+            rolePanel = new GameObject("Role_HUD_Panel");
+            rolePanel.transform.SetParent(transform, false);
+
+            RectTransform panelRect = rolePanel.AddComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(1f, 0f);
+            panelRect.anchorMax = new Vector2(1f, 0f);
+            panelRect.pivot = new Vector2(1f, 0f);
+            panelRect.anchoredPosition = new Vector2(-30f, 30f);
+            panelRect.sizeDelta = new Vector2(310f, 82f);
+
+            Image panelBg = rolePanel.AddComponent<Image>();
+            panelBg.color = new Color(0.06f, 0.08f, 0.11f, 0.88f);
+            panelBg.raycastTarget = false;
+
+            // Left color accent bar
+            GameObject accentObj = new GameObject("Accent_Bar");
+            accentObj.transform.SetParent(rolePanel.transform, false);
+            leftAccentBar = accentObj.AddComponent<Image>();
+            leftAccentBar.color = ColorAmber;
+            leftAccentBar.raycastTarget = false;
+            RectTransform accentRt = accentObj.GetComponent<RectTransform>();
+            accentRt.anchorMin = new Vector2(0f, 0f);
+            accentRt.anchorMax = new Vector2(0f, 1f);
+            accentRt.pivot = new Vector2(0f, 0.5f);
+            accentRt.anchoredPosition = Vector2.zero;
+            accentRt.sizeDelta = new Vector2(4f, 0f);
+
+            // Role header
+            GameObject roleObj = new GameObject("Role_Title");
+            roleObj.transform.SetParent(rolePanel.transform, false);
+            roleTitleText = roleObj.AddComponent<TextMeshProUGUI>();
+            roleTitleText.fontSize = 12;
+            roleTitleText.fontStyle = FontStyles.Bold;
+            roleTitleText.alignment = TextAlignmentOptions.Left;
+            roleTitleText.raycastTarget = false;
+            RectTransform roleRt = roleObj.GetComponent<RectTransform>();
+            roleRt.anchorMin = new Vector2(0f, 1f);
+            roleRt.anchorMax = new Vector2(1f, 1f);
+            roleRt.pivot = new Vector2(0.5f, 1f);
+            roleRt.anchoredPosition = new Vector2(4f, -8f);
+            roleRt.sizeDelta = new Vector2(-24f, 18f);
+
+            // Ability headline
+            GameObject abilityObj = new GameObject("Ability_Title");
+            abilityObj.transform.SetParent(rolePanel.transform, false);
+            abilityTitleText = abilityObj.AddComponent<TextMeshProUGUI>();
+            abilityTitleText.fontSize = 14;
+            abilityTitleText.color = Color.white;
+            abilityTitleText.alignment = TextAlignmentOptions.Left;
+            abilityTitleText.raycastTarget = false;
+            RectTransform abRt = abilityObj.GetComponent<RectTransform>();
+            abRt.anchorMin = new Vector2(0f, 1f);
+            abRt.anchorMax = new Vector2(1f, 1f);
+            abRt.pivot = new Vector2(0.5f, 1f);
+            abRt.anchoredPosition = new Vector2(4f, -27f);
+            abRt.sizeDelta = new Vector2(-24f, 20f);
+
+            // Status / Feedback detail
+            GameObject statusObj = new GameObject("Status_Detail");
+            statusObj.transform.SetParent(rolePanel.transform, false);
+            statusDetailText = statusObj.AddComponent<TextMeshProUGUI>();
+            statusDetailText.fontSize = 11.5f;
+            statusDetailText.alignment = TextAlignmentOptions.Left;
+            statusDetailText.raycastTarget = false;
+            RectTransform stRt = statusObj.GetComponent<RectTransform>();
+            stRt.anchorMin = new Vector2(0f, 0f);
+            stRt.anchorMax = new Vector2(1f, 0f);
+            stRt.pivot = new Vector2(0.5f, 0f);
+            stRt.anchoredPosition = new Vector2(4f, 16f);
+            stRt.sizeDelta = new Vector2(-24f, 18f);
+
+            // Cooldown charge bar track
+            GameObject trackObj = new GameObject("Cooldown_Track");
+            trackObj.transform.SetParent(rolePanel.transform, false);
+            cooldownBarTrack = trackObj.AddComponent<Image>();
+            cooldownBarTrack.color = new Color(0.14f, 0.17f, 0.22f, 0.95f);
+            cooldownBarTrack.raycastTarget = false;
+            RectTransform trRt = trackObj.GetComponent<RectTransform>();
+            trRt.anchorMin = new Vector2(0f, 0f);
+            trRt.anchorMax = new Vector2(1f, 0f);
+            trRt.pivot = new Vector2(0.5f, 0f);
+            trRt.anchoredPosition = new Vector2(4f, 7f);
+            trRt.sizeDelta = new Vector2(-24f, 6f);
+
+            // Cooldown fill bar (must assign a sprite for Image.Type.Filled)
+            GameObject fillObj = new GameObject("Cooldown_Fill");
+            fillObj.transform.SetParent(trackObj.transform, false);
+            cooldownBarFill = fillObj.AddComponent<Image>();
+            cooldownBarFill.sprite = GetSolidWhiteSprite();
+            cooldownBarFill.type = Image.Type.Filled;
+            cooldownBarFill.fillMethod = Image.FillMethod.Horizontal;
+            cooldownBarFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            cooldownBarFill.fillAmount = 1f;
+            cooldownBarFill.color = ColorAmber;
+            cooldownBarFill.raycastTarget = false;
+            RectTransform flRt = fillObj.GetComponent<RectTransform>();
+            flRt.anchorMin = Vector2.zero;
+            flRt.anchorMax = Vector2.one;
+            flRt.sizeDelta = Vector2.zero;
+
+            rolePanel.SetActive(false);
+        }
+
+        private static Sprite GetSolidWhiteSprite()
+        {
+            if (cachedSolidWhite == null)
+            {
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.filterMode = FilterMode.Point;
+                tex.SetPixel(0, 0, Color.white);
+                tex.SetPixel(0, 1, Color.white);
+                tex.SetPixel(1, 0, Color.white);
+                tex.SetPixel(1, 1, Color.white);
+                tex.Apply();
+                cachedSolidWhite = Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f), 100f);
+            }
+            return cachedSolidWhite;
+        }
+
+        public static SurvivorRoleHUD GetOrCreate()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return null;
+            if (Instance != null) return Instance;
+
+            SurvivorRoleHUD existing = FindAnyObjectByType<SurvivorRoleHUD>(FindObjectsInactive.Include);
+            if (existing != null) return existing;
+
+            GameObject go = new GameObject("SurvivorRoleHUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            go.transform.SetParent(null, false);
+            return go.AddComponent<SurvivorRoleHUD>();
+        }
+    }
+}

@@ -49,6 +49,9 @@ namespace TheLastSignal.Core.Bootstrap
         /// <summary>All approved players ever admitted during this match (survives disconnect for result reporting).</summary>
         public IReadOnlyCollection<ApprovedPlayer> AllRecordedPlayers => allRecordedPlayersByAccount.Values;
 
+        /// <summary>Currently-connected approved players keyed by Netcode ClientId.</summary>
+        public IReadOnlyDictionary<ulong, ApprovedPlayer> ApprovedPlayersByClient => approvedPlayersByClient;
+
         public ServerConnectionApproval(NetworkManager networkManager, IBackendClient backendClient, int maxPlayers)
         {
             this.networkManager = networkManager;

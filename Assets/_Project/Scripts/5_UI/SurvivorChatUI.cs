@@ -225,6 +225,19 @@ namespace TheLastSignal.UI
 
             if (inputField.isFocused)
             {
+                // If another modal system (minigame, intermission, drone, tutorial) disabled player control, cancel chat cleanly
+                if (localPlayer != null && !localPlayer.ControlEnabled)
+                {
+                    CancelChat();
+                    return;
+                }
+
+                // Ensure player cannot move while typing
+                if (localPlayer != null)
+                {
+                    localPlayer.IsMovementLocked = true;
+                }
+
                 if (escPressed)
                 {
                     CancelChat();
@@ -236,7 +249,8 @@ namespace TheLastSignal.UI
             }
             else
             {
-                if (enterPressed)
+                // Do not steal [Enter] when player is inside a minigame, intermission, or drone feed
+                if (enterPressed && (localPlayer == null || localPlayer.ControlEnabled))
                 {
                     OpenChatInput();
                 }

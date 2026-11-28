@@ -113,7 +113,7 @@ namespace TheLastSignal.UI
             {
                 if (combatController.IsStunned)
                 {
-                    statusText.text = "<b><color=#00D4FF>[EMP STUN] DISRUPTED // CANNOT MOVE OR ATTACK</color></b>";
+                    statusText.text = $"<b><color=#00D4FF>[EMP STUN] DISRUPTED // {combatController.StunRemaining:0.0}s - CANNOT MOVE OR ATTACK</color></b>";
                 }
                 else if (combatController.IsExposedToLight)
                 {
@@ -128,7 +128,11 @@ namespace TheLastSignal.UI
             // 3. Update Skill 1 (Claw Slash)
             if (slashSkillText != null)
             {
-                if (combatController.SlashCooldownRemaining > 0f)
+                if (combatController.IsStunned)
+                {
+                    slashSkillText.text = $"<b>[M1 / F] CLAW SLASH</b>  <color=#00D4FF>[EMP LOCKED {combatController.StunRemaining:0.0}s]</color>";
+                }
+                else if (combatController.SlashCooldownRemaining > 0f)
                 {
                     slashSkillText.text = $"<b>[M1 / F] CLAW SLASH</b>  <color=#FFAA00>[{combatController.SlashCooldownRemaining:0.0}s]</color>";
                 }
@@ -153,7 +157,11 @@ namespace TheLastSignal.UI
             // 4. Update Skill 2 (Shadow Dash)
             if (dashSkillText != null)
             {
-                if (combatController.DashCooldownRemaining > 0f)
+                if (combatController.IsStunned)
+                {
+                    dashSkillText.text = $"<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00D4FF>[EMP LOCKED {combatController.StunRemaining:0.0}s]</color>";
+                }
+                else if (combatController.DashCooldownRemaining > 0f)
                 {
                     dashSkillText.text = $"<b>[M2 / SPACE] SHADOW DASH</b>  <color=#FFAA00>[{combatController.DashCooldownRemaining:0.0}s]</color>";
                 }

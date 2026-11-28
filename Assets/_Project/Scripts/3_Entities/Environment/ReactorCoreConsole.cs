@@ -95,7 +95,21 @@ namespace TheLastSignal.Entities.Environment
                 return false;
             }
 
-            return GameManager.Instance == null || GameManager.Instance.CurrentState == GameSessionState.Gameplay;
+            if (GameManager.Instance != null)
+            {
+                if (GameManager.Instance.CurrentState != GameSessionState.Gameplay)
+                {
+                    return false;
+                }
+
+                // Do not allow Reactor Core console to jump straight to Evacuation before required machines are repaired (F-08)
+                if (GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         public override bool CanInteract(PlayerController player)

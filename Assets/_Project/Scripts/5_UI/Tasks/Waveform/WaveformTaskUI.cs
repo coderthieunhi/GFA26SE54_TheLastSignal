@@ -115,7 +115,16 @@ namespace TheLastSignal.UI.Tasks
             EnsureAudioSources();
             GenerateProceduralAudio();
             EnsureUpgradedVisuals();
+            BindControlListeners();
 
+            if (rootPanel != null)
+            {
+                rootPanel.SetActive(false);
+            }
+        }
+
+        private void BindControlListeners()
+        {
             if (closeButton != null)
             {
                 closeButton.onClick.RemoveAllListeners();
@@ -156,11 +165,6 @@ namespace TheLastSignal.UI.Tasks
             {
                 ampPlusButton.onClick.RemoveAllListeners();
                 ampPlusButton.onClick.AddListener(() => StepAmplitude(0.05f));
-            }
-
-            if (rootPanel != null)
-            {
-                rootPanel.SetActive(false);
             }
         }
 
@@ -261,11 +265,7 @@ namespace TheLastSignal.UI.Tasks
                 headerText.text = $"RADIO FREQUENCY SYNCHRONIZER // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}";
             }
 
-            if (closeButton != null)
-            {
-                closeButton.onClick.RemoveAllListeners();
-                closeButton.onClick.AddListener(CloseMinigame);
-            }
+            BindControlListeners();
 
             if (rootPanel != null)
             {
@@ -710,11 +710,7 @@ namespace TheLastSignal.UI.Tasks
             lockStatusText = statTxt;
             if (leds != null) lockIndicatorLeds = leds;
 
-            if (closeButton != null)
-            {
-                closeButton.onClick.RemoveAllListeners();
-                closeButton.onClick.AddListener(CloseMinigame);
-            }
+            BindControlListeners();
 
             EnsureAudioSources();
             GenerateProceduralAudio();
@@ -876,7 +872,7 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instTxt = instGo.GetComponent<TextMeshProUGUI>();
-            instTxt.text = "Tune Frequency [A / D] and Amplitude [W / S] to align signal with Carrier Wave";
+            instTxt.text = "Tune Frequency [A / D / Slider] and Amplitude [W / S / Slider] to align signal with Carrier Wave";
             instTxt.fontSize = 15;
             instTxt.alignment = TextAlignmentOptions.Center;
             instTxt.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -1204,17 +1200,19 @@ namespace TheLastSignal.UI.Tasks
             slider.minValue = min;
             slider.maxValue = max;
             slider.direction = Slider.Direction.LeftToRight;
+            slider.navigation = new Navigation { mode = Navigation.Mode.None };
 
             // Background track
             GameObject bgGo = new GameObject("Background", typeof(RectTransform), typeof(Image));
             bgGo.transform.SetParent(sliderGo.transform, false);
             RectTransform bgRect = bgGo.GetComponent<RectTransform>();
-            bgRect.anchorMin = new Vector2(0f, 0.25f);
-            bgRect.anchorMax = new Vector2(1f, 0.75f);
+            bgRect.anchorMin = new Vector2(0f, 0.20f);
+            bgRect.anchorMax = new Vector2(1f, 0.80f);
             bgRect.offsetMin = Vector2.zero;
             bgRect.offsetMax = Vector2.zero;
             Image bgImg = bgGo.GetComponent<Image>();
             bgImg.color = new Color(0.08f, 0.12f, 0.16f, 1f);
+            bgImg.raycastTarget = true;
 
             // Fill Area
             GameObject fillArea = new GameObject("Fill Area", typeof(RectTransform));
@@ -1231,6 +1229,7 @@ namespace TheLastSignal.UI.Tasks
             fRect.sizeDelta = Vector2.zero;
             Image fImg = fill.GetComponent<Image>();
             fImg.color = fillColor;
+            fImg.raycastTarget = false;
             slider.fillRect = fRect;
 
             // Handle Slide Area
@@ -1245,9 +1244,10 @@ namespace TheLastSignal.UI.Tasks
             GameObject handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
             handle.transform.SetParent(handleArea.transform, false);
             RectTransform hRect = handle.GetComponent<RectTransform>();
-            hRect.sizeDelta = new Vector2(18f, size.y + 6f);
+            hRect.sizeDelta = new Vector2(20f, size.y + 8f);
             Image hImg = handle.GetComponent<Image>();
             hImg.color = handleColor;
+            hImg.raycastTarget = true;
             slider.handleRect = hRect;
             slider.targetGraphic = hImg;
 

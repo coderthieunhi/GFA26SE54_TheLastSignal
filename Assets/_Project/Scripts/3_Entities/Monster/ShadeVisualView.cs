@@ -19,6 +19,7 @@ namespace TheLastSignal.Entities.Monster
     public class ShadeVisualView : MonoBehaviour
     {
         private PlayerController controller;
+        private ShadeStunState stunState;
         private SpriteRenderer bodyRenderer;
         private AudioSource audioSource;
 
@@ -61,6 +62,7 @@ namespace TheLastSignal.Entities.Monster
         private void Awake()
         {
             controller = GetComponent<PlayerController>();
+            stunState = GetComponent<ShadeStunState>();
             baseScale = transform.localScale.sqrMagnitude > 0.0001f ? transform.localScale : Vector3.one;
             bodyRenderer = GetComponentInChildren<SpriteRenderer>();
             if (bodyRenderer != null)
@@ -78,6 +80,85 @@ namespace TheLastSignal.Entities.Monster
 
             LoadShadeSprites();
             EnsureEyesHierarchy();
+
+            if (stunState != null)
+            {
+                stunState.OnStunApplied += HandleEmpStunApplied;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (stunState != null)
+            {
+                stunState.OnStunApplied -= HandleEmpStunApplied;
+            }
+        }
+
+        private void HandleEmpStunApplied(float durationSeconds)
+        {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
+            if (audioSource != null)
+            {
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetEmpStunClip(), 0.90f);
+            }
+
+            StartCoroutine(EmpSparkBurstRoutine(durationSeconds));
+        }
+
+        private IEnumerator EmpSparkBurstRoutine(float durationSeconds)
+        {
+            float elapsed = 0f;
+            float nextSparkTime = 0f;
+
+            while (elapsed < durationSeconds && stunState != null && stunState.IsStunned)
+            {
+                elapsed += Time.deltaTime;
+                if (elapsed >= nextSparkTime)
+                {
+                    nextSparkTime = elapsed + UnityEngine.Random.Range(0.14f, 0.26f);
+                    SpawnEmpSpark();
+                }
+                yield return null;
+            }
+        }
+
+        private void SpawnEmpSpark()
+        {
+            GameObject sparkGo = new GameObject("FX_EMP_Spark");
+            Vector2 jitter = UnityEngine.Random.insideUnitCircle * 0.45f;
+            sparkGo.transform.position = (Vector2)transform.position + new Vector2(jitter.x, jitter.y + 0.25f);
+            sparkGo.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.35f, 0.65f);
+
+            SpriteRenderer sr = sparkGo.AddComponent<SpriteRenderer>();
+            sr.sprite = cachedBurstFx != null ? cachedBurstFx : GetClawSlashFallbackSprite();
+            sr.sortingLayerName = "Characters";
+            sr.sortingOrder = 16;
+            sr.color = new Color(0.15f, 0.92f, 1.0f, 0.9f);
+
+            StartCoroutine(FadeBurstCoroutine(sparkGo, sr));
+        }
+
+        private IEnumerator FadeBurstCoroutine(GameObject go, SpriteRenderer sr)
+        {
+            float duration = 0.28f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                if (go == null || sr == null) yield break;
+                elapsed += Time.deltaTime;
+                float t = elapsed / duration;
+                Color c = sr.color;
+                c.a = Mathf.Lerp(0.85f, 0f, t);
+                sr.color = c;
+                go.transform.localScale = Vector3.Lerp(Vector3.one * 0.8f, Vector3.one * 1.5f, t);
+                yield return null;
+            }
+            if (go != null) Destroy(go);
         }
 
         private void OnDisable()
@@ -384,12 +465,15 @@ namespace TheLastSignal.Entities.Monster
                 Vector2 facing = (isDashingVisual || skillPoseTimer > 0f) ? skillPoseDir : rawFacing;
                 redEyesObject.transform.localPosition = new Vector3(facing.x * 0.14f, 0.38f + (facing.y * 0.08f), -0.05f);
 
-                // Menacing pulsing predator eye glow (dims when EMP stunned)
-                float pulse = 0.80f + (0.20f * Mathf.Sin(Time.time * 7f));
+                // Menacing pulsing predator eye glow (short-circuits/dims when EMP stunned)
+                bool isStunned = aiStunnedVisual || (stunState != null && stunState.IsStunned);
+                float pulse = isStunned
+                    ? (Mathf.Sin(Time.time * 42f) > 0f ? 0.25f : 0.05f)
+                    : (0.80f + (0.20f * Mathf.Sin(Time.time * 7f)));
                 if (predatorEyeLight != null)
                 {
                     float dirFactor = facing.y > 0.5f ? 0.45f : 0.80f;
-                    float stunDim = aiStunnedVisual ? 0.25f : 1.0f;
+                    float stunDim = isStunned ? 0.25f : 1.0f;
                     predatorEyeLight.intensity = dirFactor * pulse * activeEyeIntensityScale * stunDim;
                 }
             }
@@ -437,11 +521,12 @@ namespace TheLastSignal.Entities.Monster
                 }
             }
 
-            // Preserve active skill tint/transparency or EMP stun flicker
-            if (aiStunnedVisual && !isDashingVisual)
+            // Preserve active skill tint/transparency or electric cyan flicker when EMP stunned
+            bool isStunnedVisual = aiStunnedVisual || (stunState != null && stunState.IsStunned);
+            if (isStunnedVisual && !isDashingVisual)
             {
-                float flash = Mathf.PingPong(Time.time * 10f, 1f);
-                bodyRenderer.color = Color.Lerp(new Color(0.45f, 0.85f, 1.0f, 1f), Color.white, flash);
+                float spark = 0.5f + 0.5f * Mathf.Sin(Time.time * 36f);
+                bodyRenderer.color = Color.Lerp(new Color(0.25f, 0.90f, 1.0f, 1f), Color.white, spark * 0.65f);
             }
             else
             {

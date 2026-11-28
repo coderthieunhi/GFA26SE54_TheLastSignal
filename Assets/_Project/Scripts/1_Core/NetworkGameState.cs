@@ -1,8 +1,10 @@
+using System;
 using Unity.Netcode;
 using UnityEngine;
 using TheLastSignal.Systems.Monster;
 using TheLastSignal.Systems.Objectives;
 using TheLastSignal.Core.EventBus;
+using TheLastSignal.Entities;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Player;
 
@@ -65,7 +67,17 @@ namespace TheLastSignal.Core
         private readonly NetworkVariable<float> networkEvacuationSeconds = new NetworkVariable<float>(
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<int> networkRepairedMachines = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private readonly NetworkVariable<int> networkRequiredRepairs = new NetworkVariable<int>(
+            6, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         private ReactorCoreConsole reactorConsoleCache;
+
+        public int RepairedMachinesCount => networkRepairedMachines.Value;
+        public int RequiredRepairs => networkRequiredRepairs.Value;
+        public event Action<int, int> OnRepairProgressChanged;
 
         public override void OnNetworkSpawn()
         {
@@ -80,6 +92,8 @@ namespace TheLastSignal.Core
             networkObjectivePhase.OnValueChanged += HandleObjectiveChanged;
             networkObjectiveStatus.OnValueChanged += HandleObjectiveChanged;
             networkEvacuationSeconds.OnValueChanged += HandleEvacuationSecondsChanged;
+            networkRepairedMachines.OnValueChanged += HandleRepairProgressChanged;
+            networkRequiredRepairs.OnValueChanged += HandleRepairProgressChanged;
 
             if (!IsServer)
             {
@@ -89,6 +103,7 @@ namespace TheLastSignal.Core
                 GameManager.Instance?.ApplyReplicatedSessionState(networkSessionState.Value);
                 GameManager.Instance?.ApplyReplicatedObjective(networkObjectivePhase.Value, networkObjectiveStatus.Value);
                 GameManager.Instance?.ApplyReplicatedEvacuationSeconds(networkEvacuationSeconds.Value);
+                GameManager.Instance?.ApplyReplicatedRepairProgress(networkRepairedMachines.Value, networkRequiredRepairs.Value);
                 ResolveReactorConsole()?.ApplyNetworkActivation(networkReactorActivated.Value);
             }
         }
@@ -102,6 +117,8 @@ namespace TheLastSignal.Core
             networkObjectivePhase.OnValueChanged -= HandleObjectiveChanged;
             networkObjectiveStatus.OnValueChanged -= HandleObjectiveChanged;
             networkEvacuationSeconds.OnValueChanged -= HandleEvacuationSecondsChanged;
+            networkRepairedMachines.OnValueChanged -= HandleRepairProgressChanged;
+            networkRequiredRepairs.OnValueChanged -= HandleRepairProgressChanged;
 
             if (Instance == this)
             {
@@ -143,11 +160,84 @@ namespace TheLastSignal.Core
 
             if (state == GameSessionState.GameStart)
             {
-                // A new session is starting: the reactor must not still read "activated" from a
-                // previous run (this mirrors ReactorCoreConsole.ResetConsole(), which the Host's own
-                // local copy also runs off this same GameStart transition via onGameSessionStateChanged).
+                // A new session is starting: reset reactor & shared machine repair progress
                 networkReactorActivated.Value = false;
+                networkRepairedMachines.Value = 0;
+                if (GameManager.Instance != null)
+                {
+                    networkRequiredRepairs.Value = Mathf.Max(1, GameManager.Instance.RequiredRepairs);
+                }
             }
+        }
+
+        /// <summary>
+        /// Server-only: replicates the shared repaired machines counter to all peers (F-08).
+        /// </summary>
+        public void ServerSetRepairProgress(int repaired, int required)
+        {
+            if (!IsServer)
+            {
+                return;
+            }
+
+            networkRequiredRepairs.Value = Mathf.Max(1, required);
+            networkRepairedMachines.Value = Mathf.Max(0, repaired);
+            OnRepairProgressChanged?.Invoke(networkRepairedMachines.Value, networkRequiredRepairs.Value);
+        }
+
+        /// <summary>
+        /// Client entry point when a living Survivor steps onto an unlocked Emergency Exit.
+        /// Validates on the Host that exits are unlocked, requester is a living Survivor (not Shade/Downed),
+        /// and is actually near an ExitZone before awarding Survivor Victory.
+        /// </summary>
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        public void RequestExitExtractionRpc(Vector3 claimedExitPos, RpcParams rpcParams = default)
+        {
+            if (GameManager.Instance == null || !GameManager.Instance.AreEmergencyExitsUnlocked)
+            {
+                return;
+            }
+
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient client)
+                || client.PlayerObject == null)
+            {
+                return;
+            }
+
+            PlayerController player = client.PlayerObject.GetComponent<PlayerController>();
+            if (player == null || player.IsMonster)
+            {
+                Debug.LogWarning($"[NetworkGameState] Rejected exit extraction from client {senderId}: not a Survivor.");
+                return;
+            }
+
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                Debug.LogWarning($"[NetworkGameState] Rejected exit extraction from client {senderId}: Downed/Dead.");
+                return;
+            }
+
+            // Validate sender is genuinely touching an ExitZone on the server
+            ExitZone[] exits = FindObjectsByType<ExitZone>(FindObjectsInactive.Exclude);
+            bool nearAnyExit = false;
+            for (int i = 0; i < exits.Length; i++)
+            {
+                if (exits[i] == null) continue;
+                if (((Vector2)player.transform.position - (Vector2)exits[i].transform.position).sqrMagnitude <= 12.0f)
+                {
+                    nearAnyExit = true;
+                    break;
+                }
+            }
+
+            if (!nearAnyExit)
+            {
+                Debug.LogWarning($"[NetworkGameState] Rejected exit extraction from client {senderId}: player not near any ExitZone.");
+                return;
+            }
+
+            GameManager.Instance.NotifySurvivorEscaped(player);
         }
 
         /// <summary>
@@ -196,6 +286,12 @@ namespace TheLastSignal.Core
 
             if (GameManager.Instance == null || GameManager.Instance.CurrentState != GameSessionState.Gameplay)
             {
+                return;
+            }
+
+            if (GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+            {
+                Debug.LogWarning($"[NetworkGameState] Rejected reactor activation: repairs {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} incomplete.");
                 return;
             }
 
@@ -322,6 +418,15 @@ namespace TheLastSignal.Core
             }
 
             GameManager.Instance?.ApplyReplicatedEvacuationSeconds(current);
+        }
+
+        private void HandleRepairProgressChanged(int previous, int current)
+        {
+            OnRepairProgressChanged?.Invoke(networkRepairedMachines.Value, networkRequiredRepairs.Value);
+            if (!IsServer)
+            {
+                GameManager.Instance?.ApplyReplicatedRepairProgress(networkRepairedMachines.Value, networkRequiredRepairs.Value);
+            }
         }
     }
 }
