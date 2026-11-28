@@ -787,13 +787,15 @@ namespace TheLastSignal.UI
             placeholderText.text = "Nhấn [ENTER] để nhập tin nhắn...";
             placeholderText.alignment = TextAlignmentOptions.MidlineLeft;
 
+            inputGo.SetActive(false);
             inputField = inputGo.AddComponent<TMP_InputField>();
-            if (runtimeUiFont != null) inputField.fontAsset = runtimeUiFont;
             inputField.textViewport = textAreaRt;
             inputField.textComponent = inputText;
             inputField.placeholder = placeholderText;
+            if (runtimeUiFont != null) inputField.fontAsset = runtimeUiFont;
             inputField.characterLimit = 120;
             inputField.lineType = TMP_InputField.LineType.SingleLine;
+            inputGo.SetActive(true);
         }
 
         private Sprite GetOrCreateWhitePixelSprite()
@@ -828,7 +830,10 @@ namespace TheLastSignal.UI
 
             GameObject uiGo = new GameObject("SurvivorChatUI");
             SurvivorChatUI created = uiGo.AddComponent<SurvivorChatUI>();
-            created.EnsureCanvasAndHierarchy();
+            if (created != null && created.chatRoot == null)
+            {
+                created.EnsureCanvasAndHierarchy();
+            }
             return created;
         }
     }
