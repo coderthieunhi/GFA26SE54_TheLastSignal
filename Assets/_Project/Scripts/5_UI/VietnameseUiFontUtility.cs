@@ -13,11 +13,40 @@ namespace TheLastSignal.UI
     public static class VietnameseUiFontUtility
     {
         private static TMP_FontAsset cachedSharedFont;
+        private static Texture2D cachedWhiteTex;
+        private static Sprite cachedWhiteSprite;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticCache()
         {
             cachedSharedFont = null;
+            cachedWhiteSprite = null;
+            cachedWhiteTex = null;
+        }
+
+        /// <summary>
+        /// Returns a shared 4x4 white Sprite so procedurally-built Image.Type.Filled bars
+        /// respect fillAmount properly (Unity ignores fillAmount when Image.sprite is null).
+        /// </summary>
+        public static Sprite GetSolidWhiteSprite()
+        {
+            if (cachedWhiteSprite != null)
+            {
+                return cachedWhiteSprite;
+            }
+
+            const HideFlags flags = HideFlags.DontSave | HideFlags.DontUnloadUnusedAsset;
+            cachedWhiteTex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            cachedWhiteTex.hideFlags = flags;
+            Color32 white = new Color32(255, 255, 255, 255);
+            Color32[] pixels = new Color32[16];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = white;
+            cachedWhiteTex.SetPixels32(pixels);
+            cachedWhiteTex.Apply();
+
+            cachedWhiteSprite = Sprite.Create(cachedWhiteTex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+            cachedWhiteSprite.hideFlags = flags;
+            return cachedWhiteSprite;
         }
 
         public static bool IsValid(TMP_FontAsset font)
@@ -51,8 +80,8 @@ namespace TheLastSignal.UI
         }
 
         /// <summary>
-        /// Repairs any TMP_Text components under root whose font is missing or had its dynamic
-        /// atlas texture unloaded between Play Mode sessions (when Domain Reload is disabled).
+        /// Repairs any TMP_Text components under root whose font is missing, unloaded, or lacks glyphs
+        /// for non-ASCII / Vietnamese text currently assigned to it.
         /// </summary>
         public static void EnsureValidFonts(GameObject root)
         {
@@ -63,7 +92,17 @@ namespace TheLastSignal.UI
             {
                 TMP_Text t = texts[i];
                 if (t == null) continue;
-                if (!IsValid(t.font))
+                bool needsShared = !IsValid(t.font);
+                if (!needsShared && ContainsNonAscii(t.text))
+                {
+                    if (fallback == null) fallback = GetSharedFont();
+                    if (fallback != null && t.font != fallback)
+                    {
+                        needsShared = true;
+                    }
+                }
+
+                if (needsShared)
                 {
                     if (fallback == null) fallback = GetSharedFont();
                     if (fallback != null)
@@ -72,6 +111,16 @@ namespace TheLastSignal.UI
                     }
                 }
             }
+        }
+
+        private static bool ContainsNonAscii(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] > 127) return true;
+            }
+            return false;
         }
 
         private static void PreserveFontResources(TMP_FontAsset font)

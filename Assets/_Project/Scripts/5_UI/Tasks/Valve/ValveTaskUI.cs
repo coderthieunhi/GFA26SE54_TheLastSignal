@@ -411,6 +411,10 @@ namespace TheLastSignal.UI.Tasks
 
             if (rootPanel != null)
             {
+                if (stabilizationBar != null && stabilizationBar.sprite == null)
+                {
+                    stabilizationBar.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
+                }
                 rootPanel.SetActive(true);
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
@@ -814,7 +818,7 @@ namespace TheLastSignal.UI.Tasks
                 cptRect.sizeDelta = Vector2.zero;
                 cptRect.anchoredPosition = Vector2.zero;
                 TextMeshProUGUI cptText = ctrlTextT.GetComponent<TextMeshProUGUI>();
-                cptText.text = "◄ <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> ►\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>";
+                cptText.text = "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>";
                 cptText.fontSize = 12;
                 cptText.lineSpacing = 10;
                 cptText.alignment = TextAlignmentOptions.Center;
@@ -1464,7 +1468,7 @@ namespace TheLastSignal.UI.Tasks
             cptRect.sizeDelta = Vector2.zero;
             cptRect.anchoredPosition = Vector2.zero;
             TextMeshProUGUI cptText = cpTextGo.GetComponent<TextMeshProUGUI>();
-            cptText.text = "◄ <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> ►\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>";
+            cptText.text = "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>";
             cptText.fontSize = 12;
             cptText.lineSpacing = 10;
             cptText.alignment = TextAlignmentOptions.Center;
@@ -1518,6 +1522,7 @@ namespace TheLastSignal.UI.Tasks
             bFillRect.anchorMax = Vector2.one;
             bFillRect.sizeDelta = Vector2.zero;
             Image barFillImg = barFillGo.GetComponent<Image>();
+            barFillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             barFillImg.type = Image.Type.Filled;
             barFillImg.fillMethod = Image.FillMethod.Horizontal;
             barFillImg.fillOrigin = 0;

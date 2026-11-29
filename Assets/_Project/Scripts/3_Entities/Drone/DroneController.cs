@@ -101,6 +101,8 @@ namespace TheLastSignal.Entities.Drone
         private readonly List<RadarPingData> detectedEntities = new List<RadarPingData>();
         private float previousOperatorHealth = -1f;
         private float networkSyncTimer = 0f;
+        private float lastTeamHostileRevealTime = -10f;
+        private const float TEAM_HOSTILE_REVEAL_COOLDOWN = 3.6f;
         private const float NETWORK_SYNC_INTERVAL = 0.05f; // 20 Hz sync rate
 
         // Offline / client prediction tracking
@@ -1131,6 +1133,25 @@ namespace TheLastSignal.Entities.Drone
             }
 
             OnRadarSweep?.Invoke(detectedEntities);
+
+            // Passive Team Synergy: Drone Operator automatically shares detected Shade location with the whole squad
+            if (currentOperator != null && (!IsNetworkSessionActive || currentOperator.IsOwner) &&
+                Time.unscaledTime - lastTeamHostileRevealTime >= TEAM_HOSTILE_REVEAL_COOLDOWN)
+            {
+                for (int i = 0; i < detectedEntities.Count; i++)
+                {
+                    if (detectedEntities[i].IsHostile)
+                    {
+                        lastTeamHostileRevealTime = Time.unscaledTime;
+                        currentOperator.SendTacticalPing(
+                            detectedEntities[i].WorldPosition,
+                            TacticalPingType.Threat,
+                            "DRONE",
+                            3.5f);
+                        break;
+                    }
+                }
+            }
         }
 
         private void SyncNetworkState()

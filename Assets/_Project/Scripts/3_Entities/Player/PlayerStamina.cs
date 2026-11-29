@@ -85,5 +85,35 @@ namespace TheLastSignal.Entities.Player
                 offlineCurrent = capacity;
             }
         }
+
+        /// <summary>
+        /// Server-authoritative (and offline fallback) stamina consumption/regeneration tick for sprinting.
+        /// Preserves initial capacity assignment behavior cleanly.
+        /// </summary>
+        public void TickSprint(bool isSprinting, float deltaTime, float drainPerSec = 16f, float regenPerSec = 10.5f)
+        {
+            if (deltaTime <= 0f) return;
+
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer) return;
+
+                float maxVal = Mathf.Max(1f, maxStamina.Value);
+                float next = isSprinting
+                    ? Mathf.Max(0f, currentStamina.Value - (drainPerSec * deltaTime))
+                    : Mathf.Min(maxVal, currentStamina.Value + (regenPerSec * deltaTime));
+                if (!Mathf.Approximately(next, currentStamina.Value))
+                {
+                    currentStamina.Value = next;
+                }
+            }
+            else
+            {
+                float maxVal = Mathf.Max(1f, offlineMax);
+                offlineCurrent = isSprinting
+                    ? Mathf.Max(0f, offlineCurrent - (drainPerSec * deltaTime))
+                    : Mathf.Min(maxVal, offlineCurrent + (regenPerSec * deltaTime));
+            }
+        }
     }
 }

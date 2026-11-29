@@ -216,6 +216,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
 
             PlaySfx(intermissionBeepClip);

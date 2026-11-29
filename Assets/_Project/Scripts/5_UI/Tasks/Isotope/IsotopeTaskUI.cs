@@ -48,7 +48,7 @@ namespace TheLastSignal.UI.Tasks
         public const int MaxAttempts = 5;
         public const int IsotopePoolSize = 6;
 
-        public static readonly string[] IsotopeSymbols = { "α", "β", "γ", "Ω", "Δ", "Σ" };
+        public static readonly string[] IsotopeSymbols = { "Al", "Be", "Ga", "Om", "De", "Si" };
         public static readonly string[] IsotopeNames   = { "ALPHA", "BETA", "GAMMA", "OMEGA", "DELTA", "SIGMA" };
         public static readonly Color[] IsotopeColors  = 
         {
@@ -123,6 +123,7 @@ namespace TheLastSignal.UI.Tasks
         private bool isFinished = false;
         private bool subTaskReported = false;
         private bool isLockoutPurging = false;
+        private bool isEvaluating = false;
         private float purgeCooldownTimer = 0f;
         private const float PurgeCooldownDuration = 2.5f;
 
@@ -306,7 +307,7 @@ namespace TheLastSignal.UI.Tasks
 
         private void InsertIsotope(int isoIndex)
         {
-            if (currentAttemptIndex >= MaxAttempts) return;
+            if (isFinished || isLockoutPurging || isEvaluating || currentAttemptIndex >= MaxAttempts) return;
             AttemptRow row = rows[currentAttemptIndex];
 
             // If current row already has 4 isotopes, replace the last one or wrap
@@ -332,7 +333,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void ClearCurrentSlot()
         {
-            if (isFinished || isLockoutPurging || currentAttemptIndex >= MaxAttempts) return;
+            if (isFinished || isLockoutPurging || isEvaluating || currentAttemptIndex >= MaxAttempts) return;
             AttemptRow row = rows[currentAttemptIndex];
 
             // If current slot is filled, clear it; otherwise step back and clear
@@ -383,8 +384,9 @@ namespace TheLastSignal.UI.Tasks
 
         public void SubmitAttempt()
         {
-            if (isFinished || isLockoutPurging || currentAttemptIndex >= MaxAttempts) return;
+            if (isFinished || isLockoutPurging || isEvaluating || currentAttemptIndex >= MaxAttempts) return;
             AttemptRow row = rows[currentAttemptIndex];
+            if (row.isEvaluated) return;
 
             // Check if all 4 slots are filled
             for (int i = 0; i < CodeLength; i++)
@@ -403,6 +405,7 @@ namespace TheLastSignal.UI.Tasks
 
         private IEnumerator EvaluateAttemptRoutine(AttemptRow row)
         {
+            isEvaluating = true;
             row.isEvaluated = true;
 
             // Direct 1-to-1 Positional Sensor Feedback!
@@ -476,6 +479,7 @@ namespace TheLastSignal.UI.Tasks
             // Check Win Condition: 4 Green Pins
             if (greenCount == CodeLength)
             {
+                isEvaluating = false;
                 TriggerDecryptionSuccess();
                 yield break;
             }
@@ -483,6 +487,7 @@ namespace TheLastSignal.UI.Tasks
             // Check Loss Condition: Max attempts reached
             if (currentAttemptIndex >= MaxAttempts - 1)
             {
+                isEvaluating = false;
                 TriggerPurgeFailure();
                 yield break;
             }
@@ -490,6 +495,7 @@ namespace TheLastSignal.UI.Tasks
             // Advance to next attempt row
             currentAttemptIndex++;
             currentSlotIndex = 0;
+            isEvaluating = false;
             UpdateActiveSlotOutlines();
             UpdateSubmitButtonState();
         }
@@ -571,6 +577,15 @@ namespace TheLastSignal.UI.Tasks
         {
             isLockoutPurging = true;
             purgeCooldownTimer = PurgeCooldownDuration;
+
+            if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                    activePlayer.transform.position,
+                    12f,
+                    true,
+                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+            }
 
             PlayPurgeAlarm();
 
@@ -729,6 +744,7 @@ namespace TheLastSignal.UI.Tasks
             isFinished = false;
             subTaskReported = false;
             isLockoutPurging = false;
+            isEvaluating = false;
             purgeCooldownTimer = 0f;
 
             if (activePlayer != null)
@@ -809,6 +825,7 @@ namespace TheLastSignal.UI.Tasks
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            isEvaluating = false;
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -1296,6 +1313,7 @@ namespace TheLastSignal.UI.Tasks
             bfillRect.offsetMin = new Vector2(2, 2);
             bfillRect.offsetMax = new Vector2(-2, -2);
             Image barFillImg = barFillGo.GetComponent<Image>();
+            barFillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             barFillImg.type = Image.Type.Filled;
             barFillImg.fillMethod = Image.FillMethod.Horizontal;
             barFillImg.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -1337,9 +1355,9 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
             legTxt.text = "<b>SENSOR DIAGNOSTIC RESPONSE:</b>\n" +
-                          "<color=#00FF7F>● GREEN PIN</color> : Valid isotope in EXACT slot\n" +
-                          "<color=#FFD700>● YELLOW PIN</color>: Valid isotope in WRONG slot\n" +
-                          "<color=#607080>○ DARK PIN</color>  : Isotope NOT present in code";
+                          "<color=#00FF7F>[G] GREEN PIN</color> : Valid isotope in EXACT slot\n" +
+                          "<color=#FFD700>[Y] YELLOW PIN</color>: Valid isotope in WRONG slot\n" +
+                          "<color=#607080>[X] DARK PIN</color>  : Isotope NOT present in code";
             legTxt.fontSize = 13;
             legTxt.lineSpacing = 14f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
@@ -1365,10 +1383,10 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
             ctrlTxt.text = "<b>DECRYPTION CONTROLS:</b>\n" +
-                           "• <b>[1 - 6]</b>: Insert Isotope (or click buttons below)\n" +
-                           "• <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
-                           "• <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
-                           "• <b>[ESC / CLICK X]</b>: Emergency Disengage & Close";
+                           "- <b>[1 - 6]</b>: Insert Isotope (or click buttons below)\n" +
+                           "- <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
+                           "- <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
+                           "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close";
             ctrlTxt.fontSize = 12.5f;
             ctrlTxt.lineSpacing = 14f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);

@@ -422,6 +422,10 @@ namespace TheLastSignal.Entities.Monster
 
             // Compute desired NavMesh speed and destination
             float baseSpeed = (state == MonsterState.Stalk || state == MonsterState.Attack ? stalkSpeed : lurkSpeed) * externalSpeedMultiplier;
+            if (isEvacuation)
+            {
+                baseSpeed *= 1.10f; // High-tension evacuation boost
+            }
             if (inSafeZone)
             {
                 baseSpeed *= safeZoneDebuffMultiplier;
@@ -1017,6 +1021,21 @@ namespace TheLastSignal.Entities.Monster
             isPerformingAction = false;
             isDashing = false;
             actionCoroutine = null;
+        }
+
+        /// <summary>
+        /// Draws the AI Shade toward a localized sound event (sprint footsteps, door toggle, minigame fault)
+        /// when not currently stunned, repelled, or actively maintaining visual line-of-sight on a victim.
+        /// </summary>
+        public void InvestigateNoise(Vector2 noiseWorldPos, float durationSeconds = 4.8f)
+        {
+            if (IsNetworkSessionActive || fsm == null || IsStunned || repelTimer > 0f) return;
+            if (ShouldPauseAI() || isPerformingAction) return;
+
+            if (fsm.CurrentState == MonsterState.Attack) return;
+
+            fsm.SetLastKnownTarget(noiseWorldPos, durationSeconds);
+            repathTimer = 0f;
         }
     }
 }

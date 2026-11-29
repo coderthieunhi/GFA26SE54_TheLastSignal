@@ -560,6 +560,14 @@ namespace TheLastSignal.UI.Tasks
                 tripCooldownTimer = TripCooldownDuration;
                 PlaySparkZap();
                 StartCoroutine(FlashOverloadRoutine(trippedCell));
+                if (activePlayer != null)
+                {
+                    TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                        activePlayer.transform.position,
+                        11f,
+                        true,
+                        new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                }
             }
 
             // Cut all conduit power while breaker is tripped
@@ -1613,6 +1621,7 @@ namespace TheLastSignal.UI.Tasks
             bfillRect.offsetMin = new Vector2(2, 2);
             bfillRect.offsetMax = new Vector2(-2, -2);
             Image barFillImg = barFillGo.GetComponent<Image>();
+            barFillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             barFillImg.type = Image.Type.Filled;
             barFillImg.fillMethod = Image.FillMethod.Horizontal;
             barFillImg.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -1654,10 +1663,10 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
             legTxt.text = "<b>SCHEMATIC LEGEND:</b>\n" +
-                          "<color=#00F0FF>[│] STRAIGHT</color>    <color=#00F0FF>[└] CORNER (90°)</color>\n" +
-                          "<color=#00F0FF>[┴] TEE (3-WAY)</color>  <color=#00F0FF>[┼] CROSS (4-WAY)</color>\n" +
-                          "<color=#FF3333><b>[!] OVERLOAD CAPACITOR (TRIPS BREAKER)</b></color>";
-            legTxt.fontSize = 11;
+                          "<color=#00F0FF>[ | ] STRAIGHT</color>   <color=#00F0FF>[ L ] CORNER (90°)</color>\n" +
+                          "<color=#00F0FF>[ T ] TEE (3-WAY)</color>  <color=#00F0FF>[ + ] CROSS (4-WAY)</color>\n" +
+                          "<color=#FF3333><b>[ ! ] OVERLOAD CAPACITOR (TRIPS BREAKER)</b></color>";
+            legTxt.fontSize = 12f;
             legTxt.lineSpacing = 12f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
@@ -1682,11 +1691,11 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
             ctrlTxt.text = "<b>ACTUATOR CONTROLS:</b>\n" +
-                           "• <b>[L-CLICK / SPACE / E]</b>: Rotate Conduit 90° CW\n" +
-                           "• <b>[R-CLICK / Q]</b>: Rotate Conduit 90° CCW\n" +
-                           "• <b>[ARROWS / WASD]</b>: Navigate Grid Matrix\n" +
-                           "• <b>[ESC]</b>: Emergency Disengage & Close";
-            ctrlTxt.fontSize = 10.5f;
+                           "- <b>[L-CLICK / SPACE / E]</b>: Rotate Conduit 90° CW\n" +
+                           "- <b>[R-CLICK / Q]</b>: Rotate Conduit 90° CCW\n" +
+                           "- <b>[ARROWS / WASD]</b>: Navigate Grid Matrix\n" +
+                           "- <b>[ESC]</b>: Emergency Disengage & Close";
+            ctrlTxt.fontSize = 11.5f;
             ctrlTxt.lineSpacing = 10f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 

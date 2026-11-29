@@ -319,8 +319,8 @@ namespace TheLastSignal.UI.Tasks
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb == null) return;
 
-            float freqStep = 1.6f * Time.deltaTime;
-            float ampStep = 0.5f * Time.deltaTime;
+            float freqStep = 1.2f * Time.deltaTime;
+            float ampStep = 0.45f * Time.deltaTime;
 
             bool changed = false;
 
@@ -429,8 +429,8 @@ namespace TheLastSignal.UI.Tasks
                 waveformGraphic.MatchFactor = matchFactor;
             }
 
-            // Lock tolerance window: Frequency within ~0.20 kHz, Amplitude within ~0.09 V
-            bool inLockZone = (fDiff <= 0.20f) && (aDiff <= 0.09f);
+            // Lock tolerance window: Frequency within ~0.24 kHz, Amplitude within ~0.10 V
+            bool inLockZone = (fDiff <= 0.24f) && (aDiff <= 0.10f);
 
             if (inLockZone)
             {
@@ -926,7 +926,7 @@ namespace TheLastSignal.UI.Tasks
             ch1Rect.anchoredPosition = new Vector2(-280, 122);
             ch1Rect.sizeDelta = new Vector2(260, 22);
             TextMeshProUGUI ch1Txt = ch1Go.GetComponent<TextMeshProUGUI>();
-            ch1Txt.text = "<color=#FFA026>■ CH-1: TARGET CARRIER</color>";
+            ch1Txt.text = "<color=#FFA026>[~] CH-1: TARGET CARRIER</color>";
             ch1Txt.fontSize = 12;
             ch1Txt.fontStyle = FontStyles.Bold;
             ch1Txt.alignment = TextAlignmentOptions.Left;
@@ -937,7 +937,7 @@ namespace TheLastSignal.UI.Tasks
             ch2Rect.anchoredPosition = new Vector2(280, 122);
             ch2Rect.sizeDelta = new Vector2(260, 22);
             TextMeshProUGUI ch2Txt = ch2Go.GetComponent<TextMeshProUGUI>();
-            ch2Txt.text = "<color=#00E5FF>■ CH-2: LOCAL TUNER</color>";
+            ch2Txt.text = "<color=#00E5FF>[~] CH-2: LOCAL TUNER</color>";
             ch2Txt.fontSize = 12;
             ch2Txt.fontStyle = FontStyles.Bold;
             ch2Txt.alignment = TextAlignmentOptions.Right;
@@ -1031,6 +1031,7 @@ namespace TheLastSignal.UI.Tasks
             gfillRect.offsetMin = new Vector2(2, 2);
             gfillRect.offsetMax = new Vector2(-2, -2);
             Image gfillImg = gaugeFill.GetComponent<Image>();
+            gfillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             gfillImg.type = Image.Type.Filled;
             gfillImg.fillMethod = Image.FillMethod.Horizontal;
             gfillImg.fillAmount = 0f;

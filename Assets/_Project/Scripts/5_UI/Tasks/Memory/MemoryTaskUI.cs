@@ -365,6 +365,15 @@ namespace TheLastSignal.UI.Tasks
             isShowingSequence = true;
             SetKeypadInteractable(false);
 
+            if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                    activePlayer.transform.position,
+                    9.5f,
+                    true,
+                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+            }
+
             PlayErrorSound();
 
             if (instructionText != null)

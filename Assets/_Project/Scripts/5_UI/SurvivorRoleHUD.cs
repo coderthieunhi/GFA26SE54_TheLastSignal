@@ -53,6 +53,7 @@ namespace TheLastSignal.UI
         private PlayerController localPlayer;
         private PlayerRole localRole;
         private PlayerHealth localHealth;
+        private PlayerStamina localStamina;
         private LogisticsStunAbility localStunAbility;
         private DroneController droneController;
 
@@ -432,6 +433,7 @@ namespace TheLastSignal.UI
             localPlayer = current;
             localRole = localPlayer.GetComponent<PlayerRole>();
             localHealth = localPlayer.GetComponent<PlayerHealth>();
+            localStamina = localPlayer.GetComponent<PlayerStamina>();
             localStunAbility = localPlayer.GetComponent<LogisticsStunAbility>();
 
             if (localStunAbility != null)
@@ -565,7 +567,7 @@ namespace TheLastSignal.UI
                 }
                 else
                 {
-                    statusDetailText.text = $"<color=#CBD5E1>Range: {range:0.0}m  |  Stun: {duration:0.0}s</color>";
+                    statusDetailText.text = $"<color=#CBD5E1>Range: {range:0.0}m  |  Stun: {duration:0.0}s  |  +25% Revive</color>";
                 }
             }
         }
@@ -575,13 +577,20 @@ namespace TheLastSignal.UI
             if (leftAccentBar != null) leftAccentBar.color = ColorCyan;
             if (roleTitleText != null) roleTitleText.text = "<color=#38BDF8>ENGINEER</color>";
 
-            float stamina = data != null ? data.staminaCapacity : 140f;
+            float maxStamina = localStamina != null ? localStamina.MaxStamina : (data != null ? data.staminaCapacity : 140f);
+            float curStamina = localStamina != null ? localStamina.CurrentStamina : maxStamina;
             float repairMult = data != null ? data.repairSpeedMultiplier : 1.4f;
             int bonusPct = Mathf.RoundToInt((repairMult - 1f) * 100f);
 
-            if (abilityTitleText != null) abilityTitleText.text = "<b>OVERHAUL</b>";
-            if (statusDetailText != null) statusDetailText.text = $"<color=#CBD5E1>Stamina: {stamina:0}  |  Repair: +{bonusPct}% (3 Stages)</color>";
-            if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
+            if (abilityTitleText != null) abilityTitleText.text = "<b>OVERHAUL // +SANITY AURA</b>";
+            if (statusDetailText != null) statusDetailText.text = $"<color=#CBD5E1>Repair: +{bonusPct}%  |  [Shift] Stamina: {curStamina:0}/{maxStamina:0}</color>";
+            if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
+            if (cooldownBarFill != null)
+            {
+                float ratio = maxStamina > 0.01f ? Mathf.Clamp01(curStamina / maxStamina) : 1f;
+                cooldownBarFill.fillAmount = ratio;
+                cooldownBarFill.color = ratio > 0.25f ? ColorCyan : ColorAmber;
+            }
         }
 
         private void UpdateDroneOperatorView(RoleData data)

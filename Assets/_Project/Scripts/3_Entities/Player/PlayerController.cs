@@ -1,4 +1,5 @@
 using System.Collections;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -104,8 +105,18 @@ namespace TheLastSignal.Entities.Player
             Vector2.down, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<bool> netIsMoving = new NetworkVariable<bool>(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<bool> netIsSprinting = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<PlayerDirection> netFacing = new NetworkVariable<PlayerDirection>(
             PlayerDirection.Down, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+        private PlayerStamina playerStamina;
+        private bool isSprintHeld = false;
+        private float sprintNoiseTimer = 0f;
+        private float lastPingServerTime = -10f;
+        private const float SprintSpeedMultiplier = 1.24f;
+        private const float SprintNoiseInterval = 0.65f;
+        private const float SprintNoiseRadius = 6.5f;
 
         private bool isMovementLocked = false;
         private Vector2 knockbackVelocity;
@@ -197,6 +208,17 @@ namespace TheLastSignal.Entities.Player
             ? (netIsMoving.Value || isRemoteMoving)
             : (!isMovementLocked && controlEnabled && speedMultiplier > 0.001f && (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f));
 
+        /// <summary>True while a living Survivor is actively sprinting with Shift and has stamina.</summary>
+        public bool IsSprinting => (IsSpawned && !IsOwner)
+            ? netIsSprinting.Value
+            : (isSprintHeld &&
+               controlEnabled &&
+               !isMovementLocked &&
+               !IsMonster &&
+               (playerHealth == null || playerHealth.IsAlive) &&
+               moveInput.sqrMagnitude > 0.0001f &&
+               (playerStamina == null || playerStamina.CurrentStamina > 0.5f));
+
         /// <summary>Spawn slot this instance occupies (0 = P1 … 3 = P4).</summary>
         public int SlotIndex => slotIndex;
 
@@ -237,6 +259,7 @@ namespace TheLastSignal.Entities.Player
                 playerHealth = gameObject.AddComponent<PlayerHealth>();
             }
             playerHealth.OnLifeStateChanged += HandlePlayerLifeStateChanged;
+            playerStamina = GetComponent<PlayerStamina>();
 
             if (GetComponent<PlayerOverheadUI>() == null)
             {
@@ -610,6 +633,7 @@ namespace TheLastSignal.Entities.Player
             if (!enabled)
             {
                 CancelActiveReviveChannel();
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 if (rb != null)
@@ -711,12 +735,19 @@ namespace TheLastSignal.Entities.Player
                 cameraFollow.SetTarget(transform);
             }
 
-            // Ensure Survivor Chat & Voice Comms HUD is instantiated on local client
+            // Ensure Survivor Chat & tactical/terror HUDs are instantiated on local client
             TheLastSignal.UI.SurvivorChatUI.GetOrCreateInstance();
+            TheLastSignal.UI.ShadeTerrorHUD.GetOrCreate();
+            TheLastSignal.UI.TacticalPingHUD.GetOrCreate();
         }
 
         private void Update()
         {
+            if ((!IsNetworkSessionActive || IsServer) && playerStamina != null && !IsMonster)
+            {
+                playerStamina.TickSprint(IsSprinting, Time.deltaTime);
+            }
+
             if (IsSpawned && !IsOwner)
             {
                 // Remote proxy: derive displacement speed for smooth animation fallback
@@ -731,6 +762,7 @@ namespace TheLastSignal.Entities.Player
             if (playerHealth != null && playerHealth.IsEscaped)
             {
                 CancelActiveReviveChannel();
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 CurrentInteractable = null;
@@ -741,9 +773,10 @@ namespace TheLastSignal.Entities.Player
                     UpdateSpectateCamera(advance: true);
                 }
 
-                if (IsSpawned && IsOwner && netIsMoving.Value)
+                if (IsSpawned && IsOwner)
                 {
-                    netIsMoving.Value = false;
+                    if (netIsMoving.Value) netIsMoving.Value = false;
+                    if (netIsSprinting.Value) netIsSprinting.Value = false;
                 }
                 return;
             }
@@ -751,15 +784,38 @@ namespace TheLastSignal.Entities.Player
             if (!controlEnabled || (playerHealth != null && playerHealth.IsDead))
             {
                 CancelActiveReviveChannel();
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 CurrentInteractable = null;
+                if (IsSpawned && IsOwner && netIsSprinting.Value)
+                {
+                    netIsSprinting.Value = false;
+                }
                 return;
             }
 
             ReadMovementInput();
             UpdateInteractionDetection();
             HandleInteractionInput();
+
+            if (IsSprinting)
+            {
+                sprintNoiseTimer -= Time.deltaTime;
+                if (sprintNoiseTimer <= 0f)
+                {
+                    sprintNoiseTimer = SprintNoiseInterval;
+                    TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                        rb != null ? rb.position : (Vector2)transform.position,
+                        SprintNoiseRadius,
+                        true,
+                        new Color(0.55f, 0.85f, 1.0f, 0.40f));
+                }
+            }
+            else
+            {
+                sprintNoiseTimer = 0.15f;
+            }
 
             // Replicate movement state for other clients to read
             if (IsSpawned && IsOwner)
@@ -768,6 +824,12 @@ namespace TheLastSignal.Entities.Player
                 if (netIsMoving.Value != moving)
                 {
                     netIsMoving.Value = moving;
+                }
+
+                bool sprinting = IsSprinting;
+                if (netIsSprinting.Value != sprinting)
+                {
+                    netIsSprinting.Value = sprinting;
                 }
 
                 if ((netFacingDirection.Value - facingDirection).sqrMagnitude > 0.001f)
@@ -960,9 +1022,13 @@ namespace TheLastSignal.Entities.Player
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
             {
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
                 return;
             }
+
+            isSprintHeld = !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
 
             float x = 0f;
             float y = 0f;
@@ -1016,6 +1082,10 @@ namespace TheLastSignal.Entities.Player
             }
 
             float speed = moveSpeed * speedMultiplier * GetSanityMoveSpeedMultiplier();
+            if (IsSprinting)
+            {
+                speed *= SprintSpeedMultiplier;
+            }
             if (playerHealth != null && playerHealth.IsDowned)
             {
                 speed *= playerHealth.DownedCrawlSpeedMultiplier;
@@ -1178,6 +1248,44 @@ namespace TheLastSignal.Entities.Player
                 Gizmos.DrawRay(pos - perp * cornerSideOffset, dir * cornerRayDistance);
                 Gizmos.DrawRay(pos + perp * cornerSideOffset, dir * cornerRayDistance);
             }
+        }
+
+        // =====================================================================
+        // TACTICAL PING REPLICATION (1-key [G] & Drone Radar Share)
+        // =====================================================================
+
+        public void SendTacticalPing(Vector2 worldPos, TheLastSignal.UI.TacticalPingType pingType, string senderLabel, float duration = 5.5f)
+        {
+            if (IsMonster) return;
+            string safeLabel = string.IsNullOrEmpty(senderLabel) ? "Survivor" : senderLabel;
+            if (safeLabel.Length > 24) safeLabel = safeLabel.Substring(0, 24);
+
+            if (IsNetworkSessionActive && IsSpawned)
+            {
+                if (!IsOwner) return;
+                RequestTacticalPingServerRpc(worldPos, (byte)pingType, new FixedString64Bytes(safeLabel), duration);
+            }
+            else
+            {
+                TheLastSignal.UI.TacticalPingHUD.SpawnPing(worldPos, pingType, safeLabel, duration);
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestTacticalPingServerRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration)
+        {
+            if (Time.unscaledTime - lastPingServerTime < 1.0f) return;
+            lastPingServerTime = Time.unscaledTime;
+            float clampedDuration = Mathf.Clamp(duration, 1.5f, 8.0f);
+            BroadcastTacticalPingClientRpc(worldPos, pingTypeRaw, senderLabel, clampedDuration);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void BroadcastTacticalPingClientRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration)
+        {
+            if (Local != null && Local.IsMonster) return;
+            var pingType = (TheLastSignal.UI.TacticalPingType)pingTypeRaw;
+            TheLastSignal.UI.TacticalPingHUD.SpawnPing(worldPos, pingType, senderLabel.ToString(), duration);
         }
     }
 }

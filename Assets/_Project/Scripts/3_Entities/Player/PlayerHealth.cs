@@ -654,14 +654,23 @@ namespace TheLastSignal.Entities.Player
         private static float GetSanityActionRate(PlayerController rescuer)
         {
             if (rescuer == null || rescuer.IsMonster) return 1f;
-            if (!rescuer.TryGetComponent(out PlayerSanityState sanity)) return 1f;
 
-            var config = TheLastSignal.Core.GameManager.Instance != null ? TheLastSignal.Core.GameManager.Instance.SanityConfig : null;
-            if (config != null) return config.GetActionSpeedMultiplier(sanity.Sanity);
+            float rate = 1f;
+            if (rescuer.TryGetComponent(out PlayerSanityState sanity))
+            {
+                var config = TheLastSignal.Core.GameManager.Instance != null ? TheLastSignal.Core.GameManager.Instance.SanityConfig : null;
+                if (config != null) rate = config.GetActionSpeedMultiplier(sanity.Sanity);
+                else if (sanity.Sanity <= 15f) rate = 0.65f;
+                else if (sanity.Sanity <= 40f) rate = 0.80f;
+            }
 
-            if (sanity.Sanity <= 15f) return 0.65f;
-            if (sanity.Sanity <= 40f) return 0.80f;
-            return 1f;
+            // Passive Team Synergy: Logistics acts as Squad Medic (+25% channeled revive speed)
+            if (rescuer.TryGetComponent(out PlayerRole playerRole) && playerRole.Role == SurvivorRole.Logistics)
+            {
+                rate *= 1.25f;
+            }
+
+            return rate;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]

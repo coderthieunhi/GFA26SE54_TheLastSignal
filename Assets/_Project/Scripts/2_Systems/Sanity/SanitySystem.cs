@@ -108,9 +108,9 @@ namespace TheLastSignal.Systems.Sanity
             }
 
             bool inLight = lighting != null && lighting.IsLitExcludingOwner(position, ownConeOwnerId);
-            bool nearTeammate = IsNearAnyTeammate(state, controller, allStates);
+            bool nearTeammate = IsNearAnyTeammate(state, controller, allStates, out bool nearEngineer);
 
-            float newValue = ApplyTick(config, state.Sanity, inLight, ownFlashlightOn, nearTeammate, tickSeconds);
+            float newValue = ApplyTick(config, state.Sanity, inLight, ownFlashlightOn, nearTeammate, nearEngineer, tickSeconds);
             state.ServerSetSanity(newValue);
 
             SanityLevel newLevel = LevelFor(newValue);
@@ -121,8 +121,13 @@ namespace TheLastSignal.Systems.Sanity
             }
         }
 
-        private bool IsNearAnyTeammate(PlayerSanityState self, PlayerController selfController, IReadOnlyList<PlayerSanityState> allStates)
+        private bool IsNearAnyTeammate(
+            PlayerSanityState self,
+            PlayerController selfController,
+            IReadOnlyList<PlayerSanityState> allStates,
+            out bool nearEngineer)
         {
+            nearEngineer = false;
             if (selfController == null)
             {
                 return false;
@@ -130,6 +135,7 @@ namespace TheLastSignal.Systems.Sanity
 
             float radiusSqr = config.TeammateRadius * config.TeammateRadius;
             Vector2 selfPosition = selfController.transform.position;
+            bool foundTeammate = false;
 
             for (int i = 0; i < allStates.Count; i++)
             {
@@ -147,27 +153,31 @@ namespace TheLastSignal.Systems.Sanity
 
                 if (((Vector2)otherController.transform.position - selfPosition).sqrMagnitude <= radiusSqr)
                 {
-                    return true;
+                    foundTeammate = true;
+                    if (otherController.TryGetComponent(out PlayerRole otherRole) &&
+                        otherRole.Role == TheLastSignal.Core.SurvivorRole.Engineer &&
+                        (!otherController.TryGetComponent(out PlayerHealth otherHealth) || otherHealth.IsAlive))
+                    {
+                        nearEngineer = true;
+                    }
                 }
             }
 
-            return false;
+            return foundTeammate;
         }
 
         /// <summary>
-        /// Pure, dependency-free core of a single Sanity tick — no GameObjects, no NetworkVariables.
-        /// Exposed (rather than kept as an inline instance method) specifically so EditMode tests can
-        /// exercise drain/recovery/stacking/clamping directly, without building a PlayerController/
-        /// PlayerFlashlight/NetworkBehaviour object graph just to reach this math. See
-        /// SanitySystemTests.cs. Implements exactly the design brief's rules:
-        /// - in light: +LightRecoveryPerSecond.
-        /// - else: -DarknessDrainPerSecond, halved (by FlashlightDrainMultiplier) if the player's own
-        ///   flashlight is on (their own light never counts as "in light" for the recovery branch above —
-        ///   see LightingController.IsLitExcludingOwner).
-        /// - near a teammate: +TeammateRecoveryPerSecond, additive on top of whichever branch above ran.
-        /// - clamped to [0, MaxSanity].
+        /// Pure, dependency-free core of a single Sanity tick — preserves original signature for unit tests.
         /// </summary>
         public static float ApplyTick(SanityConfigSO config, float currentValue, bool inLight, bool ownFlashlightOn, bool nearTeammate, float tickSeconds)
+        {
+            return ApplyTick(config, currentValue, inLight, ownFlashlightOn, nearTeammate, false, tickSeconds);
+        }
+
+        /// <summary>
+        /// Overload supporting Engineer passive aura (+0.75 Sanity/s stabilizing nearby teammates).
+        /// </summary>
+        public static float ApplyTick(SanityConfigSO config, float currentValue, bool inLight, bool ownFlashlightOn, bool nearTeammate, bool nearEngineer, float tickSeconds)
         {
             float delta;
             if (inLight)
@@ -188,6 +198,11 @@ namespace TheLastSignal.Systems.Sanity
             if (nearTeammate)
             {
                 delta += config.TeammateRecoveryPerSecond;
+            }
+
+            if (nearEngineer)
+            {
+                delta += 0.75f;
             }
 
             return Mathf.Clamp(currentValue + delta * tickSeconds, 0f, config.MaxSanity);

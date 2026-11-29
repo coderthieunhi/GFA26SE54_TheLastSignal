@@ -66,8 +66,8 @@ namespace TheLastSignal.UI.Tasks
         private const float MaxTrackX = 360f;
 
         // Stage configuration: [0] = Stage 1, [1] = Stage 2, [2] = Stage 3
-        private readonly float[] stageSpeeds = { 1.0f, 1.45f, 1.95f };
-        private readonly float[] stageZoneWidths = { 160f, 115f, 80f };
+        private readonly float[] stageSpeeds = { 1.0f, 1.40f, 1.70f };
+        private readonly float[] stageZoneWidths = { 160f, 120f, 100f };
 
         private int currentStage = 0; // 0 to 2 (representing stages 1 to 3)
         private float needleNormalizedTime = 0f;
@@ -370,7 +370,7 @@ namespace TheLastSignal.UI.Tasks
                 PlaySfx(latchCritClip);
                 if (statusFeedbackText != null)
                 {
-                    statusFeedbackText.text = "<color=#FFD700><b>★ CRITICAL BULLSEYE! PERFECT PULSE LOCK ★</b></color>";
+                    statusFeedbackText.text = "<color=#FFD700><b>* CRITICAL BULLSEYE! PERFECT PULSE LOCK *</b></color>";
                 }
             }
             else
@@ -405,6 +405,15 @@ namespace TheLastSignal.UI.Tasks
         private IEnumerator HandleMissRoutine()
         {
             isHandlingHit = true;
+
+            if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                    activePlayer.transform.position,
+                    11f,
+                    true,
+                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+            }
 
             // Flash needle red & play buzz
             if (needleImage != null)

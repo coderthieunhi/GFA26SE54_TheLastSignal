@@ -100,6 +100,12 @@ namespace TheLastSignal.UI
             {
                 sessionStatusText.font = runtimeEndUiFont;
             }
+
+            if (GameBootstrap.CurrentMode != LaunchMode.DedicatedServer)
+            {
+                ShadeTerrorHUD.GetOrCreate();
+                TacticalPingHUD.GetOrCreate();
+            }
         }
 
         private void OnEnable()

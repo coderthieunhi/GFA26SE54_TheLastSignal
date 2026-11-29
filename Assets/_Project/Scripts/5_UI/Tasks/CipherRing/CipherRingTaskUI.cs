@@ -446,7 +446,7 @@ namespace TheLastSignal.UI.Tasks
                 {
                     float matchPct = Mathf.Clamp01(1f - (angleDiff / 90f)) * 100f;
                     ring.telemetryStatusText.text = ring.isAligned 
-                        ? "<color=#00FF7F>LOCKED [✔]</color>" 
+                        ? "<color=#00FF7F>LOCKED [OK]</color>" 
                         : $"<color=#88AABB>{matchPct:F0}% DRIFT</color>";
                 }
             }
@@ -1110,6 +1110,7 @@ namespace TheLastSignal.UI.Tasks
             bfillRect.offsetMin = new Vector2(2, 2);
             bfillRect.offsetMax = new Vector2(-2, -2);
             Image barFillImg = barFillGo.GetComponent<Image>();
+            barFillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             barFillImg.type = Image.Type.Filled;
             barFillImg.fillMethod = Image.FillMethod.Horizontal;
             barFillImg.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -1151,10 +1152,10 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
             legTxt.text = "<b>FULL 3-WAY GEAR RATIO LINKAGE:</b>\n" +
-                          "<color=#00F0FF>• [1] OUTER</color> : Drives Mid (+0.65x) & Inner (-0.35x)\n" +
-                          "<color=#00F0FF>• [2] MID</color>   : Drives Outer (-0.50x) & Inner (+0.60x)\n" +
-                          "<color=#00F0FF>• [3] INNER</color> : Drives Mid (-0.45x) & Outer (+0.30x)";
-            legTxt.fontSize = 11;
+                          "<color=#00F0FF>- [1] OUTER</color> : Drives Mid (+0.65x) & Inner (-0.35x)\n" +
+                          "<color=#00F0FF>- [2] MID</color>   : Drives Outer (-0.50x) & Inner (+0.60x)\n" +
+                          "<color=#00F0FF>- [3] INNER</color> : Drives Mid (-0.45x) & Outer (+0.30x)";
+            legTxt.fontSize = 11.5f;
             legTxt.lineSpacing = 12f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
@@ -1179,11 +1180,11 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
             ctrlTxt.text = "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
-                           "• <b>[1 / 2 / 3]</b>: Select Outer / Mid / Inner Ring\n" +
-                           "• <b>[A / D] or [ARROWS]</b>: Rotate Selected Ring\n" +
-                           "• <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
-                           "• <b>[ESC]</b>: Emergency Disengage & Close";
-            ctrlTxt.fontSize = 10.5f;
+                           "- <b>[1 / 2 / 3]</b>: Select Outer / Mid / Inner Ring\n" +
+                           "- <b>[A / D] or [ARROWS]</b>: Rotate Selected Ring\n" +
+                           "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
+                           "- <b>[ESC]</b>: Emergency Disengage & Close";
+            ctrlTxt.fontSize = 11.5f;
             ctrlTxt.lineSpacing = 10f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 

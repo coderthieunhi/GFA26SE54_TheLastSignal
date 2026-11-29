@@ -193,6 +193,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 localState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
                 ApplyState();
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.45f));
                 Debug.Log($"[DoorController] {doorName} is now {localState} (single-player, local only).");
             }
         }
@@ -264,6 +265,10 @@ namespace TheLastSignal.Entities.Environment
         private void HandleNetworkStateChanged(DoorState previous, DoorState current)
         {
             ApplyState();
+            if (IsSpawned && previous != current)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.45f));
+            }
         }
 
         

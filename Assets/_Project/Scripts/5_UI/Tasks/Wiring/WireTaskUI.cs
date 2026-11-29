@@ -1205,6 +1205,15 @@ namespace TheLastSignal.UI.Tasks
         {
             isFaultLocked = true;
 
+            if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                    activePlayer.transform.position,
+                    10f,
+                    true,
+                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+            }
+
             if (attemptedLeft != null) attemptedLeft.ResetWire();
 
             PlaySfx(proceduralOverloadClip);
@@ -1213,7 +1222,7 @@ namespace TheLastSignal.UI.Tasks
             string attemptedVolt = WireColorHelper.GetVoltageText(attemptedLeft.ColorType);
             string expectedVolt = WireColorHelper.GetVoltageText(expectedType);
 
-            SetTelemetryStatus($"<color=#FF3333><b>[!] [BREAKER OVERLOAD] SEQUENCE FAULT! [!]\nCANNOT ENERGIZE {attemptedVolt} BEFORE {expectedVolt}!</b></color>");
+            SetTelemetryStatus($"<color=#FF3333><b>[!] [SAI THỨ TỰ ĐIỆN ÁP] PHẢI NỐI {expectedVolt} TRƯỚC {attemptedVolt} — ĐÃ NGẮT TOÀN BỘ MẠCH! [!]</b></color>");
 
             // Screen shake on TerminalBox
             Transform boxT = rootPanel != null ? rootPanel.transform.Find("TerminalBox") : null;
@@ -1385,6 +1394,7 @@ namespace TheLastSignal.UI.Tasks
             if (telemetryLogText != null)
             {
                 telemetryLogText.text = msg;
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(telemetryLogText.gameObject);
             }
         }
 
@@ -1420,6 +1430,13 @@ namespace TheLastSignal.UI.Tasks
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            isFaultLocked = false;
+
+            // Clean up any in-progress dragged wire if interrupted mid-drag (ESC / Downed)
+            foreach (var lp in leftPoints)
+            {
+                if (lp != null && !lp.IsConnected) lp.ResetWire();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
