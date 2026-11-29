@@ -80,6 +80,36 @@ namespace TheLastSignal.Entities.Environment
         private readonly List<PlayerController> slowedMonsters = new List<PlayerController>();
         private readonly List<ShadeAIController> slowedAiShades = new List<ShadeAIController>();
 
+        private static readonly List<ContestedPowerSubstation> activeSubstations = new List<ContestedPowerSubstation>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSubstationRegistry()
+        {
+            activeSubstations.Clear();
+        }
+
+        /// <summary>
+        /// Checks whether a world position is inside any currently Powered Contested Power Substation flood zone.
+        /// </summary>
+        public static bool IsPositionInPoweredZone(Vector2 worldPos, out float slowMultiplier)
+        {
+            for (int i = 0; i < activeSubstations.Count; i++)
+            {
+                ContestedPowerSubstation sub = activeSubstations[i];
+                if (sub != null && sub.isActiveAndEnabled && sub.state == SubstationState.Powered)
+                {
+                    Vector3 p = new Vector3(worldPos.x, worldPos.y, sub.transform.position.z);
+                    if (sub.nodeABounds.Contains(p))
+                    {
+                        slowMultiplier = sub.monsterSlowMultiplier;
+                        return true;
+                    }
+                }
+            }
+            slowMultiplier = 1f;
+            return false;
+        }
+
         public SubstationState State => state;
         public float RemainingPowerTime => currentPowerTimer;
         public bool IsChanneling => activeChanneler != null;
@@ -422,29 +452,9 @@ namespace TheLastSignal.Entities.Environment
 
         private void HandleMonsterDebuffInLight()
         {
+            // Player Monster debuffs are read cleanly via IsPositionInPoweredZone() inside ShadeCombatController.
             if (state == SubstationState.Powered)
             {
-                var allPlayers = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
-                foreach (var p in allPlayers)
-                {
-                    if (p == null || !p.IsMonster) continue;
-
-                    bool isInsideLight = nodeABounds.Contains(p.transform.position);
-                    if (isInsideLight)
-                    {
-                        p.SpeedMultiplier = monsterSlowMultiplier;
-                        if (!slowedMonsters.Contains(p)) slowedMonsters.Add(p);
-                    }
-                    else if (slowedMonsters.Contains(p))
-                    {
-                        if (p.SpeedMultiplier <= monsterSlowMultiplier + 0.01f)
-                        {
-                            p.SpeedMultiplier = 1.0f;
-                        }
-                        slowedMonsters.Remove(p);
-                    }
-                }
-
                 var aiShades = ShadeAIController.ActiveInstances;
                 for (int i = 0; i < aiShades.Count; i++)
                 {
@@ -467,6 +477,14 @@ namespace TheLastSignal.Entities.Environment
             else
             {
                 RevertAllMonsterSlows();
+            }
+        }
+
+        private void OnEnable()
+        {
+            if (!activeSubstations.Contains(this))
+            {
+                activeSubstations.Add(this);
             }
         }
 
@@ -510,6 +528,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void OnDisable()
         {
+            activeSubstations.Remove(this);
             RevertAllMonsterSlows();
         }
 

@@ -104,9 +104,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void ApplyVisual(bool isLit)
         {
-            // lightSource is server-truth only (LightingController never runs on a client) — write it
-            // only when this peer is actually authoritative (the server, or offline single-player).
-            if (lightSource != null && (!IsSpawned || IsServer))
+            if (lightSource != null)
             {
                 lightSource.ServerSetEnabled(isLit);
             }

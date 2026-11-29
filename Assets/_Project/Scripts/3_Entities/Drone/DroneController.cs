@@ -279,7 +279,7 @@ namespace TheLastSignal.Entities.Drone
                     aimAngleDegrees = curr;
                     UpdateSpotlightRotation(curr);
                     OnAimChanged?.Invoke(curr);
-                    if (IsServer && gameplayLightSource != null)
+                    if (gameplayLightSource != null)
                     {
                         gameplayLightSource.ServerSetAimAngle(curr);
                     }
@@ -293,7 +293,7 @@ namespace TheLastSignal.Entities.Drone
                     ReleaseOperatorControl();
                 }
                 OnFlightStateChanged?.Invoke(curr);
-                if (gameplayLightSource != null && IsServer)
+                if (gameplayLightSource != null)
                 {
                     gameplayLightSource.ServerSetEnabled(curr);
                 }

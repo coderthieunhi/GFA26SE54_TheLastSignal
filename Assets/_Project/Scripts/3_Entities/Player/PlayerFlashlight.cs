@@ -79,14 +79,18 @@ namespace TheLastSignal.Entities.Player
             flashlightOn.OnValueChanged += HandleOnChanged;
             aimAngleDegrees.OnValueChanged += HandleAimChanged;
 
+            bool isMonsterRole = playerController != null && playerController.IsMonster;
+
             if (IsServer)
             {
-                flashlightOn.Value = true;
-                if (coneSource != null)
-                {
-                    coneSource.SetOwnerId(OwnerClientId.ToString());
-                    coneSource.ServerSetEnabled(true);
-                }
+                flashlightOn.Value = !isMonsterRole;
+            }
+
+            if (coneSource != null)
+            {
+                coneSource.SetOwnerId(OwnerClientId.ToString());
+                coneSource.ServerSetEnabled(!isMonsterRole && flashlightOn.Value);
+                coneSource.ServerSetAimAngle(aimAngleDegrees.Value);
             }
 
             OnFlashlightToggled?.Invoke(IsOn);
@@ -104,13 +108,31 @@ namespace TheLastSignal.Entities.Player
         {
             if (!IsNetworkSessionActive && coneSource != null && config != null)
             {
+                bool isMonsterRole = playerController != null && playerController.IsMonster;
+                if (isMonsterRole) offlineOn = false;
                 coneSource.SetOwnerId("offline");
                 coneSource.ServerSetEnabled(offlineOn);
+                OnFlashlightToggled?.Invoke(offlineOn);
             }
         }
 
         private void Update()
         {
+            if (playerController != null && playerController.IsMonster)
+            {
+                if (offlineOn || (coneSource != null && coneSource.IsEnabled))
+                {
+                    offlineOn = false;
+                    coneSource?.ServerSetEnabled(false);
+                    OnFlashlightToggled?.Invoke(false);
+                }
+                if (IsNetworkSessionActive && IsSpawned && IsServer && flashlightOn.Value)
+                {
+                    flashlightOn.Value = false;
+                }
+                return;
+            }
+
             bool isLocalOwner = (IsNetworkSessionActive && IsSpawned) ? IsOwner : !IsNetworkSessionActive;
             if (!isLocalOwner ||
                 RoomLobbyUI.IsLobbyVisible ||
@@ -118,7 +140,6 @@ namespace TheLastSignal.Entities.Player
                 HUDManager.IsEndMatchVisible ||
                 HUDManager.IsAnyGameplayModalOpen ||
                 DroneController.IsLocalOperatorFlying ||
-                (playerController != null && playerController.IsMonster) ||
                 (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
             {
                 return;
@@ -240,7 +261,7 @@ namespace TheLastSignal.Entities.Player
 
         private void HandleOnChanged(bool previous, bool current)
         {
-            if (IsServer && coneSource != null)
+            if (coneSource != null)
             {
                 coneSource.ServerSetEnabled(current);
             }
@@ -250,7 +271,7 @@ namespace TheLastSignal.Entities.Player
 
         private void HandleAimChanged(float previous, float current)
         {
-            if (IsServer && coneSource != null)
+            if (coneSource != null)
             {
                 coneSource.ServerSetAimAngle(current);
             }

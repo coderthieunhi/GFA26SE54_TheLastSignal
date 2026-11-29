@@ -58,6 +58,9 @@ namespace TheLastSignal.Entities.Monster
         private static readonly List<GameObject> activeBloodDecals = new List<GameObject>();
         private bool aiAudioConfigured = false;
         private float lastStepCueTime = -10f;
+        private bool isLightExposedVisual = false;
+        private bool isStrongLightVisual = false;
+        private float lightBurnSmokeTimer = 0f;
 
         private void Awake()
         {
@@ -521,17 +524,96 @@ namespace TheLastSignal.Entities.Monster
                 }
             }
 
-            // Preserve active skill tint/transparency or electric cyan flicker when EMP stunned
+            // Preserve active skill tint/transparency, electric cyan flicker on EMP stun, or light-burn reaction
             bool isStunnedVisual = aiStunnedVisual || (stunState != null && stunState.IsStunned);
             if (isStunnedVisual && !isDashingVisual)
             {
                 float spark = 0.5f + 0.5f * Mathf.Sin(Time.time * 36f);
                 bodyRenderer.color = Color.Lerp(new Color(0.25f, 0.90f, 1.0f, 1f), Color.white, spark * 0.65f);
             }
+            else if (isLightExposedVisual && !isDashingVisual && skillPoseTimer <= 0f)
+            {
+                if (isStrongLightVisual)
+                {
+                    float burnFlicker = 0.5f + 0.5f * Mathf.Sin(Time.time * 22f);
+                    bodyRenderer.color = Color.Lerp(
+                        new Color(1.0f, 0.56f, 0.24f, 0.86f),
+                        new Color(1.0f, 0.94f, 0.78f, 0.96f),
+                        burnFlicker);
+
+                    if (predatorEyeLight != null) predatorEyeLight.intensity = 0.30f;
+
+                    lightBurnSmokeTimer -= Time.deltaTime;
+                    if (lightBurnSmokeTimer <= 0f)
+                    {
+                        lightBurnSmokeTimer = 0.28f;
+                        SpawnLightBurnWisp();
+                    }
+                }
+                else
+                {
+                    bodyRenderer.color = new Color(0.92f, 0.88f, 0.82f, 0.84f);
+                    if (predatorEyeLight != null) predatorEyeLight.intensity = 0.55f;
+                }
+            }
             else
             {
                 bodyRenderer.color = activeBodyColor;
+                if (predatorEyeLight != null) predatorEyeLight.intensity = 0.80f * activeEyeIntensityScale;
             }
+        }
+
+        /// <summary>
+        /// Drives visible Shade weakness/burn feedback when caught in normal or strong light sources.
+        /// </summary>
+        public void SetLightExposureVisual(bool isExposed, bool isStrongLight)
+        {
+            isLightExposedVisual = isExposed;
+            isStrongLightVisual = isExposed && isStrongLight;
+            if (!isStrongLightVisual)
+            {
+                lightBurnSmokeTimer = 0.05f;
+            }
+        }
+
+        private void SpawnLightBurnWisp()
+        {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer) return;
+
+            GameObject wispGo = new GameObject("FX_ShadeLightBurn");
+            Vector2 jitter = UnityEngine.Random.insideUnitCircle * 0.32f;
+            wispGo.transform.position = (Vector2)transform.position + new Vector2(jitter.x, jitter.y + 0.20f);
+            wispGo.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.28f, 0.52f);
+
+            SpriteRenderer sr = wispGo.AddComponent<SpriteRenderer>();
+            sr.sprite = cachedBurstFx != null ? cachedBurstFx : GetClawSlashFallbackSprite();
+            sr.sortingLayerName = GetBodySortingLayer();
+            sr.sortingOrder = GetBodySortingOrder() + 4;
+            sr.color = new Color(1.0f, 0.70f, 0.32f, 0.78f);
+
+            StartCoroutine(FadeLightBurnWispCoroutine(wispGo, sr));
+        }
+
+        private IEnumerator FadeLightBurnWispCoroutine(GameObject go, SpriteRenderer sr)
+        {
+            float duration = 0.35f;
+            float elapsed = 0f;
+            Vector3 startPos = go.transform.position;
+            Vector3 startScale = go.transform.localScale;
+            Color c = sr.color;
+
+            while (elapsed < duration)
+            {
+                if (go == null || sr == null) yield break;
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                go.transform.position = startPos + Vector3.up * (0.45f * t);
+                go.transform.localScale = startScale * (1f + 0.6f * t);
+                sr.color = new Color(c.r, c.g, c.b, Mathf.Lerp(c.a, 0f, t));
+                yield return null;
+            }
+
+            if (go != null) Destroy(go);
         }
 
         private void ApplyImmediateSkillSprite(Vector2 dir)

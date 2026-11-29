@@ -112,7 +112,34 @@ namespace TheLastSignal.Systems.Lighting
             return IsLit(shadePosition);
         }
 
+        /// <summary>
+        /// Evaluates active scene GameplayLightSources directly without requiring a Host LightingController
+        /// singleton, allowing remote Client peers (e.g. Client Player Shade) to mirror light exposure accurately.
+        /// </summary>
+        public static bool EvaluateSceneLightSources(Vector2 position)
+        {
+            LayerMask wallMask = LayerMask.GetMask("Obstacle");
+            var sceneSources = GameplayLightSource.ActiveSources;
+            for (int i = 0; i < sceneSources.Count; i++)
+            {
+                GameplayLightSource source = sceneSources[i];
+                if (source == null || !source.isActiveAndEnabled || !source.IsEnabled) continue;
+
+                if (CoversSource(source, position, wallMask))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private bool Covers(GameplayLightSource source, Vector2 position)
+        {
+            LayerMask wallLayer = config != null ? config.WallLayer : 0;
+            return CoversSource(source, position, wallLayer);
+        }
+
+        private static bool CoversSource(GameplayLightSource source, Vector2 position, LayerMask wallLayer)
         {
             switch (source.Type)
             {
@@ -123,7 +150,7 @@ namespace TheLastSignal.Systems.Lighting
                     return (source.Position - position).sqrMagnitude <= source.CircleRadius * source.CircleRadius;
 
                 case GameplayLightType.Cone:
-                    return InCone(source, position) && !OccludedByWall(source.Position, position);
+                    return InCone(source, position) && (wallLayer.value == 0 || !Physics2D.Linecast(source.Position, position, wallLayer));
 
                 default:
                     return false;

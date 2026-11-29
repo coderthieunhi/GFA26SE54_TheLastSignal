@@ -33,16 +33,16 @@ namespace TheLastSignal.Entities.Monster
         [Header("Movement & Balance (50/50 Solo Tuning)")]
         [SerializeField] private float lurkSpeed = 2.05f;
         [SerializeField] private float stalkSpeed = 3.12f;
-        [SerializeField] private float lightDebuffMultiplier = 0.68f;
-        [SerializeField] private float safeZoneDebuffMultiplier = 0.55f;
+        [SerializeField] private float lightDebuffMultiplier = 0.64f;
+        [SerializeField] private float safeZoneDebuffMultiplier = 0.50f;
         [SerializeField] private float acceleration = 18f;
 
         [Header("Perception")]
         [SerializeField] private float sightRange = 8.5f;
         [SerializeField] private float hearingMovingRange = 3.4f;
         [SerializeField] private float hearingIdleRange = 1.4f;
-        [SerializeField] private float safeZoneRepelTriggerSeconds = 0.7f;
-        [SerializeField] private float safeZoneRepelDuration = 2.5f;
+        [SerializeField] private float safeZoneRepelTriggerSeconds = 0.35f;
+        [SerializeField] private float safeZoneRepelDuration = 3.0f;
 
         [Header("Claw Slash (3 Hits to Down)")]
         [SerializeField] private float slashDamage = 34f;
@@ -305,6 +305,7 @@ namespace TheLastSignal.Entities.Monster
             if (ShouldPauseAI())
             {
                 HaltMotion();
+                visualView?.SetLightExposureVisual(false, false);
                 visualView?.SetAiState(facingDir, false, false);
                 return;
             }
@@ -347,15 +348,20 @@ namespace TheLastSignal.Entities.Monster
             }
 
             bool inSafeZone = SafeLightJunction.IsPositionInSafeZone(selfPos);
-            bool inLight = inSafeZone || (LightingController.Current != null && LightingController.Current.IsLit(selfPos));
+            bool inSubstationLight = ContestedPowerSubstation.IsPositionInPoweredZone(selfPos, out _);
+            bool inStrongLight = inSafeZone || inSubstationLight;
+            bool inLight = inStrongLight ||
+                (LightingController.Current != null
+                    ? LightingController.Current.IsLit(selfPos)
+                    : LightingController.EvaluateSceneLightSources(selfPos));
 
-            // SafeLight repel pressure: keeps SafeLightJunction meaningful as a Solo shelter
-            if (inSafeZone)
+            // Strong light repel pressure: drives AI Shade out of SafeLightJunction and powered Node A Substation
+            if (inStrongLight)
             {
                 safeZoneExposureTimer += Time.deltaTime;
                 if (safeZoneExposureTimer >= safeZoneRepelTriggerSeconds && repelTimer <= 0f)
                 {
-                    repelFromPoint = FindNearestSafeLightCenter(selfPos);
+                    repelFromPoint = inSafeZone ? FindNearestSafeLightCenter(selfPos) : (selfPos + facingDir * 1.5f);
                     repelTimer = safeZoneRepelDuration;
                     safeZoneExposureTimer = 0f;
                 }
@@ -364,6 +370,8 @@ namespace TheLastSignal.Entities.Monster
             {
                 safeZoneExposureTimer = Mathf.Max(0f, safeZoneExposureTimer - Time.deltaTime);
             }
+
+            visualView?.SetLightExposureVisual(inLight, inStrongLight);
 
             bool canSee = false;
             bool canHear = false;
@@ -404,7 +412,7 @@ namespace TheLastSignal.Entities.Monster
                 float distToTarget = Vector2.Distance(selfPos, targetPos);
                 bool targetProtectedInSafeLight = SafeLightJunction.IsPositionInSafeZone(targetPos);
 
-                if (distToTarget <= slashTriggerRange && slashTimer <= 0f && (!targetProtectedInSafeLight || distToTarget <= 1.25f))
+                if (distToTarget <= slashTriggerRange && slashTimer <= 0f && !targetProtectedInSafeLight)
                 {
                     StartAction(ClawSlashRoutine(targetHealth));
                     return;

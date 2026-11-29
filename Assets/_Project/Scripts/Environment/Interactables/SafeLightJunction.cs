@@ -9,6 +9,7 @@ using TheLastSignal.Core;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Monster;
+using TheLastSignal.Systems.Lighting;
 using TheLastSignal.Systems.Monster;
 
 namespace TheLastSignal.Entities.Environment.Interactables
@@ -48,6 +49,15 @@ namespace TheLastSignal.Entities.Environment.Interactables
         /// </summary>
         public static bool IsPositionInSafeZone(Vector2 worldPosition)
         {
+            return IsPositionInSafeZone(worldPosition, out _);
+        }
+
+        /// <summary>
+        /// Checks whether a world position is inside any currently active Safe-Light Junction radius,
+        /// returning the configured monster speed debuff multiplier.
+        /// </summary>
+        public static bool IsPositionInSafeZone(Vector2 worldPosition, out float monsterDebuffMultiplier)
+        {
             for (int i = 0; i < activeJunctions.Count; i++)
             {
                 var j = activeJunctions[i];
@@ -56,10 +66,12 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     float distSqr = (worldPosition - (Vector2)j.transform.position).sqrMagnitude;
                     if (distSqr <= j.safeRadius * j.safeRadius)
                     {
+                        monsterDebuffMultiplier = j.monsterSpeedDebuff;
                         return true;
                     }
                 }
             }
+            monsterDebuffMultiplier = 1f;
             return false;
         }
 
@@ -116,6 +128,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
         [SerializeField] private float coreAnimationFps = 6.0f;
 
         [Header("Lighting - Layered Rig")]
+        [SerializeField] private GameplayLightSource gameplayLightSource;
         [SerializeField] private Light2D centerLight;
         [SerializeField] private Light2D floorLight;
         [SerializeField] private List<Light2D> corridorLights = new List<Light2D>();
@@ -545,11 +558,13 @@ namespace TheLastSignal.Entities.Environment.Interactables
                         audioSource.Stop();
                     }
                     activeJunctions.Remove(this);
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(false);
                     RevertAllMonsterDebuffs();
                     break;
 
                 case SafeLightJunctionState.Activating:
                     if (spriteRenderer != null && activatingSprite != null) spriteRenderer.sprite = activatingSprite;
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(false);
                     PlaySteamPurge();
                     visualActivationCoroutine = StartCoroutine(AnimateActivationSequence());
                     PlaySound(startupSound);
@@ -569,6 +584,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     }
                     StopSteamPurge();
                     ConfigureLights(active: true, warmGlow: true, intensityMultiplier: 1.0f);
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
                     if (playActiveHum && activeHumSound != null)
                     {
                         PlaySound(activeHumSound, loop: true);
@@ -585,6 +601,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     if (spriteRenderer != null && brownoutSprite != null) spriteRenderer.sprite = brownoutSprite;
                     StopSteamPurge();
                     ConfigureLights(active: true, warmGlow: true, intensityMultiplier: 0.9f);
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
                     if (brownoutAlarmSound != null) PlaySound(brownoutAlarmSound, loop: true);
                     if (!activeJunctions.Contains(this)) activeJunctions.Add(this);
                     break;
@@ -862,48 +879,9 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         private void TickSafeZoneEffects()
         {
-            // 1. Debuff Player-Controlled Monsters within safeRadius
-            var players = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < players.Length; i++)
-            {
-                var p = players[i];
-                if (p == null) continue;
-
-                if (p.IsMonster)
-                {
-                    float distSqr = (transform.position - p.transform.position).sqrMagnitude;
-                    bool inLight = distSqr <= (safeRadius * safeRadius);
-
-                    if (inLight)
-                    {
-                        p.SpeedMultiplier = monsterSpeedDebuff;
-                        if (!debuffedMonsters.Contains(p)) debuffedMonsters.Add(p);
-                    }
-                    else if (debuffedMonsters.Contains(p))
-                    {
-                        p.SpeedMultiplier = 1.0f;
-                        debuffedMonsters.Remove(p);
-                    }
-                }
-            }
-
-            // 2. Repel / Stun AI Monsters (The Shade)
-            var aiMonsters = FindObjectsByType<MonsterView>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < aiMonsters.Length; i++)
-            {
-                var monster = aiMonsters[i];
-                if (monster == null) continue;
-
-                float distSqr = (transform.position - monster.transform.position).sqrMagnitude;
-                if (distSqr <= (safeRadius * safeRadius))
-                {
-                    // Repel or weaken The Shade via NetworkGameState if authority
-                    if (NetworkGameState.Instance != null && (!IsSpawned || IsServer))
-                    {
-                        NetworkGameState.Instance.ServerSetMonsterState(MonsterState.Stun);
-                    }
-                }
-            }
+            // Player Monster speed & dash suppression are evaluated cleanly each frame by ShadeCombatController
+            // via SafeLightJunction.IsPositionInSafeZone to avoid multi-source SpeedMultiplier overwrites.
+            // Solo AI Shade repel & debuff are handled directly by ShadeAIController.
         }
 
         private void RevertAllMonsterDebuffs()
@@ -956,6 +934,22 @@ namespace TheLastSignal.Entities.Environment.Interactables
                 audioSource.playOnAwake = false;
                 audioSource.loop = false;
                 audioSource.spatialBlend = 0.5f;
+            }
+
+            if (gameplayLightSource == null)
+            {
+                gameplayLightSource = GetComponentInChildren<GameplayLightSource>();
+                if (gameplayLightSource == null)
+                {
+                    GameObject lightGo = new GameObject("GameplayLightSource_SafeLight");
+                    lightGo.transform.SetParent(transform, false);
+                    gameplayLightSource = lightGo.AddComponent<GameplayLightSource>();
+                }
+            }
+
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ConfigureCircle(safeRadius);
             }
 
             if (centerLight == null)

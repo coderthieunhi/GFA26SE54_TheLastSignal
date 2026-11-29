@@ -4,6 +4,8 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
+using TheLastSignal.Entities.Environment;
+using TheLastSignal.Entities.Environment.Interactables;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems.Lighting;
 using TheLastSignal.UI;
@@ -50,6 +52,7 @@ namespace TheLastSignal.Entities.Monster
         private const float InputBufferWindow = 0.15f;
         private bool isDashing = false;
         private bool isExposedToLight = false;
+        private bool isInStrongLight = false;
         private PlayerHealth nearestSurvivor = null;
         private float serverNextSlashTime = 0f;
         private float serverNextDashTime = 0f;
@@ -224,20 +227,37 @@ namespace TheLastSignal.Entities.Monster
             if (IsStunned)
             {
                 playerController.SpeedMultiplier = 0f;
+                visualView?.SetLightExposureVisual(false, false);
                 return;
             }
 
-            if (LightingController.Current != null)
+            Vector2 pos = transform.position;
+            bool inSafeLight = SafeLightJunction.IsPositionInSafeZone(pos, out float safeDebuff);
+            bool inSubstationLight = ContestedPowerSubstation.IsPositionInPoweredZone(pos, out float substationDebuff);
+            bool inSceneLight = LightingController.Current != null
+                ? LightingController.Current.IsLit(pos)
+                : LightingController.EvaluateSceneLightSources(pos);
+
+            isInStrongLight = inSafeLight || inSubstationLight;
+            isExposedToLight = isInStrongLight || inSceneLight;
+
+            if (isInStrongLight)
             {
-                isExposedToLight = LightingController.Current.IsLit(transform.position);
+                float strongDebuff = Mathf.Min(0.60f, Mathf.Min(safeDebuff, substationDebuff));
+                playerController.SpeedMultiplier = Mathf.Clamp(strongDebuff, 0.35f, 0.65f);
+            }
+            else if (isExposedToLight)
+            {
+                // 0.72x slowed under normal light (flashlight / station lamp / drone beam)
+                playerController.SpeedMultiplier = 0.72f;
             }
             else
             {
-                isExposedToLight = false;
+                // 1.25x predator speed in darkness
+                playerController.SpeedMultiplier = 1.25f;
             }
 
-            // 1.25x predator speed in shadows, 0.70x slowed under light (-30% debuff)
-            playerController.SpeedMultiplier = isExposedToLight ? 0.70f : 1.25f;
+            visualView?.SetLightExposureVisual(isExposedToLight, isInStrongLight);
         }
 
         private void ReadCombatInputs()
@@ -276,7 +296,7 @@ namespace TheLastSignal.Entities.Monster
             if (dashBufferTimer > 0f)
             {
                 dashBufferTimer -= Time.deltaTime;
-                if (dashTimer <= 0f && !isDashing)
+                if (!isInStrongLight && dashTimer <= 0f && !isDashing)
                 {
                     dashBufferTimer = 0f;
                     ExecuteShadowDash();
