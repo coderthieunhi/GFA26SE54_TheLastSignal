@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Player;
 
@@ -54,6 +55,8 @@ namespace TheLastSignal.UI
         private float channelDuration;
         private float autoCloseTimer = -1f;
 
+        private GameLanguage builtLanguage = GameLanguage.Vietnamese;
+
         public bool IsOpen => panelRoot != null && panelRoot.activeSelf;
 
         public static NodeBPowerControlUI GetOrCreate()
@@ -97,6 +100,12 @@ namespace TheLastSignal.UI
         public void Open(NodeBJunctionTerminal terminal, PlayerController player)
         {
             if (terminal == null || player == null) return;
+
+            if (panelRoot != null && builtLanguage != GameLocalization.CurrentLanguage)
+            {
+                Destroy(panelRoot);
+                panelRoot = null;
+            }
 
             EnsureUIHierarchy();
             activeTerminal = terminal;
@@ -286,13 +295,15 @@ namespace TheLastSignal.UI
             if (subtitleText != null)
             {
                 subtitleText.text = blackout
-                    ? "<color=#FF6B6B>Cầu dao quá tải! Hãy quay tay khôi phục điện để mở lại hành lang.</color>"
-                    : "Chọn 1 hành lang muốn cấp điện (mở cửa & bật đèn hướng đó, tắt 3 hướng còn lại).";
+                    ? GameLocalization.Text("<color=#FF6B6B>Cầu dao quá tải! Hãy quay tay khôi phục điện để mở lại hành lang.</color>", "<color=#FF6B6B>Breakers overloaded! Crank manual reset to restore power.</color>")
+                    : GameLocalization.Text("Chọn 1 hành lang muốn cấp điện (mở cửa & bật đèn hướng đó, tắt 3 hướng còn lại).", "Select 1 corridor to power (opens its door & lights, seals the other 3).");
             }
 
             if (coreTitleText != null)
             {
-                coreTitleText.text = blackout ? "MẤT ĐIỆN" : $"CẦU CHÌ: {fuses}/{activeTerminal.MaxFuseSwitches}";
+                coreTitleText.text = blackout
+                    ? GameLocalization.Text("MẤT ĐIỆN", "BLACKOUT")
+                    : GameLocalization.Text($"CẦU CHÌ: {fuses}/{activeTerminal.MaxFuseSwitches}", $"FUSES: {fuses}/{activeTerminal.MaxFuseSwitches}");
                 coreTitleText.color = blackout
                     ? new Color(1f, 0.35f, 0.30f, 1f)
                     : (fuses <= 1 ? new Color(1f, 0.72f, 0.25f, 1f) : new Color(0.25f, 0.92f, 1f, 1f));
@@ -300,7 +311,9 @@ namespace TheLastSignal.UI
 
             if (coreSubText != null)
             {
-                coreSubText.text = blackout ? "QUÁ TẢI" : $"ĐANG BẬT:\n{GetRouteShortName(route)}";
+                coreSubText.text = blackout
+                    ? GameLocalization.Text("QUÁ TẢI", "OVERLOAD")
+                    : GameLocalization.Text($"ĐANG BẬT:\n{GetRouteShortName(route)}", $"POWERED:\n{GetRouteShortName(route)}");
             }
 
             if (coreBoxImage != null)
@@ -379,10 +392,10 @@ namespace TheLastSignal.UI
 
             if (stateText != null)
             {
-                if (blackout) stateText.text = "<color=#FF6B6B>MẤT ĐIỆN</color>";
-                else if (isActive) stateText.text = "<color=#4ADE80>● ĐANG CẤP ĐIỆN</color>";
-                else if (isTargetPending) stateText.text = "<color=#38BDF8>ĐANG CHUYỂN...</color>";
-                else stateText.text = "<color=#94A3B8>Bấm để cấp điện</color>";
+                if (blackout) stateText.text = GameLocalization.Text("<color=#FF6B6B>MẤT ĐIỆN</color>", "<color=#FF6B6B>NO POWER</color>");
+                else if (isActive) stateText.text = GameLocalization.Text("<color=#4ADE80>● ĐANG CẤP ĐIỆN</color>", "<color=#4ADE80>● POWERED</color>");
+                else if (isTargetPending) stateText.text = GameLocalization.Text("<color=#38BDF8>ĐANG CHUYỂN...</color>", "<color=#38BDF8>SWITCHING...</color>");
+                else stateText.text = GameLocalization.Text("<color=#94A3B8>Bấm để cấp điện</color>", "<color=#94A3B8>Click to power</color>");
             }
         }
 
@@ -401,6 +414,7 @@ namespace TheLastSignal.UI
         private void EnsureUIHierarchy()
         {
             if (panelRoot != null) return;
+            builtLanguage = GameLocalization.CurrentLanguage;
 
             Canvas canvas = GetComponent<Canvas>();
             if (canvas == null) canvas = gameObject.AddComponent<Canvas>();
@@ -440,12 +454,12 @@ namespace TheLastSignal.UI
             cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
 
             // Header
-            CreateText(card.transform, "Eyebrow", "NODE B  //  TRẠM PHÂN PHỐI ĐIỆN TRUNG TÂM", new Vector2(0f, 245f), new Vector2(660f, 22f), 13f, FontStyles.Bold, new Color(0.30f, 0.85f, 1f, 1f));
-            CreateText(card.transform, "Title", "BẢNG ĐIỀU KHIỂN NGUỒN NGÃ TƯ", new Vector2(0f, 216f), new Vector2(660f, 34f), 24f, FontStyles.Bold, Color.white);
+            CreateText(card.transform, "Eyebrow", GameLocalization.Text("NODE B  //  TRẠM PHÂN PHỐI ĐIỆN TRUNG TÂM", "NODE B  //  AUXILIARY POWER SHUNT MATRIX"), new Vector2(0f, 245f), new Vector2(660f, 22f), 13f, FontStyles.Bold, new Color(0.30f, 0.85f, 1f, 1f));
+            CreateText(card.transform, "Title", GameLocalization.Text("BẢNG ĐIỀU KHIỂN NGUỒN NGÃ TƯ", "NODE B POWER CONTROL"), new Vector2(0f, 216f), new Vector2(660f, 34f), 24f, FontStyles.Bold, Color.white);
             subtitleText = CreateText(card.transform, "Subtitle", string.Empty, new Vector2(0f, 182f), new Vector2(650f, 28f), 14f, FontStyles.Normal, new Color(0.75f, 0.82f, 0.90f, 1f));
 
             // Close button (top-right)
-            Button btnClose = CreateButton(card.transform, "BtnClose", "ĐÓNG [ESC]", new Vector2(288f, 238f), new Vector2(108f, 32f), 12.5f, new Color(0.14f, 0.16f, 0.22f, 1f), new Color(0.45f, 0.52f, 0.62f, 0.5f));
+            Button btnClose = CreateButton(card.transform, "BtnClose", GameLocalization.Text("ĐÓNG [ESC]", "CLOSE [ESC]"), new Vector2(288f, 238f), new Vector2(108f, 32f), 12.5f, new Color(0.14f, 0.16f, 0.22f, 1f), new Color(0.45f, 0.52f, 0.62f, 0.5f));
             btnClose.onClick.AddListener(Close);
 
             // Cross schematic lines
@@ -467,10 +481,10 @@ namespace TheLastSignal.UI
             coreSubText = CreateText(coreGo.transform, "CoreSub", "ĐANG BẬT:\nBẮC", new Vector2(0f, -15f), new Vector2(148f, 38f), 12.5f, FontStyles.Bold, new Color(0.85f, 0.92f, 0.98f, 1f));
 
             // 4 Cardinal Direction Buttons
-            (btnNorth, txtNorthState) = CreateDirectionButton(card.transform, "BtnNorth", "▲ BẮC — AIRLOCK", new Vector2(0f, 114f), () => BeginRouteSwitch(NodeBPowerRoute.North_Airlock));
-            (btnSouth, txtSouthState) = CreateDirectionButton(card.transform, "BtnSouth", "▼ NAM — CARGO HOLD", new Vector2(0f, -130f), () => BeginRouteSwitch(NodeBPowerRoute.South_CargoHold));
-            (btnWest, txtWestState) = CreateDirectionButton(card.transform, "BtnWest", "◄ TÂY — MESS HALL", new Vector2(-216f, -8f), () => BeginRouteSwitch(NodeBPowerRoute.West_MessHall));
-            (btnEast, txtEastState) = CreateDirectionButton(card.transform, "BtnEast", "► ĐÔNG — VENT SHAFT", new Vector2(216f, -8f), () => BeginRouteSwitch(NodeBPowerRoute.East_VentShaft));
+            (btnNorth, txtNorthState) = CreateDirectionButton(card.transform, "BtnNorth", GameLocalization.Text("▲ BẮC — AIRLOCK", "▲ NORTH — AIRLOCK"), new Vector2(0f, 114f), () => BeginRouteSwitch(NodeBPowerRoute.North_Airlock));
+            (btnSouth, txtSouthState) = CreateDirectionButton(card.transform, "BtnSouth", GameLocalization.Text("▼ NAM — CARGO HOLD", "▼ SOUTH — CARGO HOLD"), new Vector2(0f, -130f), () => BeginRouteSwitch(NodeBPowerRoute.South_CargoHold));
+            (btnWest, txtWestState) = CreateDirectionButton(card.transform, "BtnWest", GameLocalization.Text("◄ TÂY — MESS HALL", "◄ WEST — MESS HALL"), new Vector2(-216f, -8f), () => BeginRouteSwitch(NodeBPowerRoute.West_MessHall));
+            (btnEast, txtEastState) = CreateDirectionButton(card.transform, "BtnEast", GameLocalization.Text("► ĐÔNG — VENT SHAFT", "► EAST — VENT SHAFT"), new Vector2(216f, -8f), () => BeginRouteSwitch(NodeBPowerRoute.East_VentShaft));
 
             // Emergency Blackout Reset Button
             btnBlackoutReset = CreateButton(card.transform, "BtnBlackoutReset", "QUAY TAY KHÔI PHỤC NGUỒN (4.0s)", new Vector2(0f, -212f), new Vector2(360f, 44f), 15f, new Color(0.55f, 0.14f, 0.12f, 1f), new Color(1f, 0.40f, 0.32f, 0.9f));

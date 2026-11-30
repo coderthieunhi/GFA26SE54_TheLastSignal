@@ -182,9 +182,11 @@ namespace TheLastSignal.Entities.Stations
                     {
                         Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
                         float dist = Vector2.Distance(droneController.transform.position, dockP);
-                        return $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)";
+                        return GameLocalization.Text(
+                            $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)",
+                            $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m)");
                     }
-                    return authorizedPrompt;
+                    return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
                 }
                 else
                 {
@@ -205,9 +207,11 @@ namespace TheLastSignal.Entities.Stations
                     {
                         Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
                         float dist = Vector2.Distance(droneController.transform.position, dockP);
-                        return $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)";
+                        return GameLocalization.Text(
+                            $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)",
+                            $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m)");
                     }
-                    return authorizedPrompt;
+                    return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
                 }
 #endif
             }

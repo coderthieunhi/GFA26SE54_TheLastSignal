@@ -79,11 +79,11 @@ namespace TheLastSignal.Entities.Environment
         {
             if (!isSearched)
             {
-                promptMessage = $"[E] Lục Soát {lockerTitle}";
+                promptMessage = TheLastSignal.Core.GameLocalization.Text($"[E] Lục Soát {lockerTitle}", $"[E] Search {lockerTitle}");
             }
             else
             {
-                promptMessage = $"[E] {lockerTitle} (Đã Lục Soát - Trống)";
+                promptMessage = TheLastSignal.Core.GameLocalization.Text($"[E] {lockerTitle} (Đã Lục Soát - Trống)", $"[E] {lockerTitle} (Searched - Empty)");
             }
         }
     }

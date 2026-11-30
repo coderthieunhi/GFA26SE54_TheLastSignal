@@ -120,16 +120,18 @@ namespace TheLastSignal.Entities.Environment
             if (isMonster)
             {
                 return IsBlackout
-                    ? "Trạm Điện Node B (Đã bị phá hủy)"
-                    : "[E] Giữ 1.0s: Phá Hủy Trạm Điện Node B";
+                    ? TheLastSignal.Core.GameLocalization.Text("Trạm Điện Node B (Đã bị phá hủy)", "Node B Power Hub (Sabotaged)")
+                    : TheLastSignal.Core.GameLocalization.Text("[E] Giữ 1.0s: Phá Hủy Trạm Điện Node B", "[E] Hold 1.0s: Sabotage Node B Power");
             }
 
             if (IsBlackout)
             {
-                return "[E] Khởi Động Lại Cầu Chì Node B (MẤT ĐIỆN)";
+                return TheLastSignal.Core.GameLocalization.Text("[E] Khởi Động Lại Cầu Chì Node B (MẤT ĐIỆN)", "[E] Restart Node B Breakers (BLACKOUT)");
             }
 
-            return $"[E] Bảng Điều Khiển Điện Node B [{GetRouteDisplayName(activeRoute)} | Cầu chì: {remainingFuseSwitches}/{maxFuseSwitches}]";
+            return TheLastSignal.Core.GameLocalization.Text(
+                $"[E] Bảng Điều Khiển Điện Node B [{GetRouteDisplayName(activeRoute)} | Cầu chì: {remainingFuseSwitches}/{maxFuseSwitches}]",
+                $"[E] Node B Power Control [{GetRouteDisplayName(activeRoute)} | Fuses: {remainingFuseSwitches}/{maxFuseSwitches}]");
         }
 
         public override bool CanInteract(PlayerController player)

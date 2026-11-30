@@ -136,9 +136,13 @@ namespace TheLastSignal.Entities.Environment
         {
             if (isCompleted)
             {
-                return "[E] Xem Lại Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#86EFAC>TRẠM PHỔ BIẾN NHIỆM VỤ (ĐÃ XEM)</color></size>";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "[E] Xem Lại Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#86EFAC>TRẠM PHỔ BIẾN NHIỆM VỤ (ĐÃ XEM)</color></size>",
+                    "[E] Review Crew Orientation\n<size=75%><color=#86EFAC>CREW ORIENTATION STATION (COMPLETED)</color></size>");
             }
-            return "[E] Xem Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#7DD3FC>TRẠM PHỔ BIẾN NHIỆM VỤ</color></size>";
+            return TheLastSignal.Core.GameLocalization.Text(
+                "[E] Xem Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#7DD3FC>TRẠM PHỔ BIẾN NHIỆM VỤ</color></size>",
+                "[E] Access Crew Orientation\n<size=75%><color=#7DD3FC>CREW ORIENTATION STATION</color></size>");
         }
 
         public override bool CanInteract(PlayerController player)

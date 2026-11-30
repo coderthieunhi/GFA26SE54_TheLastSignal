@@ -23,7 +23,8 @@ namespace TheLastSignal.Entities.Environment
 
         public override string GetInteractionPrompt()
         {
-            return promptMessage;
+            return TheLastSignal.Core.GameLocalization.Text(promptMessage,
+                promptMessage.Contains("Đã Đọc") ? "[E] Dropped Datapad (Read)" : "[E] Inspect Dropped Datapad");
         }
 
         protected override void ProcessInteraction(PlayerController player)

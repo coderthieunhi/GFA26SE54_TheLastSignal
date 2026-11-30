@@ -81,24 +81,24 @@ namespace TheLastSignal.Entities.Environment
             get
             {
                 if (!isActiveForMatch) return string.Empty;
-                if (isCompleted) return $"{stationDisplayName} (Đã hoàn thành)";
+                if (isCompleted) return TheLastSignal.Core.GameLocalization.Text($"{stationDisplayName} (Đã hoàn thành)", $"{stationDisplayName} (Completed)");
 
                 if (TryGetComponent(out StationRepair repair))
                 {
                     if (repair.IsLocked)
                     {
-                        return $"{stationDisplayName} (Đang có người sửa)";
+                        return TheLastSignal.Core.GameLocalization.Text($"{stationDisplayName} (Đang có người sửa)", $"{stationDisplayName} (In Use)");
                     }
 
                     int steps = repair.CompletedSteps;
                     if (steps > 0)
                     {
                         int targetSteps = repair.GetTargetStepsForPlayer(PlayerController.Local);
-                        return $"[E] Sửa {stationDisplayName} [Bước {steps}/{targetSteps}]";
+                        return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {stationDisplayName} [Bước {steps}/{targetSteps}]", $"[E] Repair {stationDisplayName} [Step {steps}/{targetSteps}]");
                     }
-                    return $"[E] Sửa {stationDisplayName}";
+                    return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {stationDisplayName}", $"[E] Repair {stationDisplayName}");
                 }
-                return $"[E] Kiểm Tra {stationDisplayName}";
+                return TheLastSignal.Core.GameLocalization.Text($"[E] Kiểm Tra {stationDisplayName}", $"[E] Inspect {stationDisplayName}");
             }
         }
 

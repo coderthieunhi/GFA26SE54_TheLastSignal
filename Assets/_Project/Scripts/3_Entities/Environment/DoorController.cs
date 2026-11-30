@@ -85,12 +85,12 @@ namespace TheLastSignal.Entities.Environment
         }
 
         private string DisplayDoorName => string.IsNullOrEmpty(doorName)
-            ? "Cửa"
+            ? TheLastSignal.Core.GameLocalization.Text("Cửa", "Door")
             : doorName.Replace("Door_", "").Replace('_', ' ');
 
         public string InteractionPrompt => CurrentState == DoorState.Open
-            ? $"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)"
-            : $"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)";
+            ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Close {DisplayDoorName} (Noise)")
+            : TheLastSignal.Core.GameLocalization.Text($"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Open {DisplayDoorName} (Noise)");
         public string GetInteractionPrompt() => InteractionPrompt;
 
         public bool CanInteract(PlayerController player) => true;

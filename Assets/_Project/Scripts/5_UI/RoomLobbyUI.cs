@@ -87,6 +87,10 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI volumeValueText;
         private Button fullscreenToggleButton;
         private TextMeshProUGUI fullscreenToggleText;
+        private Button languageToggleButton;
+        private TextMeshProUGUI languageToggleText;
+        private GameLanguage languageBeforeSettings;
+        private bool isRebuildingForLanguage;
         private Button createRoomButton;
         private Button joinRoomButton;
         private TextMeshProUGUI serverSummaryText;
@@ -234,6 +238,7 @@ namespace TheLastSignal.UI
 
         private void OnEnable()
         {
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
             activeInstance = this;
             if (backdropAudio != null)
@@ -273,6 +278,7 @@ namespace TheLastSignal.UI
 
         private void OnDisable()
         {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
             UnlockLocalPlayerControl();
         }
 
@@ -780,9 +786,60 @@ namespace TheLastSignal.UI
             if (currentView == MenuScreenView.MainMenu) lastSelectedMainMenuIndex = 4;
             ShowView(MenuScreenView.QuitConfirm);
         }
+        private static string L(string vi, string en) => GameLocalization.Text(vi, en);
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            if (isRebuildingForLanguage) return;
+            RebuildUiForLanguageChange();
+        }
+
+        private void RebuildUiForLanguageChange()
+        {
+            isRebuildingForLanguage = true;
+            try
+            {
+                MenuScreenView prevView = currentView;
+                float savedVol = pendingVolume;
+                bool savedFs = pendingFullscreen;
+                string savedName = settingsNameInputField != null ? settingsNameInputField.text : null;
+                string savedServer = settingsServerInputField != null ? settingsServerInputField.text : null;
+
+                mainMenuNavButtons.Clear();
+                soloRoleButtons.Clear();
+                soloDiffButtons.Clear();
+                spawnedPlayerRows.Clear();
+
+                for (int i = transform.childCount - 1; i >= 0; i--)
+                {
+                    DestroyImmediate(transform.GetChild(i).gameObject);
+                }
+
+                BuildRuntimeUi();
+                pendingVolume = savedVol;
+                pendingFullscreen = savedFs;
+                if (volumeSlider != null)
+                {
+                    volumeSlider.SetValueWithoutNotify(pendingVolume);
+                    if (volumeValueText != null) volumeValueText.text = $"{Mathf.RoundToInt(pendingVolume * 100f)}%";
+                }
+                RefreshFullscreenLabel(pendingFullscreen);
+                RefreshLanguageButtonLabel();
+                if (settingsNameInputField != null && !string.IsNullOrEmpty(savedName)) settingsNameInputField.text = savedName;
+                if (settingsServerInputField != null && !string.IsNullOrEmpty(savedServer)) settingsServerInputField.text = savedServer;
+                RefreshSoloSetupSelectionVisuals();
+                ShowView(prevView);
+            }
+            finally
+            {
+                isRebuildingForLanguage = false;
+            }
+        }
+
         private void ShowSettingsView()
         {
             lastSelectedMainMenuIndex = 3;
+            languageBeforeSettings = GameLocalization.CurrentLanguage;
             SyncSettingsInputsFromState();
             ShowView(MenuScreenView.Settings);
         }
@@ -1330,23 +1387,23 @@ namespace TheLastSignal.UI
 
             // Header
             GameObject headerBlock = CreateVerticalBlock("HeaderBlock", menuPanel.transform, 4f);
-            CreateLabel(headerBlock.transform, "USS AETHELWULF  //  TRẠM ĐIỀU PHỐI PHI HÀNH ĐOÀN", 0f,
+            CreateLabel(headerBlock.transform, L("USS AETHELWULF  //  TRẠM ĐIỀU PHỐI PHI HÀNH ĐOÀN", "USS AETHELWULF  //  CREW DISPATCH TERMINAL"), 0f,
                 accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(headerBlock.transform, "CHƠI CÙNG ĐỒNG ĐỘI (ONLINE)", 0f,
+            CreateLabel(headerBlock.transform, L("CHƠI CÙNG ĐỒNG ĐỘI (ONLINE)", "ONLINE CO-OP (MULTIPLAYER)"), 0f,
                 textPrimary, 24f, FontStyles.Bold, TextAlignmentOptions.Center, 32f);
-            CreateLabel(headerBlock.transform, "Tạo phòng mới hoặc nhập mã 6 ký tự để tham gia đội", 0f,
+            CreateLabel(headerBlock.transform, L("Tạo phòng mới hoặc nhập mã 6 ký tự để tham gia đội", "Create a new room or enter a 6-character code to join"), 0f,
                 textMuted, 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
 
             // Thẻ Chơi Online (Tên + Tạo phòng + Vào phòng)
             GameObject onlineCard = CreateSubCard("OnlineSectionCard", menuPanel.transform,
                 subCardSurface, borderSubtle, new RectOffset(16, 16, 14, 14), 10f);
 
-            CreateLabel(onlineCard.transform, "Tên hiển thị (Callsign):", 0f,
+            CreateLabel(onlineCard.transform, L("Tên hiển thị (Callsign):", "Display Name (Callsign):"), 0f,
                 textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
-            nameInputField = CreateInputField(onlineCard.transform, "Nhập tên phi hành gia...", 24, 40f);
+            nameInputField = CreateInputField(onlineCard.transform, L("Nhập tên phi hành gia...", "Enter astronaut name..."), 24, 40f);
 
-            createRoomButton = CreateStyledButton(onlineCard.transform, "TẠO PHÒNG MỚI (HOST)",
+            createRoomButton = CreateStyledButton(onlineCard.transform, L("TẠO PHÒNG MỚI (HOST)", "CREATE ROOM (HOST)"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f);
             createRoomButton.onClick.AddListener(OnCreateRoomClicked);
 
@@ -1364,7 +1421,7 @@ namespace TheLastSignal.UI
             joinLayout.childForceExpandWidth = false;
             joinLayout.childForceExpandHeight = false;
 
-            joinCodeInputField = CreateInputField(joinRow.transform, "MÃ PHÒNG (6 KÝ TỰ)", 6, 42f);
+            joinCodeInputField = CreateInputField(joinRow.transform, L("MÃ PHÒNG (6 KÝ TỰ)", "ROOM CODE (6 CHARS)"), 6, 42f);
             SetFlexibleWidth(joinCodeInputField.gameObject, 1f);
             if (joinCodeInputField.textComponent != null)
             {
@@ -2036,7 +2093,7 @@ namespace TheLastSignal.UI
                 boneWhite, 56f, Vector2.zero);
             titleMain.characterSpacing = 1.8f;
 
-            CreateLabel(titleBlock.transform, "Kích hoạt lò phản ứng. Giữ vững lý trí. Sống sót trở về.", 0f,
+            CreateLabel(titleBlock.transform, L("Kích hoạt lò phản ứng. Giữ vững lý trí. Sống sót trở về.", "Restart the reactor. Hold your sanity. Survive and escape."), 0f,
                 new Color(0.80f, 0.86f, 0.92f, 0.94f), 16.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 26f);
 
             // Segmented Distress Divider Bar
@@ -2080,8 +2137,8 @@ namespace TheLastSignal.UI
             Button btnSolo = CreateHorrorMenuButton(
                 column.transform,
                 null,
-                "CHƠI ĐƠN (OFFLINE)",
-                "Thiết lập: Ngẫu nhiên • Vừa  //  Xuất kích",
+                L("CHƠI ĐƠN (OFFLINE)", "SOLO PLAY (OFFLINE)"),
+                L("Thiết lập: Ngẫu nhiên • Vừa  //  Xuất kích", "Setup: Random Skin • Normal  //  Deploy"),
                 rightTag: "[ 1P SOLO ]",
                 plateIdle: primaryPlateIdle,
                 plateSelected: primaryPlateSel,
@@ -2104,8 +2161,8 @@ namespace TheLastSignal.UI
             Button btnOnline = CreateHorrorMenuButton(
                 column.transform,
                 null,
-                "CHƠI CÙNG ĐỒNG ĐỘI (ONLINE)",
-                "Tạo phòng hoặc nhập mã tham gia đội",
+                L("CHƠI CÙNG ĐỒNG ĐỘI (ONLINE)", "CO-OP MULTIPLAYER (ONLINE)"),
+                L("Tạo phòng hoặc nhập mã tham gia đội", "Host a room or enter code to join squad"),
                 rightTag: "[ CO-OP 4P ]",
                 plateIdle: new Color(0.030f, 0.036f, 0.050f, 0.72f),
                 plateSelected: primaryPlateSel,
@@ -2142,7 +2199,7 @@ namespace TheLastSignal.UI
             trLayout.childForceExpandHeight = false;
 
             CreateBarSegment(tierRule.transform, "SecTick", 16f, 1.5f, new Color(0.92f, 0.22f, 0.24f, 0.58f), null);
-            TextMeshProUGUI secLbl = CreateLabel(tierRule.transform, "HỆ THỐNG TÀU  //  ĐIỀU KHIỂN", 0f,
+            TextMeshProUGUI secLbl = CreateLabel(tierRule.transform, L("HỆ THỐNG TÀU  //  ĐIỀU KHIỂN", "SHIP SYSTEMS  //  CONTROLS"), 0f,
                 new Color(0.64f, 0.72f, 0.80f, 0.82f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
             secLbl.characterSpacing = 1.1f;
             secLbl.textWrappingMode = TextWrappingModes.NoWrap;
@@ -2164,7 +2221,7 @@ namespace TheLastSignal.UI
             Button btnGuide = CreateHorrorMenuButton(
                 secondaryStack.transform,
                 null,
-                "HƯỚNG DẪN & VAI TRÒ",
+                L("HƯỚNG DẪN & VAI TRÒ", "GUIDE & ROLES"),
                 null,
                 rightTag: null,
                 plateIdle: secPlateIdle,
@@ -2188,7 +2245,7 @@ namespace TheLastSignal.UI
             Button btnSettings = CreateHorrorMenuButton(
                 secondaryStack.transform,
                 null,
-                "CÀI ĐẶT HỆ THỐNG",
+                L("CÀI ĐẶT HỆ THỐNG", "SETTINGS"),
                 null,
                 rightTag: null,
                 plateIdle: secPlateIdle,
@@ -2212,7 +2269,7 @@ namespace TheLastSignal.UI
             Button btnQuit = CreateHorrorMenuButton(
                 secondaryStack.transform,
                 null,
-                "THOÁT GAME",
+                L("THOÁT GAME", "QUIT GAME"),
                 null,
                 rightTag: null,
                 plateIdle: new Color(0.042f, 0.020f, 0.026f, 0.50f),
@@ -3025,26 +3082,26 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(guidePanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("GuideHeader", guidePanel.transform, 4f);
-            CreateLabel(hdr.transform, "USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(hdr.transform, "HƯỚNG DẪN & VAI TRÒ PHI HÀNH ĐOÀN", 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  //  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("HƯỚNG DẪN & VAI TRÒ PHI HÀNH ĐOÀN", "GUIDE & CREW ROLES"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             GameObject missionBox = CreateSubCard("MissionBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
-            CreateLabel(missionBox.transform, "1. MỤC TIÊU SINH TỒN (2 GIAI ĐOẠN)", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
-            CreateLabel(missionBox.transform, "• Giai đoạn 1: Di chuyển xuống khu SubLevel, sửa các trạm & kích hoạt Lò Phản Ứng (Reactor Core).", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(missionBox.transform, "• Giai đoạn 2: Chạy thoát về phòng an toàn Bedroom (Exit Zone) trước khi đếm ngược phát nổ (00:00).", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("1. MỤC TIÊU SINH TỒN (2 GIAI ĐOẠN)", "1. SURVIVAL OBJECTIVES (2 PHASES)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 1: Di chuyển xuống khu SubLevel, sửa các trạm & kích hoạt Lò Phản Ứng (Reactor Core).", "• Phase 1: Head to SubLevel, repair stations & activate the Reactor Core."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 2: Chạy thoát về phòng an toàn Bedroom (Exit Zone) trước khi đếm ngược phát nổ (00:00).", "• Phase 2: Escape back to Bedroom (Exit Zone) before the meltdown countdown hits 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject controlsBox = CreateSubCard("ControlsBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
-            CreateLabel(controlsBox.transform, "2. PHÍM TẮT ĐIỀU KHIỂN", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
-            CreateLabel(controlsBox.transform, "• WASD: Di chuyển   |   E: Tương tác / Sửa chữa / Đóng cầu dao / Cứu đồng đội", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(controlsBox.transform, "• F: Bật/Tắt đèn pin   |   Enter: Chat chữ đội   |   V: Voice Radio (PTT)", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(controlsBox.transform, "• Q: Phóng xung EMP làm choáng (Logistics)   |   Esc: Đóng UI / Thu hồi Drone", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("2. PHÍM TẮT ĐIỀU KHIỂN", "2. CONTROLS"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(controlsBox.transform, L("• WASD: Di chuyển   |   E: Tương tác / Sửa chữa / Đóng cầu dao / Cứu đồng đội", "• WASD: Move   |   E: Interact / Repair / Breakers / Revive"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("• F: Bật/Tắt đèn pin   |   Enter: Chat chữ đội   |   V: Voice Radio (PTT)", "• F: Toggle Flashlight   |   Enter: Team Chat   |   V: Voice Radio (PTT)"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("• Q: Phóng xung EMP làm choáng (Logistics)   |   Esc: Đóng UI / Thu hồi Drone", "• Q: EMP Shockwave (Logistics)   |   Esc: Close UI / Recall Drone"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject rolesBox = CreateSubCard("RolesBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
-            CreateLabel(rolesBox.transform, "3. VAI TRÒ & MỐI ĐE DỌA", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
-            CreateLabel(rolesBox.transform, "• Engineer: Tốc độ sửa máy nhanh hơn & thể lực cao.   • Drone Operator: Lái Drone quét radar ở Airlock.", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(rolesBox.transform, "• Logistics: Phát xung EMP làm choáng The Shade.   • The Shade: Rất mạnh trong bóng tối — hãy dụ vào vùng sáng & Node A!", 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(rolesBox.transform, L("3. VAI TRÒ & MỐI ĐE DỌA", "3. ROLES & THREAT"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(rolesBox.transform, L("• Engineer: Sửa máy nhanh hơn (+40%) & thể lực cao.   • Drone Operator: Lái Drone quét radar ở Airlock.", "• Engineer: Faster repairs (+40%) & higher stamina.   • Drone Operator: Pilot radar Drone at Airlock."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(rolesBox.transform, L("• Logistics: Phát xung EMP làm choáng The Shade.   • The Shade: Rất mạnh trong bóng tối — hãy dụ vào vùng sáng & Node A!", "• Logistics: Fire EMP shockwave to stun The Shade.   • The Shade: Lethal in darkness — lure it into lit zones & Node A!"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
-            Button closeBtn = CreateStyledButton(guidePanel.transform, "← QUAY LẠI MENU CHÍNH",
+            Button closeBtn = CreateStyledButton(guidePanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             closeBtn.onClick.AddListener(ShowMainMenuView);
         }
@@ -3055,8 +3112,8 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(settingsPanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("SettingsHeader", settingsPanel.transform, 4f);
-            CreateLabel(hdr.transform, "USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(hdr.transform, "CÀI ĐẶT TRÒ CHƠI", 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  //  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("CÀI ĐẶT TRÒ CHƠI", "GAME SETTINGS"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             GameObject avCard = CreateSubCard("AudioVideoCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 10f);
 
@@ -3068,7 +3125,7 @@ namespace TheLastSignal.UI
             HorizontalLayoutGroup vhl = volHdrRow.AddComponent<HorizontalLayoutGroup>();
             vhl.childControlWidth = true;
             vhl.childControlHeight = true;
-            TextMeshProUGUI volLbl = CreateLabel(volHdrRow.transform, "Âm lượng tổng (Master Audio):", 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            TextMeshProUGUI volLbl = CreateLabel(volHdrRow.transform, L("Âm lượng tổng (Master Audio):", "Master Audio Volume:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
             SetFlexibleWidth(volLbl.gameObject, 1f);
             volumeValueText = CreateLabel(volHdrRow.transform, "85%", 70f, accentCyan, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 22f);
 
@@ -3090,10 +3147,10 @@ namespace TheLastSignal.UI
             fsl.childControlWidth = true;
             fsl.childControlHeight = true;
             fsl.childAlignment = TextAnchor.MiddleLeft;
-            TextMeshProUGUI fsLbl = CreateLabel(fsRow.transform, "Chế độ hiển thị màn hình:", 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            TextMeshProUGUI fsLbl = CreateLabel(fsRow.transform, L("Chế độ hiển thị màn hình:", "Display Mode:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
             SetFlexibleWidth(fsLbl.gameObject, 1f);
 
-            fullscreenToggleButton = CreateStyledButton(fsRow.transform, "TOÀN MÀN HÌNH",
+            fullscreenToggleButton = CreateStyledButton(fsRow.transform, L("TOÀN MÀN HÌNH", "FULLSCREEN"),
                 new Color(0.10f, 0.13f, 0.19f, 1f), 175f, 34f, 13f);
             fullscreenToggleText = fullscreenToggleButton.GetComponentInChildren<TextMeshProUGUI>();
             fullscreenToggleButton.onClick.AddListener(() =>
@@ -3102,12 +3159,34 @@ namespace TheLastSignal.UI
                 RefreshFullscreenLabel(pendingFullscreen);
             });
 
+            // Language row
+            GameObject langRow = new GameObject("LanguageRow", typeof(RectTransform), typeof(LayoutElement));
+            langRow.transform.SetParent(avCard.transform, false);
+            langRow.GetComponent<LayoutElement>().minHeight = 36f;
+            langRow.GetComponent<LayoutElement>().preferredHeight = 36f;
+            HorizontalLayoutGroup lgl = langRow.AddComponent<HorizontalLayoutGroup>();
+            lgl.spacing = 10f;
+            lgl.childControlWidth = true;
+            lgl.childControlHeight = true;
+            lgl.childAlignment = TextAnchor.MiddleLeft;
+            TextMeshProUGUI langLbl = CreateLabel(langRow.transform, L("Ngôn ngữ (Language):", "Language:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(langLbl.gameObject, 1f);
+
+            languageToggleButton = CreateStyledButton(langRow.transform, GameLocalization.IsEnglish ? "ENGLISH" : "TIẾNG VIỆT",
+                new Color(0.12f, 0.22f, 0.30f, 1f), 175f, 34f, 13f);
+            languageToggleText = languageToggleButton.GetComponentInChildren<TextMeshProUGUI>();
+            languageToggleButton.onClick.AddListener(() =>
+            {
+                GameLanguage nextLang = GameLocalization.IsEnglish ? GameLanguage.Vietnamese : GameLanguage.English;
+                GameLocalization.SetLanguage(nextLang);
+            });
+
             // Profile & Server card
             GameObject netCard = CreateSubCard("ProfileNetCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
-            CreateLabel(netCard.transform, "Tên hiển thị (Callsign):", 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
-            settingsNameInputField = CreateInputField(netCard.transform, "Nhập tên phi hành gia...", 24, 38f);
+            CreateLabel(netCard.transform, L("Tên hiển thị (Callsign):", "Display Name (Callsign):"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            settingsNameInputField = CreateInputField(netCard.transform, L("Nhập tên phi hành gia...", "Enter astronaut name..."), 24, 38f);
 
-            CreateLabel(netCard.transform, "Địa chỉ Máy chủ Online (Backend URL):", 0f, textMuted, 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            CreateLabel(netCard.transform, L("Địa chỉ Máy chủ Online (Backend URL):", "Online Server Address (Backend URL):"), 0f, textMuted, 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             settingsServerInputField = CreateInputField(netCard.transform, "http://localhost:8080", 64, 38f);
 
             GameObject settingsActionsRow = new GameObject("SettingsActionsRow", typeof(RectTransform), typeof(LayoutElement));
@@ -3122,11 +3201,11 @@ namespace TheLastSignal.UI
             sarLayout.childForceExpandWidth = true;
             sarLayout.childForceExpandHeight = false;
 
-            Button cancelBtn = CreateStyledButton(settingsActionsRow.transform, "HỦY (ESC)",
+            Button cancelBtn = CreateStyledButton(settingsActionsRow.transform, L("HỦY (ESC)", "CANCEL (ESC)"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 42f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             cancelBtn.onClick.AddListener(CancelSettingsAndReturn);
 
-            Button saveBackBtn = CreateStyledButton(settingsActionsRow.transform, "LƯU & ĐÓNG",
+            Button saveBackBtn = CreateStyledButton(settingsActionsRow.transform, L("LƯU & ĐÓNG", "SAVE & CLOSE"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
             saveBackBtn.onClick.AddListener(ApplyAndCloseSettings);
         }
@@ -3213,7 +3292,17 @@ namespace TheLastSignal.UI
         {
             if (fullscreenToggleText != null)
             {
-                fullscreenToggleText.text = isFullscreen ? "TOÀN MÀN HÌNH" : "CỬA SỔ";
+                fullscreenToggleText.text = isFullscreen
+                    ? L("TOÀN MÀN HÌNH", "FULLSCREEN")
+                    : L("CỬA SỔ", "WINDOWED");
+            }
+        }
+
+        private void RefreshLanguageButtonLabel()
+        {
+            if (languageToggleText != null)
+            {
+                languageToggleText.text = GameLocalization.IsEnglish ? "ENGLISH" : "TIẾNG VIỆT";
             }
         }
 
@@ -3222,6 +3311,10 @@ namespace TheLastSignal.UI
             if (backdropAudio != null)
             {
                 AudioListener.volume = backdropAudio.SavedVolume;
+            }
+            if (GameLocalization.CurrentLanguage != languageBeforeSettings)
+            {
+                GameLocalization.SetLanguage(languageBeforeSettings);
             }
             ShowMainMenuView();
         }
@@ -3258,12 +3351,12 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(soloSetupPanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("SoloHeader", soloSetupPanel.transform, 4f);
-            CreateLabel(hdr.transform, "USS AETHELWULF  //  NHIỆM VỤ ĐỘC LẬP", 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(hdr.transform, "CHUẨN BỊ XUẤT KÍCH (CHƠI ĐƠN)", 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  NHIỆM VỤ ĐỘC LẬP", "USS AETHELWULF  //  SOLO DEPLOYMENT"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("CHUẨN BỊ XUẤT KÍCH (CHƠI ĐƠN)", "SOLO MISSION SETUP"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             // Role / Skin selector card
             GameObject roleBox = CreateSubCard("SoloRoleBox", soloSetupPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
-            CreateLabel(roleBox.transform, "1. CHỌN NHÂN VẬT (SKIN)", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            CreateLabel(roleBox.transform, L("1. CHỌN NHÂN VẬT (SKIN)", "1. SELECT CHARACTER (SKIN)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
             GameObject roleRow = new GameObject("RoleChipsRow", typeof(RectTransform), typeof(LayoutElement));
             roleRow.transform.SetParent(roleBox.transform, false);
@@ -3276,16 +3369,16 @@ namespace TheLastSignal.UI
             rLayout.childForceExpandWidth = true;
 
             soloRoleButtons.Clear();
-            AddSoloRoleOption(roleRow.transform, "Ngẫu nhiên", null);
-            AddSoloRoleOption(roleRow.transform, "Kỹ Sư", SurvivorRole.Engineer);
+            AddSoloRoleOption(roleRow.transform, L("Ngẫu nhiên", "Random"), null);
+            AddSoloRoleOption(roleRow.transform, L("Kỹ Sư", "Engineer"), SurvivorRole.Engineer);
             AddSoloRoleOption(roleRow.transform, "Drone", SurvivorRole.DroneOperator);
-            AddSoloRoleOption(roleRow.transform, "Hậu Cần (EMP)", SurvivorRole.Logistics);
+            AddSoloRoleOption(roleRow.transform, L("Hậu Cần (EMP)", "Logistics (EMP)"), SurvivorRole.Logistics);
 
             soloRoleDescText = CreateLabel(roleBox.transform, string.Empty, 0f, textMuted, 12.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             // Difficulty selector card
             GameObject diffBox = CreateSubCard("SoloDiffBox", soloSetupPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
-            CreateLabel(diffBox.transform, "2. ĐỘ KHÓ AI THE SHADE", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            CreateLabel(diffBox.transform, L("2. ĐỘ KHÓ AI THE SHADE", "2. THE SHADE AI DIFFICULTY"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
             GameObject diffRow = new GameObject("DiffChipsRow", typeof(RectTransform), typeof(LayoutElement));
             diffRow.transform.SetParent(diffBox.transform, false);
@@ -3298,9 +3391,9 @@ namespace TheLastSignal.UI
             dLayout.childForceExpandWidth = true;
 
             soloDiffButtons.Clear();
-            AddSoloDifficultyOption(diffRow.transform, "Dễ", SoloDifficulty.Easy);
-            AddSoloDifficultyOption(diffRow.transform, "Vừa (50/50)", SoloDifficulty.Normal);
-            AddSoloDifficultyOption(diffRow.transform, "Khó", SoloDifficulty.Hard);
+            AddSoloDifficultyOption(diffRow.transform, L("Dễ", "Easy"), SoloDifficulty.Easy);
+            AddSoloDifficultyOption(diffRow.transform, L("Vừa (50/50)", "Normal (50/50)"), SoloDifficulty.Normal);
+            AddSoloDifficultyOption(diffRow.transform, L("Khó", "Hard"), SoloDifficulty.Hard);
 
             soloDiffDescText = CreateLabel(diffBox.transform, string.Empty, 0f, textMuted, 12.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
@@ -3314,11 +3407,11 @@ namespace TheLastSignal.UI
             aLayout.childControlHeight = true;
             aLayout.childForceExpandWidth = true;
 
-            Button backBtn = CreateStyledButton(actions.transform, "← QUAY LẠI",
+            Button backBtn = CreateStyledButton(actions.transform, L("← QUAY LẠI", "← BACK"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 44f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             backBtn.onClick.AddListener(ShowMainMenuView);
 
-            Button launchBtn = CreateStyledButton(actions.transform, "BẮT ĐẦU NHIỆM VỤ",
+            Button launchBtn = CreateStyledButton(actions.transform, L("BẮT ĐẦU NHIỆM VỤ", "LAUNCH MISSION"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 44f, 15.5f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
             launchBtn.onClick.AddListener(OnConfirmSoloLaunchClicked);
 
@@ -3368,10 +3461,10 @@ namespace TheLastSignal.UI
             {
                 soloRoleDescText.text = selectedSoloRole switch
                 {
-                    SurvivorRole.Engineer => "Skin Kỹ Sư — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).",
-                    SurvivorRole.DroneOperator => "Skin Điều Khiển Drone — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).",
-                    SurvivorRole.Logistics => "Skin Hậu Cần — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).",
-                    _ => "Skin Ngẫu nhiên — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q])."
+                    SurvivorRole.Engineer => L("Skin Kỹ Sư — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Engineer Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
+                    SurvivorRole.DroneOperator => L("Skin Điều Khiển Drone — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Drone Operator Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
+                    SurvivorRole.Logistics => L("Skin Hậu Cần — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Logistics Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
+                    _ => L("Skin Ngẫu nhiên — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Random Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q]).")
                 };
             }
 
@@ -3390,9 +3483,9 @@ namespace TheLastSignal.UI
             {
                 soloDiffDescText.text = selectedSoloDifficulty switch
                 {
-                    SoloDifficulty.Easy => "Dễ: The Shade di chuyển chậm hơn, tầm nhìn hẹp hơn & hồi chiêu lâu hơn.",
-                    SoloDifficulty.Hard => "Khó: The Shade săn đuổi nhanh hơn, sát thương cao (38) & tung kỹ năng liên tục.",
-                    _ => "Vừa (50/50): Nhịp độ cân bằng giữa sinh tồn, trinh sát và chạy thoát."
+                    SoloDifficulty.Easy => L("Dễ: The Shade di chuyển chậm hơn, tầm nhìn hẹp hơn & hồi chiêu lâu hơn.", "Easy: The Shade moves slower, has shorter sight range & longer cooldowns."),
+                    SoloDifficulty.Hard => L("Khó: The Shade săn đuổi nhanh hơn, sát thương cao (38) & tung kỹ năng liên tục.", "Hard: The Shade hunts faster, deals high damage (38) & casts abilities aggressively."),
+                    _ => L("Vừa (50/50): Nhịp độ cân bằng giữa sinh tồn, trinh sát và chạy thoát.", "Normal (50/50): Balanced pace between survival, recon and escape.")
                 };
             }
         }
@@ -3411,11 +3504,11 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(quitConfirmPanel, new RectOffset(28, 28, 24, 24), 14f);
 
             GameObject hdr = CreateVerticalBlock("QuitHeader", quitConfirmPanel.transform, 4f);
-            CreateLabel(hdr.transform, "USS AETHELWULF  //  XÁC NHẬN NGẮT KẾT NỐI", 0f, accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(hdr.transform, "RỜI KHỎI TÀU?", 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  XÁC NHẬN NGẮT KẾT NỐI", "USS AETHELWULF  //  CONFIRM DISCONNECT"), 0f, accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("RỜI KHỎI TÀU?", "ABANDON SHIP?"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             GameObject infoBox = CreateSubCard("QuitInfoBox", quitConfirmPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 4f);
-            CreateLabel(infoBox.transform, "Tín hiệu kết nối với trạm chỉ huy sẽ đóng lại và thoát khỏi trò chơi.", 0f,
+            CreateLabel(infoBox.transform, L("Tín hiệu kết nối với trạm chỉ huy sẽ đóng lại và thoát khỏi trò chơi.", "Command link will close and the game will exit."), 0f,
                 textMuted, 13.5f, FontStyles.Normal, TextAlignmentOptions.Center, 0f);
 
             GameObject actions = new GameObject("QuitActionsRow", typeof(RectTransform), typeof(LayoutElement));
@@ -3428,11 +3521,11 @@ namespace TheLastSignal.UI
             aLayout.childControlHeight = true;
             aLayout.childForceExpandWidth = true;
 
-            Button cancelBtn = CreateStyledButton(actions.transform, "HỦY BỎ (ESC)",
+            Button cancelBtn = CreateStyledButton(actions.transform, L("HỦY BỎ (ESC)", "CANCEL (ESC)"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 42f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             cancelBtn.onClick.AddListener(ShowMainMenuView);
 
-            Button confirmQuitBtn = CreateStyledButton(actions.transform, "XÁC NHẬN THOÁT",
+            Button confirmQuitBtn = CreateStyledButton(actions.transform, L("XÁC NHẬN THOÁT", "CONFIRM QUIT"),
                 new Color(0.62f, 0.09f, 0.11f, 1f), 0f, 42f, 14.5f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             confirmQuitBtn.onClick.AddListener(OnQuitGameClicked);
         }

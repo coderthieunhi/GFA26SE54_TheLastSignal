@@ -66,7 +66,9 @@ namespace TheLastSignal.Entities.Environment
         private void UpdatePrompt()
         {
             int total = logs != null ? logs.Length : 0;
-            promptMessage = $"[E] Nhật Ký Chỉ Huy Trạm ({currentLogIndex + 1}/{total})";
+            promptMessage = TheLastSignal.Core.GameLocalization.Text(
+                $"[E] Nhật Ký Chỉ Huy Trạm ({currentLogIndex + 1}/{total})",
+                $"[E] Station Command Logs ({currentLogIndex + 1}/{total})");
         }
     }
 }

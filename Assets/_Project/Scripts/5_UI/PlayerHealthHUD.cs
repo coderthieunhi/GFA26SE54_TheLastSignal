@@ -261,7 +261,7 @@ namespace TheLastSignal.UI
             {
                 if (RoleAbilityValidator.IsSoloAllRolesActive)
                 {
-                    roleNameText.text = "CHẾ ĐỘ ĐƠN: TOÀN NĂNG (3 VAI TRÒ)";
+                    roleNameText.text = GameLocalization.Text("CHẾ ĐỘ ĐƠN: TOÀN NĂNG (3 VAI TRÒ)", "SOLO MODE: ALL-ROLES UNLOCKED");
                     roleNameText.color = new Color(0.22f, 0.90f, 0.96f, 1f);
                     if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.90f, 0.96f, 1f);
                     if (skillCooldownTrack != null) skillCooldownTrack.SetActive(true);
@@ -270,7 +270,9 @@ namespace TheLastSignal.UI
                     {
                         float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
                         float rem = boundStunAbility.CooldownRemaining;
-                        roleDetailText.text = $"[Q] EMP: Hồi {Mathf.CeilToInt(rem)}s  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]";
+                        roleDetailText.text = GameLocalization.Text(
+                            $"[Q] EMP: Hồi {Mathf.CeilToInt(rem)}s  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]",
+                            $"[Q] EMP: {Mathf.CeilToInt(rem)}s  •  Repair +40%  •  Stamina {Mathf.RoundToInt(stam)}  •  Drone [E]");
                         if (skillCooldownFill != null)
                         {
                             skillCooldownFill.fillAmount = Mathf.Clamp01(1f - (rem / maxCd));
@@ -279,7 +281,9 @@ namespace TheLastSignal.UI
                     }
                     else
                     {
-                        roleDetailText.text = $"[Q] EMP: <color=#2ECC71>SẴN SÀNG</color>  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]";
+                        roleDetailText.text = GameLocalization.Text(
+                            $"[Q] EMP: <color=#2ECC71>SẴN SÀNG</color>  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]",
+                            $"[Q] EMP: <color=#2ECC71>READY</color>  •  Repair +40%  •  Stamina {Mathf.RoundToInt(stam)}  •  Drone [E]");
                         if (skillCooldownFill != null)
                         {
                             skillCooldownFill.fillAmount = 1f;
