@@ -223,7 +223,7 @@ namespace TheLastSignal.UI
 
             if (inputField == null) return;
 
-            if (inputField.isFocused)
+            if (inputField.isFocused || wasTypingLocked)
             {
                 // If another modal system (minigame, intermission, drone, tutorial) disabled player control, cancel chat cleanly
                 if (localPlayer != null && !localPlayer.ControlEnabled)
@@ -527,6 +527,13 @@ namespace TheLastSignal.UI
             if (inputField != null)
             {
                 inputField.onSubmit.RemoveAllListeners();
+                inputField.onSubmit.AddListener(submittedText =>
+                {
+                    if (submitCooldown <= 0f)
+                    {
+                        SubmitChat(submittedText);
+                    }
+                });
                 if (inputField.textViewport != null && inputField.textViewport.GetComponent<RectMask2D>() == null)
                 {
                     inputField.textViewport.gameObject.AddComponent<RectMask2D>();

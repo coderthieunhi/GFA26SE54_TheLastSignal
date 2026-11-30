@@ -660,7 +660,7 @@ namespace TheLastSignal.Entities.Monster
                 if (col == null) continue;
 
                 DoorController doorCtrl = col.GetComponentInParent<DoorController>();
-                if (doorCtrl != null && !doorCtrl.IsOpen)
+                if (doorCtrl != null && !doorCtrl.IsOpen && !doorCtrl.BlocksMonsterInteraction && !doorCtrl.IsNodeBControlledDoor)
                 {
                     closedDoor = doorCtrl;
                     return true;

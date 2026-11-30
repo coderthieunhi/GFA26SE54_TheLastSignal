@@ -42342,6 +42342,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_Airlock_South
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 510230778}
   spriteRenderer: {fileID: 510230779}
   shadowCaster: {fileID: 510230780}
@@ -43193,7 +43195,7 @@ Camera:
   far clip plane: 1000
   field of view: 34
   orthographic: 1
-  orthographic size: 2.2
+  orthographic size: 2.8
   m_Depth: -1
   m_CullingMask:
     serializedVersion: 2
@@ -47559,6 +47561,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_Airlock_North
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 585385139}
   spriteRenderer: {fileID: 585385140}
   shadowCaster: {fileID: 585385141}
@@ -53806,6 +53810,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_CargoHold_North
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 671254127}
   spriteRenderer: {fileID: 671254128}
   shadowCaster: {fileID: 671254129}
@@ -67095,6 +67101,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_MedBay
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 795834390}
   spriteRenderer: {fileID: 795834391}
   shadowCaster: {fileID: 795834392}
@@ -67420,6 +67428,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_MedBay_West
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 795834403}
   spriteRenderer: {fileID: 795834404}
   shadowCaster: {fileID: 795834405}
@@ -68650,7 +68660,7 @@ BoxCollider2D:
   m_UsedByEffector: 0
   m_CompositeOperation: 0
   m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0.05}
+  m_Offset: {x: 0, y: 0}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0.5, y: 0.5}
@@ -68660,7 +68670,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 1.2, y: 0.9}
+  m_Size: {x: 2.82, y: 2.82}
   m_EdgeRadius: 0
 --- !u!212 &813221128
 SpriteRenderer:
@@ -74223,6 +74233,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_DeepStorage
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 873281365}
   spriteRenderer: {fileID: 873281366}
   shadowCaster: {fileID: 873281367}
@@ -79497,6 +79509,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_MessHall
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 922247531}
   spriteRenderer: {fileID: 922247532}
   shadowCaster: {fileID: 922247535}
@@ -96640,6 +96654,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_Airlock_West
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1093042810}
   spriteRenderer: {fileID: 1093042811}
   shadowCaster: {fileID: 1093042812}
@@ -97139,6 +97155,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_CargoHold_South
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1095577249}
   spriteRenderer: {fileID: 1095577250}
   shadowCaster: {fileID: 1095577251}
@@ -118452,6 +118470,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_ReactorCore
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1322581584}
   spriteRenderer: {fileID: 1322581585}
   shadowCaster: {fileID: 1322581586}
@@ -129166,6 +129186,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_Bedroom
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1384189304}
   spriteRenderer: {fileID: 1384189305}
   shadowCaster: {fileID: 1384189308}
@@ -129211,7 +129233,7 @@ MonoBehaviour:
   m_PreviousTrimEdge: 0.05
   m_PreviousEdgeProcessing: 1
   m_PreviousShadowCastingSource: 2
-  m_PreviousShadowShape2DSource: {fileID: 0}
+  m_PreviousShadowShape2DSource: {fileID: 1384189305}
   m_PreviousShadowShape2DProviderHash: -646221079
   m_SelectionSources:
     rid: 8915905242565706419
@@ -141877,6 +141899,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_ConsoleAlpha
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1516871962}
   spriteRenderer: {fileID: 1516871963}
   shadowCaster: {fileID: 1516871964}
@@ -156002,7 +156026,7 @@ Transform:
   m_GameObject: {fileID: 1674584612}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -16.5, y: 11.2, z: 0}
+  m_LocalPosition: {x: 0, y: -18.5, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -172627,6 +172651,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_VentShaft
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1804758258}
   spriteRenderer: {fileID: 1804758259}
   shadowCaster: {fileID: 1804758260}
@@ -184459,6 +184485,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_PowerRelayBay
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 1903580338}
   spriteRenderer: {fileID: 1903580339}
   shadowCaster: {fileID: 1903580340}
@@ -228098,6 +228126,8 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   initialState: 0
   doorName: Door_CrewQuarters
+  blockMonsterInteraction: 0
+  controlledByNodeBOnly: 0
   physicalCollider: {fileID: 2110995252}
   spriteRenderer: {fileID: 2110995253}
   shadowCaster: {fileID: 2110995254}
@@ -236028,6 +236058,10 @@ PrefabInstance:
       propertyPath: m_LocalPosition.y
       value: -47.5
       objectReference: {fileID: 0}
+    - target: {fileID: 4818841472067355642, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 4912475022190631165, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_IsActive
       value: 0
@@ -236116,6 +236150,10 @@ PrefabInstance:
       propertyPath: m_LocalPosition.y
       value: -48.67
       objectReference: {fileID: 0}
+    - target: {fileID: 5134926779280821415, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5173865053820226542, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_SortingOrder
       value: 2
@@ -236143,6 +236181,10 @@ PrefabInstance:
     - target: {fileID: 5218507138932025596, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_LocalPosition.y
       value: -51.75
+      objectReference: {fileID: 0}
+    - target: {fileID: 5237270509587422480, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 5341960265875000478, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_LocalScale.x
@@ -236652,6 +236694,10 @@ PrefabInstance:
       propertyPath: m_PointLightOuterRadius
       value: 3.8
       objectReference: {fileID: 0}
+    - target: {fileID: 6944347891075301518, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 7046852666104536416, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_LocalPosition.y
       value: -44.5
@@ -236751,6 +236797,10 @@ PrefabInstance:
     - target: {fileID: 7284134604848864817, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_PointLightOuterRadius
       value: 7.2
+      objectReference: {fileID: 0}
+    - target: {fileID: 7494427123214034085, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7600271774289845824, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
       propertyPath: m_Color.b

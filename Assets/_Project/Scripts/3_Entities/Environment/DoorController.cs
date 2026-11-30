@@ -46,6 +46,8 @@ namespace TheLastSignal.Entities.Environment
         [Tooltip("Starting state, applied to the NetworkVariable by the Host on spawn.")]
         [SerializeField] private DoorState initialState = DoorState.Closed;
         [SerializeField] private string doorName = "Door";
+        [SerializeField] private bool blockMonsterInteraction = false;
+        [SerializeField] private bool controlledByNodeBOnly = false;
 
         [Header("Components")]
         [SerializeField] private BoxCollider2D physicalCollider;
@@ -93,7 +95,31 @@ namespace TheLastSignal.Entities.Environment
             : TheLastSignal.Core.GameLocalization.Text($"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Open {DisplayDoorName} (Noise)");
         public string GetInteractionPrompt() => InteractionPrompt;
 
-        public bool CanInteract(PlayerController player) => true;
+        public bool IsNodeBControlledDoor =>
+            controlledByNodeBOnly ||
+            doorName == "Door_CargoHold_North" ||
+            doorName == "Door_MessHall" ||
+            doorName == "Door_VentShaft";
+
+        public bool BlocksMonsterInteraction =>
+            blockMonsterInteraction ||
+            (!string.IsNullOrEmpty(doorName) &&
+             (doorName.IndexOf("Airlock", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+              doorName.IndexOf("Bedroom", System.StringComparison.OrdinalIgnoreCase) >= 0));
+
+        public bool CanInteract(PlayerController player)
+        {
+            if (IsNodeBControlledDoor)
+            {
+                return false;
+            }
+
+            if (player != null && player.IsMonster && BlocksMonsterInteraction)
+            {
+                return false;
+            }
+            return true;
+        }
 
         private void Awake()
         {
@@ -203,6 +229,16 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void Interact(PlayerController player)
         {
+            if (IsNodeBControlledDoor)
+            {
+                return;
+            }
+
+            if (player != null && player.IsMonster && BlocksMonsterInteraction)
+            {
+                return;
+            }
+
             if (IsSpawned)
             {
                 RequestToggleRpc();
@@ -222,6 +258,15 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void Interact(GameObject player)
         {
+            if (player != null && BlocksMonsterInteraction)
+            {
+                if ((player.TryGetComponent(out PlayerController pc) && pc.IsMonster) ||
+                    player.GetComponent<TheLastSignal.Entities.Monster.ShadeAIController>() != null)
+                {
+                    return;
+                }
+            }
+
             Interact(player != null ? player.GetComponent<PlayerController>() : null);
         }
 
@@ -235,6 +280,21 @@ namespace TheLastSignal.Entities.Environment
         private void RequestToggleRpc(RpcParams rpcParams = default)
         {
             ulong senderId = rpcParams.Receive.SenderClientId;
+            if (IsNodeBControlledDoor)
+            {
+                return;
+            }
+
+            if (BlocksMonsterInteraction &&
+                NetworkManager != null &&
+                NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient senderClient) &&
+                senderClient.PlayerObject != null &&
+                senderClient.PlayerObject.TryGetComponent(out PlayerController senderPlayer) &&
+                senderPlayer.IsMonster)
+            {
+                return;
+            }
+
             if (!IsSenderInRange(senderId))
             {
                 Debug.LogWarning($"[DoorController] Rejecting toggle for '{doorName}' from client {senderId}: out of range.");
