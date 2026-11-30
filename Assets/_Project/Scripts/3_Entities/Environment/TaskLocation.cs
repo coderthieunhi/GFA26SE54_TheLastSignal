@@ -93,10 +93,12 @@ namespace TheLastSignal.Entities.Environment
                     int steps = repair.CompletedSteps;
                     if (steps > 0)
                     {
-                        return $"[E] Sửa {stationDisplayName} [Bước {steps}/5]";
+                        int targetSteps = repair.GetTargetStepsForPlayer(PlayerController.Local);
+                        return $"[E] Sửa {stationDisplayName} [Bước {steps}/{targetSteps}]";
                     }
+                    return $"[E] Sửa {stationDisplayName}";
                 }
-                return $"[E] Tương tác {stationDisplayName}";
+                return $"[E] Kiểm Tra {stationDisplayName}";
             }
         }
 

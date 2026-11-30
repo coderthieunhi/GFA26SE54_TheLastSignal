@@ -710,8 +710,8 @@ namespace TheLastSignal.Entities.Player
         // =====================================================================
 
         public string InteractionPrompt => IsBeingRevived
-            ? $"[E] Reviving... {(ReviveProgress * 100f):0}%"
-            : "[E] Hold to Revive Teammate";
+            ? $"[E] Đang hồi sinh... {(ReviveProgress * 100f):0}%"
+            : "[E] Giữ để Hồi Sinh Đồng Đội";
 
         public string GetInteractionPrompt() => InteractionPrompt;
 

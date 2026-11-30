@@ -38,6 +38,7 @@ namespace TheLastSignal.UI
                 if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen) return true;
                 if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) return true;
                 if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) return true;
+                if (NodeBPowerControlUI.Instance != null && NodeBPowerControlUI.Instance.IsOpen) return true;
 
                 RoomInspectionConsole[] consoles = FindObjectsByType<RoomInspectionConsole>(FindObjectsInactive.Include);
                 for (int i = 0; i < consoles.Length; i++)

@@ -215,7 +215,7 @@ namespace TheLastSignal.Entities.Environment
                 offlineRepairerId = myId;
             }
 
-            if (requester.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer)
+            if (requester.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true))
             {
                 engineerSessionStartSteps = CompletedSteps;
             }
@@ -265,7 +265,7 @@ namespace TheLastSignal.Entities.Environment
         public int GetTargetStepsForPlayer(PlayerController player)
         {
             int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
-            if (player != null && player.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer)
+            if (player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true))
             {
                 int current = CompletedSteps;
                 if (current >= 3 && current < 5 + sanityExtraStep)
@@ -364,7 +364,7 @@ namespace TheLastSignal.Entities.Environment
         private static bool EvaluateFinishedForPlayer(PlayerController player, int nextStepCount, int sessionStartSteps)
         {
             int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
-            bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && r.Role == SurvivorRole.Engineer;
+            bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true);
             if (isEngineer)
             {
                 if (sessionStartSteps >= 3 && sessionStartSteps < 5 + sanityExtraStep)
@@ -572,6 +572,10 @@ namespace TheLastSignal.Entities.Environment
             if (requester != null && requester.TryGetComponent(out PlayerRole role) && role.Data != null)
             {
                 multiplier = role.Data.repairSpeedMultiplier;
+            }
+            if (RoleAbilityValidator.IsSoloAllRolesActive)
+            {
+                multiplier = Mathf.Max(multiplier, 1.4f);
             }
             multiplier *= GetSanityActionSpeedMultiplier(requester);
 

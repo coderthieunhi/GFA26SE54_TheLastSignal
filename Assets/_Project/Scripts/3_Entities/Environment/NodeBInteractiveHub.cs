@@ -78,6 +78,7 @@ namespace TheLastSignal.Entities.Environment
         private TextMeshProUGUI progressText;
 
         public NodeBPowerRoute ActiveRoute => activeRoute;
+        public int MaxFuseSwitches => maxFuseSwitches;
         public int RemainingFuseSwitches => remainingFuseSwitches;
         public bool IsBlackout => activeRoute == NodeBPowerRoute.Blackout_Overload;
         public bool IsChanneling => activeChanneler != null;
@@ -99,13 +100,13 @@ namespace TheLastSignal.Entities.Environment
             ResolveReferences();
             CreateProceduralAudioClips();
             EnsureProgressBarUI();
-            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false);
+            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
         }
 
         private void Start()
         {
             ResolveReferences();
-            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false);
+            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
         }
 
         private void Update()
@@ -115,15 +116,20 @@ namespace TheLastSignal.Entities.Environment
 
         public override string GetInteractionPrompt()
         {
-            if (IsBlackout)
+            bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            if (isMonster)
             {
-                return "[E] Giữ 5.0s: QUAY TAY KHỞI ĐỘNG LẠI CẦU CHÌ KHẨN CẤP";
+                return IsBlackout
+                    ? "Trạm Điện Node B (Đã bị phá hủy)"
+                    : "[E] Giữ 1.0s: Phá Hủy Trạm Điện Node B";
             }
 
-            NodeBPowerRoute nextRoute = GetNextRoute(activeRoute);
-            string nextName = GetRouteDisplayName(nextRoute);
+            if (IsBlackout)
+            {
+                return "[E] Khởi Động Lại Cầu Chì Node B (MẤT ĐIỆN)";
+            }
 
-            return $"[E] Giữ 2.5s: Chuyển Nguồn -> {nextName} [Cầu chì: {remainingFuseSwitches}/{maxFuseSwitches}] | Quái vật [E]: Phá Hủy";
+            return $"[E] Bảng Điều Khiển Điện Node B [{GetRouteDisplayName(activeRoute)} | Cầu chì: {remainingFuseSwitches}/{maxFuseSwitches}]";
         }
 
         public override bool CanInteract(PlayerController player)
@@ -154,12 +160,16 @@ namespace TheLastSignal.Entities.Environment
 
         protected override void ProcessInteraction(PlayerController player)
         {
+            if (player == null) return;
+
+            if (!player.IsMonster)
+            {
+                NodeBPowerControlUI.GetOrCreate().Open(this, player);
+                return;
+            }
+
             if (activeChanneler != null) return;
-
-            bool isMonster = player.IsMonster;
-            bool isReset = IsBlackout;
-
-            StartChanneling(player, isMonster, isReset);
+            StartChanneling(player, true, IsBlackout);
         }
 
         private void StartChanneling(PlayerController player, bool asMonster, bool isReset)
@@ -352,7 +362,29 @@ namespace TheLastSignal.Entities.Environment
             Debug.Log("<color=green>[NodeBJunctionTerminal] Emergency power hand-cranked. Reserve route active: NORTH.</color>");
         }
 
-        public void ApplyPowerRoute(NodeBPowerRoute route, bool playAudio, bool alertMonster)
+        public void PlayClickAudio()
+        {
+            PlaySound(clankClip);
+        }
+
+        public void SelectRouteFromUI(NodeBPowerRoute targetRoute)
+        {
+            if (remainingFuseSwitches <= 0)
+            {
+                TriggerBlackout(isSabotage: false);
+                return;
+            }
+
+            remainingFuseSwitches--;
+            ApplyPowerRoute(targetRoute, playAudio: true, alertMonster: true, openActiveDoor: true);
+        }
+
+        public void ResetFromBlackoutFromUI()
+        {
+            ResetFromBlackout();
+        }
+
+        public void ApplyPowerRoute(NodeBPowerRoute route, bool playAudio, bool alertMonster, bool openActiveDoor = true)
         {
             activeRoute = route;
 
@@ -361,11 +393,12 @@ namespace TheLastSignal.Entities.Environment
                 ResolveReferences();
             }
 
-            // 1. Resolve Door States (Only active route door is OPEN; other 3 are SEALED CLOSED)
-            if (doorNorth != null) doorNorth.SetState(route == NodeBPowerRoute.North_Airlock ? DoorState.Open : DoorState.Closed);
-            if (doorSouth != null) doorSouth.SetState(route == NodeBPowerRoute.South_CargoHold ? DoorState.Open : DoorState.Closed);
-            if (doorWest != null) doorWest.SetState(route == NodeBPowerRoute.West_MessHall ? DoorState.Open : DoorState.Closed);
-            if (doorEast != null) doorEast.SetState(route == NodeBPowerRoute.East_VentShaft ? DoorState.Open : DoorState.Closed);
+            // 1. Resolve Door States (On startup/reset keep all doors closed so players open them manually;
+            // during active power shunting, open the powered route's door and seal the other 3).
+            if (doorNorth != null) doorNorth.SetState(openActiveDoor && route == NodeBPowerRoute.North_Airlock ? DoorState.Open : DoorState.Closed);
+            if (doorSouth != null) doorSouth.SetState(openActiveDoor && route == NodeBPowerRoute.South_CargoHold ? DoorState.Open : DoorState.Closed);
+            if (doorWest != null) doorWest.SetState(openActiveDoor && route == NodeBPowerRoute.West_MessHall ? DoorState.Open : DoorState.Closed);
+            if (doorEast != null) doorEast.SetState(openActiveDoor && route == NodeBPowerRoute.East_VentShaft ? DoorState.Open : DoorState.Closed);
 
             // 2. Resolve Corridor Lights (Only active route is illuminated; other 3 are PITCH-BLACK)
             SetLightsActive(northCorridorLights, route == NodeBPowerRoute.North_Airlock);
@@ -453,6 +486,11 @@ namespace TheLastSignal.Entities.Environment
         /// <summary>Restores Node B power matrix and fuse charges on session restart.</summary>
         public void ResetTerminal()
         {
+            if (NodeBPowerControlUI.Instance != null && NodeBPowerControlUI.Instance.IsOpen)
+            {
+                NodeBPowerControlUI.Instance.Close();
+            }
+
             if (activeChanneler != null)
             {
                 CancelChanneling();
@@ -460,7 +498,7 @@ namespace TheLastSignal.Entities.Environment
 
             StopAllCoroutines();
             remainingFuseSwitches = maxFuseSwitches;
-            ApplyPowerRoute(initialRoute, playAudio: false, alertMonster: false);
+            ApplyPowerRoute(initialRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
         }
 
         private IEnumerator AlarmRoutine()
@@ -666,196 +704,6 @@ namespace TheLastSignal.Entities.Environment
             AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
             clip.SetData(data, 0);
             return clip;
-        }
-    }
-
-    /// <summary>
-    /// NW Tactical Command lore console at Node B.
-    /// Provides station surveillance status and audio-visual incident logs.
-    /// </summary>
-    [RequireComponent(typeof(Collider2D))]
-    public class NodeBCommandLoreTerminal : InteractableBase
-    {
-        [Header("Lore Logs")]
-        [TextArea(2, 5)]
-        [SerializeField] private string[] logs = new string[]
-        {
-            "NHẬT KÝ CA TRỰC #042: Cảnh báo áp suất đường ống làm mát Vent Shaft phía Đông sụt giảm bất thường. Đã phát hiện vết cào xé kim loại tại ngã tư Node B...",
-            "CẢNH BÁO KHẨN: Cửa khoang Cargo Hold phía Bắc đã bị cạy phá từ bên trong. Mọi nhân viên sơ tán về phía Airlock ngay lập tức...",
-            "TRUYỀN TIN CUỐI: 'Hệ thống radar phát hiện chuyển động trong đường ống kỹ thuật. Đừng lại gần cửa thông gió khi đèn báo chuyển đỏ!'"
-        };
-
-        private int currentLogIndex = 0;
-
-        [Header("Visual Feedback")]
-        [SerializeField] private Light2D screenGlow;
-
-        private void Awake()
-        {
-            if (screenGlow == null)
-            {
-                var glowGo = GameObject.Find("Light_NodeB_Command_CRT_Glow");
-                if (glowGo != null) screenGlow = glowGo.GetComponent<Light2D>();
-            }
-
-            UpdatePrompt();
-        }
-
-        public override string GetInteractionPrompt()
-        {
-            return promptMessage;
-        }
-
-        protected override void ProcessInteraction(PlayerController player)
-        {
-            if (logs != null && logs.Length > 0)
-            {
-                string log = logs[currentLogIndex];
-                Debug.Log($"<color=yellow>[Terminal Lệnh Node B]</color> (Mục {currentLogIndex + 1}/{logs.Length}):\n\"{log}\"");
-                currentLogIndex = (currentLogIndex + 1) % logs.Length;
-                UpdatePrompt();
-
-                if (screenGlow != null)
-                {
-                    screenGlow.intensity = 0.95f;
-                }
-            }
-        }
-
-        protected override void OnInteractionFailed(PlayerController player)
-        {
-            Debug.LogWarning($"[NodeBCommandLoreTerminal] {player.name} không thể đọc nhật ký lệnh.");
-        }
-
-        private void UpdatePrompt()
-        {
-            int total = logs != null ? logs.Length : 0;
-            promptMessage = $"[E] Nhật Ký Chỉ Huy Trạm ({currentLogIndex + 1}/{total})";
-        }
-    }
-
-    /// <summary>
-    /// Searchable South Storage Locker container at Node B.
-    /// Provides emergency scrap, filters, and field supplies on inspection.
-    /// </summary>
-    [RequireComponent(typeof(Collider2D))]
-    public class NodeBLockerContainer : InteractableBase
-    {
-        [Header("Locker Settings")]
-        [SerializeField] private string lockerTitle = "Tủ Vật Tư Kỹ Thuật";
-        [SerializeField] private string lootFoundDescription = "Tìm thấy: Pin Năng Lượng Dự Phòng & Băng Gạc Vô Trùng.";
-        [SerializeField] private bool isSearched = false;
-
-        public bool IsSearched => isSearched;
-
-        private void Awake()
-        {
-            UpdatePrompt();
-        }
-
-        public override string GetInteractionPrompt()
-        {
-            return promptMessage;
-        }
-
-        protected override void ProcessInteraction(PlayerController player)
-        {
-            if (!isSearched)
-            {
-                isSearched = true;
-                bool healed = false;
-                if (player != null && player.TryGetComponent(out PlayerHealth health) && health.IsAlive && health.CurrentHealth < health.MaxHealth)
-                {
-                    health.HealFromClient(20f);
-                    healed = true;
-                }
-
-                HUDManager.ShowToast(
-                    healed
-                        ? "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP)"
-                        : $"Tìm thấy vật tư dự phòng tại {lockerTitle}",
-                    new Color(0.28f, 0.92f, 0.62f, 1f));
-                Debug.Log($"<color=green>[Locker]</color> {player.name} mở {lockerTitle}: {lootFoundDescription}");
-            }
-            else
-            {
-                HUDManager.ShowToast($"{lockerTitle} đã trống.", new Color(0.65f, 0.72f, 0.80f, 1f), 2.0f);
-                Debug.Log($"[Locker] {lockerTitle} đã được lục soát trước đó, không còn vật phẩm hữu dụng.");
-            }
-
-            UpdatePrompt();
-        }
-
-        public void ResetLocker()
-        {
-            isSearched = false;
-            UpdatePrompt();
-        }
-
-        protected override void OnInteractionFailed(PlayerController player)
-        {
-            Debug.LogWarning($"[NodeBLockerContainer] {player.name} không thể mở {lockerTitle}.");
-        }
-
-        public void ConfigureLocker(string title, string lootDesc)
-        {
-            lockerTitle = title;
-            lootFoundDescription = lootDesc;
-            UpdatePrompt();
-        }
-
-        private void UpdatePrompt()
-        {
-            if (!isSearched)
-            {
-                promptMessage = $"[E] Lục Soát {lockerTitle}";
-            }
-            else
-            {
-                promptMessage = $"[E] {lockerTitle} (Đã Lục Soát - Trống)";
-            }
-        }
-    }
-
-    /// <summary>
-    /// Interactive dropped technician datapad with glowing cracked screen.
-    /// Environmental storytelling lore carrier dropped in blood trail.
-    /// </summary>
-    [RequireComponent(typeof(Collider2D))]
-    public class NodeBTechDatapad : InteractableBase
-    {
-        [Header("Datapad Lore")]
-        [TextArea(2, 4)]
-        [SerializeField] private string transmission = "GHI CHÚ CHƯA GỬI: '...Nó không phải là hỏng hóc kỹ thuật thông thường. Nó đang săn chúng tôi. Tôi đã ngắt mạch trạm Junction để làm chậm bước chân của nó... Chúa phù hộ chúng ta.'";
-
-        private void Awake()
-        {
-            promptMessage = "[E] Kiểm Tra Datapad Rơi";
-        }
-
-        public override string GetInteractionPrompt()
-        {
-            return promptMessage;
-        }
-
-        protected override void ProcessInteraction(PlayerController player)
-        {
-            HUDManager.ShowToast(
-                "Datapad: 'Tôi đã ngắt mạch Node B để làm chậm nó...'",
-                new Color(1.0f, 0.45f, 0.40f, 1f),
-                4.2f);
-            Debug.Log($"<color=red>[Datapad Kỹ Thuật Viên]</color> {player.name} kiểm tra màn hình vỡ:\n\"{transmission}\"");
-            promptMessage = "[E] Datapad Rơi (Đã Đọc)";
-        }
-
-        public void ResetDatapad()
-        {
-            promptMessage = "[E] Kiểm Tra Datapad Rơi";
-        }
-
-        protected override void OnInteractionFailed(PlayerController player)
-        {
-            Debug.LogWarning($"[NodeBTechDatapad] {player.name} không thể với tới datapad.");
         }
     }
 }

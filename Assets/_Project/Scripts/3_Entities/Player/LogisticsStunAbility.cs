@@ -79,7 +79,7 @@ namespace TheLastSignal.Entities.Player
                 !playerController.ControlEnabled ||
                 playerController.IsMovementLocked ||
                 playerController.IsMonster ||
-                !RoleAbilityValidator.CanUseLogisticsAbility(playerRole.Role))
+                !RoleAbilityValidator.CanUseLogisticsAbility(playerRole.Role, allowSoloAllRoles: true))
             {
                 return;
             }
@@ -156,7 +156,7 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            if (!RoleAbilityValidator.CanUseLogisticsAbility(role.Role) || controller.IsMonster)
+            if (!RoleAbilityValidator.CanUseLogisticsAbility(role.Role, allowSoloAllRoles: true) || controller.IsMonster)
             {
                 Debug.LogWarning($"[LogisticsStunAbility] Rejected: {controller.name} is not Logistics.");
                 SendFeedbackToOwner("LOGISTICS ROLE REQUIRED", false);

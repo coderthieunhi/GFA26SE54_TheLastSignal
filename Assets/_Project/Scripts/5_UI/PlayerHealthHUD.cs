@@ -259,53 +259,84 @@ namespace TheLastSignal.UI
 
             if (roleNameText != null && roleDetailText != null && boundPlayerRole != null)
             {
-                SurvivorRole role = boundPlayerRole.Role;
-                switch (role)
+                if (RoleAbilityValidator.IsSoloAllRolesActive)
                 {
-                    case SurvivorRole.Engineer:
-                        roleNameText.text = "VAI TRÒ: KỸ SƯ (ENGINEER)";
-                        roleNameText.color = new Color(0.96f, 0.72f, 0.22f, 1f);
-                        if (roleAccentBar != null) roleAccentBar.color = new Color(0.96f, 0.72f, 0.22f, 1f);
-                        float stam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 140f;
-                        roleDetailText.text = $"Sửa trạm nhanh +40%  •  Thể lực {Mathf.RoundToInt(stam)}";
-                        if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
-                        break;
-
-                    case SurvivorRole.Logistics:
-                        roleNameText.text = "VAI TRÒ: HẬU CẦN (LOGISTICS)";
-                        roleNameText.color = new Color(0.22f, 0.85f, 0.96f, 1f);
-                        if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.85f, 0.96f, 1f);
-                        if (skillCooldownTrack != null) skillCooldownTrack.SetActive(true);
-                        if (boundStunAbility != null && !boundStunAbility.IsReady)
+                    roleNameText.text = "CHẾ ĐỘ ĐƠN: TOÀN NĂNG (3 VAI TRÒ)";
+                    roleNameText.color = new Color(0.22f, 0.90f, 0.96f, 1f);
+                    if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.90f, 0.96f, 1f);
+                    if (skillCooldownTrack != null) skillCooldownTrack.SetActive(true);
+                    float stam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 140f;
+                    if (boundStunAbility != null && !boundStunAbility.IsReady)
+                    {
+                        float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
+                        float rem = boundStunAbility.CooldownRemaining;
+                        roleDetailText.text = $"[Q] EMP: Hồi {Mathf.CeilToInt(rem)}s  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]";
+                        if (skillCooldownFill != null)
                         {
-                            float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
-                            float rem = boundStunAbility.CooldownRemaining;
-                            roleDetailText.text = $"[Q] Xung EMP: Hồi {Mathf.CeilToInt(rem)}s";
-                            if (skillCooldownFill != null)
-                            {
-                                skillCooldownFill.fillAmount = Mathf.Clamp01(1f - (rem / maxCd));
-                                skillCooldownFill.color = new Color(0.95f, 0.65f, 0.12f, 1f);
-                            }
+                            skillCooldownFill.fillAmount = Mathf.Clamp01(1f - (rem / maxCd));
+                            skillCooldownFill.color = new Color(0.95f, 0.65f, 0.12f, 1f);
                         }
-                        else
+                    }
+                    else
+                    {
+                        roleDetailText.text = $"[Q] EMP: <color=#2ECC71>SẴN SÀNG</color>  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]";
+                        if (skillCooldownFill != null)
                         {
-                            roleDetailText.text = "[Q] Xung EMP: <color=#2ECC71>SẴN SÀNG</color>";
-                            if (skillCooldownFill != null)
-                            {
-                                skillCooldownFill.fillAmount = 1f;
-                                skillCooldownFill.color = new Color(0.22f, 0.88f, 0.60f, 1f);
-                            }
+                            skillCooldownFill.fillAmount = 1f;
+                            skillCooldownFill.color = new Color(0.22f, 0.88f, 0.60f, 1f);
                         }
-                        break;
+                    }
+                }
+                else
+                {
+                    SurvivorRole role = boundPlayerRole.Role;
+                    switch (role)
+                    {
+                        case SurvivorRole.Engineer:
+                            roleNameText.text = "VAI TRÒ: KỸ SƯ (ENGINEER)";
+                            roleNameText.color = new Color(0.96f, 0.72f, 0.22f, 1f);
+                            if (roleAccentBar != null) roleAccentBar.color = new Color(0.96f, 0.72f, 0.22f, 1f);
+                            float stam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 140f;
+                            roleDetailText.text = $"Sửa trạm nhanh +40%  •  Thể lực {Mathf.RoundToInt(stam)}";
+                            if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
+                            break;
 
-                    case SurvivorRole.DroneOperator:
-                    default:
-                        roleNameText.text = "VAI TRÒ: ĐIỀU KHIỂN DRONE";
-                        roleNameText.color = new Color(0.22f, 0.90f, 0.65f, 1f);
-                        if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.90f, 0.65f, 1f);
-                        roleDetailText.text = "Lái Drone trinh sát radar tại trạm Airlock [E]";
-                        if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
-                        break;
+                        case SurvivorRole.Logistics:
+                            roleNameText.text = "VAI TRÒ: HẬU CẦN (LOGISTICS)";
+                            roleNameText.color = new Color(0.22f, 0.85f, 0.96f, 1f);
+                            if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.85f, 0.96f, 1f);
+                            if (skillCooldownTrack != null) skillCooldownTrack.SetActive(true);
+                            if (boundStunAbility != null && !boundStunAbility.IsReady)
+                            {
+                                float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
+                                float rem = boundStunAbility.CooldownRemaining;
+                                roleDetailText.text = $"[Q] Xung EMP: Hồi {Mathf.CeilToInt(rem)}s";
+                                if (skillCooldownFill != null)
+                                {
+                                    skillCooldownFill.fillAmount = Mathf.Clamp01(1f - (rem / maxCd));
+                                    skillCooldownFill.color = new Color(0.95f, 0.65f, 0.12f, 1f);
+                                }
+                            }
+                            else
+                            {
+                                roleDetailText.text = "[Q] Xung EMP: <color=#2ECC71>SẴN SÀNG</color>";
+                                if (skillCooldownFill != null)
+                                {
+                                    skillCooldownFill.fillAmount = 1f;
+                                    skillCooldownFill.color = new Color(0.22f, 0.88f, 0.60f, 1f);
+                                }
+                            }
+                            break;
+
+                        case SurvivorRole.DroneOperator:
+                        default:
+                            roleNameText.text = "VAI TRÒ: ĐIỀU KHIỂN DRONE";
+                            roleNameText.color = new Color(0.22f, 0.90f, 0.65f, 1f);
+                            if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.90f, 0.65f, 1f);
+                            roleDetailText.text = "Lái Drone trinh sát radar tại trạm Airlock [E]";
+                            if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
+                            break;
+                    }
                 }
             }
         }

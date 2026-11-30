@@ -20,7 +20,8 @@ namespace TheLastSignal.Systems
             Vector2 worldPosition,
             float hearingRadius,
             bool showVisualRipple = true,
-            Color? rippleColor = null)
+            Color? rippleColor = null,
+            float? visualMaxRadius = null)
         {
             if (hearingRadius <= 0.1f) return;
 
@@ -28,10 +29,14 @@ namespace TheLastSignal.Systems
 
             if (showVisualRipple)
             {
+                float targetScale = visualMaxRadius.HasValue
+                    ? Mathf.Max(0.4f, visualMaxRadius.Value)
+                    : Mathf.Min(hearingRadius * 0.25f, 2.2f);
+
                 SpawnRippleEffect(
                     worldPosition,
-                    Mathf.Min(hearingRadius * 0.45f, 4.2f),
-                    rippleColor ?? new Color(0.95f, 0.78f, 0.35f, 0.55f));
+                    targetScale,
+                    rippleColor ?? new Color(0.95f, 0.78f, 0.35f, 0.42f));
             }
         }
 

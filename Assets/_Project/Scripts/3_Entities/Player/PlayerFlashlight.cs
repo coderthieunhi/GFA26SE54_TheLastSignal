@@ -46,6 +46,7 @@ namespace TheLastSignal.Entities.Player
         // Offline fallback (no NetworkManager at all — Epic 1 single-player/solo practice).
         private bool offlineOn = true;
 
+        public FlashlightConfigSO Config => config;
         public bool IsOn => IsNetworkSessionActive && IsSpawned ? flashlightOn.Value : offlineOn;
         public float AimAngleDegrees => IsNetworkSessionActive && IsSpawned ? aimAngleDegrees.Value : lastSentAngle;
 
@@ -156,9 +157,17 @@ namespace TheLastSignal.Entities.Player
                 RequestToggle();
             }
 
-            // Rate-limited, quantized aim reporting (design: ~10-15 Hz max, only when changed).
+            // Smooth local visual aim for owning player every frame
+            float rawAngle = MouseAimAngle();
+            OnAimChanged?.Invoke(rawAngle);
+            if (!IsNetworkSessionActive && coneSource != null)
+            {
+                coneSource.ServerSetAimAngle(rawAngle);
+            }
+
+            // Rate-limited, quantized network sync (~10-15 Hz max, only when changed).
             sendCooldownRemaining -= Time.deltaTime;
-            float currentAngle = QuantizeAngle(MouseAimAngle());
+            float currentAngle = QuantizeAngle(rawAngle);
             if (sendCooldownRemaining <= 0f && !Mathf.Approximately(currentAngle, lastSentAngle))
             {
                 lastSentAngle = currentAngle;
@@ -276,7 +285,11 @@ namespace TheLastSignal.Entities.Player
                 coneSource.ServerSetAimAngle(current);
             }
 
-            OnAimChanged?.Invoke(current);
+            // Local owner already receives smooth per-frame MouseAimAngle() in Update()
+            if (!IsNetworkSessionActive || !IsOwner)
+            {
+                OnAimChanged?.Invoke(current);
+            }
         }
     }
 }

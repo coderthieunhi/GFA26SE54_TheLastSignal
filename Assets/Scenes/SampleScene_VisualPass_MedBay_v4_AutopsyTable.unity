@@ -8794,11 +8794,7 @@ Transform:
   m_LocalPosition: {x: 0, y: 13, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 370961587}
-  - {fileID: 2001791451}
-  - {fileID: 2145842293}
-  - {fileID: 1196685406}
+  m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &86438561
@@ -9125,8 +9121,8 @@ GameObject:
   - component: {fileID: 90360719}
   - component: {fileID: 90360718}
   - component: {fileID: 90360717}
-  - component: {fileID: 90360716}
-  m_Layer: 0
+  - component: {fileID: 90360720}
+  m_Layer: 10
   m_Name: Prop_NodeB_South_Storage_Lockers_Right
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -9148,29 +9144,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1764646549}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &90360716
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 90360714}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 2002217852}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.NodeBLockerContainer
-  promptMessage: "[E] T\u01B0\u01A1ng t\xE1c"
-  isAvailable: 1
-  onInteractionSuccess:
-    m_PersistentCalls:
-      m_Calls: []
-  onInteractionFailed:
-    m_PersistentCalls:
-      m_Calls: []
-  lockerTitle: "T\u1EE7 V\u1EADt T\u01B0 K\u1EF9 Thu\u1EADt"
-  lootFoundDescription: "T\xECm th\u1EA5y: Pin N\u0103ng L\u01B0\u1EE3ng D\u1EF1 Ph\xF2ng & B\u0103ng G\u1EA1c V\xF4 Tr\xF9ng."
-  isSearched: 0
 --- !u!114 &90360717
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9413,6 +9386,29 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
+--- !u!114 &90360720
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 90360714}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9e8eb634aca93476da376ab396fd4994, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.NodeBLockerContainer
+  promptMessage: "[E] L\u1EE5c So\xE1t T\u1EE7 C\u1EE9u Th\u01B0\u01A1ng B"
+  isAvailable: 1
+  onInteractionSuccess:
+    m_PersistentCalls:
+      m_Calls: []
+  onInteractionFailed:
+    m_PersistentCalls:
+      m_Calls: []
+  lockerTitle: "T\u1EE7 C\u1EE9u Th\u01B0\u01A1ng B"
+  lootFoundDescription: "B\u1ED9 B\u0103ng G\u1EA1c Kh\xE1ng Khu\u1EA9n & Thu\u1ED1c Tr\u1EE3 Tim."
+  isSearched: 0
 --- !u!1 &90991322
 GameObject:
   m_ObjectHideFlags: 0
@@ -15763,7 +15759,7 @@ Transform:
   m_GameObject: {fileID: 184768296}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 4.5, y: -2.85, z: 0}
+  m_LocalPosition: {x: 5.5, y: -2.85, z: 0}
   m_LocalScale: {x: 0.5, y: 0.5, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -27821,8 +27817,8 @@ GameObject:
   - component: {fileID: 314091475}
   - component: {fileID: 314091474}
   - component: {fileID: 314091473}
-  - component: {fileID: 314091472}
-  m_Layer: 0
+  - component: {fileID: 314091476}
+  m_Layer: 10
   m_Name: Prop_NodeB_Command_Desk
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -27844,31 +27840,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1764646549}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &314091472
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 314091470}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 659979039}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.NodeBCommandLoreTerminal
-  promptMessage: "[E] T\u01B0\u01A1ng t\xE1c"
-  isAvailable: 1
-  onInteractionSuccess:
-    m_PersistentCalls:
-      m_Calls: []
-  onInteractionFailed:
-    m_PersistentCalls:
-      m_Calls: []
-  logs:
-  - "NH\u1EACT K\xDD CA TR\u1EF0C #042: C\u1EA3nh b\xE1o \xE1p su\u1EA5t \u0111\u01B0\u1EDDng \u1ED1ng l\xE0m m\xE1t Vent Shaft ph\xEDa \u0110\xF4ng s\u1EE5t gi\u1EA3m b\u1EA5t th\u01B0\u1EDDng. \u0110\xE3 ph\xE1t hi\u1EC7n v\u1EBFt c\xE0o x\xE9 kim lo\u1EA1i t\u1EA1i ng\xE3 t\u01B0 Node B..."
-  - "C\u1EA2NH B\xC1O KH\u1EA8N: C\u1EEDa khoang Cargo Hold ph\xEDa B\u1EAFc \u0111\xE3 b\u1ECB c\u1EA1y ph\xE1 t\u1EEB b\xEAn trong. M\u1ECDi nh\xE2n vi\xEAn s\u01A1 t\xE1n v\u1EC1 ph\xEDa Airlock ngay l\u1EADp t\u1EE9c..."
-  - "TRUY\u1EC0N TIN CU\u1ED0I: 'H\u1EC7 th\u1ED1ng radar ph\xE1t hi\u1EC7n chuy\u1EC3n \u0111\u1ED9ng trong \u0111\u01B0\u1EDDng \u1ED1ng k\u1EF9 thu\u1EADt. \u0110\u1EEBng l\u1EA1i g\u1EA7n c\u1EEDa th\xF4ng gi\xF3 khi \u0111\xE8n b\xE1o chuy\u1EC3n \u0111\u1ECF!'"
-  screenGlow: {fileID: 0}
 --- !u!114 &314091473
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -28111,6 +28082,31 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
+--- !u!114 &314091476
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 314091470}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 92cbca611db1a4cc69ef6f7de2d8cc27, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.NodeBCommandLoreTerminal
+  promptMessage: "[E] T\u01B0\u01A1ng t\xE1c"
+  isAvailable: 1
+  onInteractionSuccess:
+    m_PersistentCalls:
+      m_Calls: []
+  onInteractionFailed:
+    m_PersistentCalls:
+      m_Calls: []
+  logs:
+  - "NH\u1EACT K\xDD CA TR\u1EF0C #042: C\u1EA3nh b\xE1o \xE1p su\u1EA5t \u0111\u01B0\u1EDDng \u1ED1ng l\xE0m m\xE1t Vent Shaft ph\xEDa \u0110\xF4ng s\u1EE5t gi\u1EA3m b\u1EA5t th\u01B0\u1EDDng. \u0110\xE3 ph\xE1t hi\u1EC7n v\u1EBFt c\xE0o x\xE9 kim lo\u1EA1i t\u1EA1i ng\xE3 t\u01B0 Node B..."
+  - "C\u1EA2NH B\xC1O KH\u1EA8N: C\u1EEDa khoang Cargo Hold ph\xEDa B\u1EAFc \u0111\xE3 b\u1ECB c\u1EA1y ph\xE1 t\u1EEB b\xEAn trong. M\u1ECDi nh\xE2n vi\xEAn s\u01A1 t\xE1n v\u1EC1 ph\xEDa Airlock ngay l\u1EADp t\u1EE9c..."
+  - "TRUY\u1EC0N TIN CU\u1ED0I: 'H\u1EC7 th\u1ED1ng radar ph\xE1t hi\u1EC7n chuy\u1EC3n \u0111\u1ED9ng trong \u0111\u01B0\u1EDDng \u1ED1ng k\u1EF9 thu\u1EADt. \u0110\u1EEBng l\u1EA1i g\u1EA7n c\u1EEDa th\xF4ng gi\xF3 khi \u0111\xE8n b\xE1o chuy\u1EC3n \u0111\u1ECF!'"
+  screenGlow: {fileID: 0}
 --- !u!1 &316112300
 GameObject:
   m_ObjectHideFlags: 0
@@ -31259,51 +31255,6 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
---- !u!1 &370961586
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 370961587}
-  - component: {fileID: 370961588}
-  m_Layer: 0
-  m_Name: SpawnPoint_P1
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &370961587
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 370961586}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -19, y: -3.1000004, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 85755429}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &370961588
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 370961586}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f6da1d1e0b5bdab4fac4c79aad202555, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Player.PlayerSpawnPoint
-  slotIndex: 0
 --- !u!1 &372528367
 GameObject:
   m_ObjectHideFlags: 0
@@ -42393,7 +42344,7 @@ MonoBehaviour:
   doorName: Door_Airlock_South
   physicalCollider: {fileID: 510230778}
   spriteRenderer: {fileID: 510230779}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 510230780}
   closedSprite: {fileID: 21300000, guid: 6b73768d6103444f8b6b774f5d62f34e, type: 3}
   openSprite: {fileID: 21300000, guid: dc284b592d5e4938bc9abf02b1d8cd51, type: 3}
   closedColor: {r: 1, g: 1, b: 1, a: 1}
@@ -42428,7 +42379,7 @@ BoxCollider2D:
   m_CallbackLayers:
     serializedVersion: 2
     m_Bits: 4294967295
-  m_IsTrigger: 1
+  m_IsTrigger: 0
   m_UsedByEffector: 0
   m_CompositeOperation: 0
   m_CompositeOrder: 0
@@ -42493,7 +42444,7 @@ SpriteRenderer:
   m_SortingLayer: 2
   m_SortingOrder: 5
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 21300000, guid: dc284b592d5e4938bc9abf02b1d8cd51, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 6b73768d6103444f8b6b774f5d62f34e, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -47610,7 +47561,7 @@ MonoBehaviour:
   doorName: Door_Airlock_North
   physicalCollider: {fileID: 585385139}
   spriteRenderer: {fileID: 585385140}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 585385141}
   closedSprite: {fileID: 21300000, guid: 6b73768d6103444f8b6b774f5d62f34e, type: 3}
   openSprite: {fileID: 21300000, guid: dc284b592d5e4938bc9abf02b1d8cd51, type: 3}
   closedColor: {r: 1, g: 1, b: 1, a: 1}
@@ -51547,7 +51498,7 @@ Transform:
   m_GameObject: {fileID: 638842399}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 4.85, y: -3.2, z: 0}
+  m_LocalPosition: {x: 5.85, y: -3.2, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -53121,21 +53072,6 @@ MonoBehaviour:
   coneAngleDegrees: 40
   enabledByDefault: 1
   ownerId: 
---- !u!115 &659979039
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: NodeBCommandLoreTerminal
-  m_Namespace: TheLastSignal.Entities.Environment
-  m_AssemblyName: Assembly-CSharp
 --- !u!1 &661722566
 GameObject:
   m_ObjectHideFlags: 0
@@ -53872,7 +53808,7 @@ MonoBehaviour:
   doorName: Door_CargoHold_North
   physicalCollider: {fileID: 671254127}
   spriteRenderer: {fileID: 671254128}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 671254129}
   closedSprite: {fileID: 21300000, guid: 6b73768d6103444f8b6b774f5d62f34e, type: 3}
   openSprite: {fileID: 21300000, guid: dc284b592d5e4938bc9abf02b1d8cd51, type: 3}
   closedColor: {r: 1, g: 1, b: 1, a: 1}
@@ -63790,8 +63726,8 @@ GameObject:
   - component: {fileID: 745662875}
   - component: {fileID: 745662878}
   - component: {fileID: 745662877}
-  - component: {fileID: 745662876}
-  m_Layer: 0
+  - component: {fileID: 745662879}
+  m_Layer: 10
   m_Name: Prop_NodeB_Cracked_Datapad
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -63813,27 +63749,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1764646549}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &745662876
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 745662874}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 1389853195}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.NodeBTechDatapad
-  promptMessage: "[E] T\u01B0\u01A1ng t\xE1c"
-  isAvailable: 1
-  onInteractionSuccess:
-    m_PersistentCalls:
-      m_Calls: []
-  onInteractionFailed:
-    m_PersistentCalls:
-      m_Calls: []
-  transmission: "GHI CH\xDA CH\u01AFA G\u1EECI: '...N\xF3 kh\xF4ng ph\u1EA3i l\xE0 h\u1ECFng h\xF3c k\u1EF9 thu\u1EADt th\xF4ng th\u01B0\u1EDDng. N\xF3 \u0111ang s\u0103n ch\xFAng t\xF4i. T\xF4i \u0111\xE3 ng\u1EAFt m\u1EA1ch tr\u1EA1m Junction \u0111\u1EC3 l\xE0m ch\u1EADm b\u01B0\u1EDBc ch\xE2n c\u1EE7a n\xF3... Ch\xFAa ph\xF9 h\u1ED9 ch\xFAng ta.'"
 --- !u!61 &745662877
 BoxCollider2D:
   m_ObjectHideFlags: 0
@@ -63940,6 +63855,27 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
+--- !u!114 &745662879
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 745662874}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eaf16c5ff636444dd92958610db1b649, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.NodeBTechDatapad
+  promptMessage: "[E] T\u01B0\u01A1ng t\xE1c"
+  isAvailable: 1
+  onInteractionSuccess:
+    m_PersistentCalls:
+      m_Calls: []
+  onInteractionFailed:
+    m_PersistentCalls:
+      m_Calls: []
+  transmission: "GHI CH\xDA CH\u01AFA G\u1EECI: '...N\xF3 kh\xF4ng ph\u1EA3i l\xE0 h\u1ECFng h\xF3c k\u1EF9 thu\u1EADt th\xF4ng th\u01B0\u1EDDng. N\xF3 \u0111ang s\u0103n ch\xFAng t\xF4i. T\xF4i \u0111\xE3 ng\u1EAFt m\u1EA1ch tr\u1EA1m Junction \u0111\u1EC3 l\xE0m ch\u1EADm b\u01B0\u1EDBc ch\xE2n c\u1EE7a n\xF3... Ch\xFAa ph\xF9 h\u1ED9 ch\xFAng ta.'"
 --- !u!1 &750162802
 GameObject:
   m_ObjectHideFlags: 0
@@ -64105,7 +64041,7 @@ Transform:
   m_GameObject: {fileID: 750662225}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 4.95, y: -2.6, z: 0}
+  m_LocalPosition: {x: 5.95, y: -2.6, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -67161,7 +67097,7 @@ MonoBehaviour:
   doorName: Door_MedBay
   physicalCollider: {fileID: 795834390}
   spriteRenderer: {fileID: 795834391}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 795834392}
   closedSprite: {fileID: 21300000, guid: fda88337f7b7447aa22956b1d12b63cd, type: 3}
   openSprite: {fileID: -1397989281252242019, guid: 0f3b11c87e6a44aa1a2dea86c4e7ffe6, type: 3}
   closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
@@ -67486,7 +67422,7 @@ MonoBehaviour:
   doorName: Door_MedBay_West
   physicalCollider: {fileID: 795834403}
   spriteRenderer: {fileID: 795834404}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 795834405}
   closedSprite: {fileID: 21300000, guid: 5196fad26c07408a977de5a58927ca48, type: 3}
   openSprite: {fileID: 3044982470378614251, guid: 8183ca8c5447544e897fd73c8ad3328b, type: 3}
   closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
@@ -74289,7 +74225,7 @@ MonoBehaviour:
   doorName: Door_DeepStorage
   physicalCollider: {fileID: 873281365}
   spriteRenderer: {fileID: 873281366}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 873281367}
   closedSprite: {fileID: 21300000, guid: 0651c32f740614089a36dce9170f0bac, type: 3}
   openSprite: {fileID: 21300000, guid: 2dd05802e003e425f96f8520c5af4f51, type: 3}
   closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
@@ -79523,6 +79459,7 @@ GameObject:
   - component: {fileID: 922247531}
   - component: {fileID: 922247530}
   - component: {fileID: 922247534}
+  - component: {fileID: 922247535}
   m_Layer: 10
   m_Name: Door_MessHall
   m_TagString: Untagged
@@ -79562,7 +79499,7 @@ MonoBehaviour:
   doorName: Door_MessHall
   physicalCollider: {fileID: 922247531}
   spriteRenderer: {fileID: 922247532}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 922247535}
   closedSprite: {fileID: 21300000, guid: be3348e5ef6d4f02af6dd836f6e021a9, type: 3}
   openSprite: {fileID: 21300000, guid: 11ec0f2f49254293b6d7423f29fc7bd5, type: 3}
   closedColor: {r: 1, g: 1, b: 1, a: 1}
@@ -79698,6 +79635,118 @@ MonoBehaviour:
   AutoObjectParentSync: 1
   SyncOwnerTransformWhenParented: 1
   AllowOwnerToParent: 0
+--- !u!114 &922247535
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 922247528}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7db70e0ea77f5ac47a8f4565a9406397, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.2D.Runtime::UnityEngine.Rendering.Universal.ShadowCaster2D
+  m_ShadowGroup: 0
+  m_Priority: 5
+  m_ComponentVersion: 6
+  m_HasRenderer: 1
+  m_UseRendererSilhouette: 1
+  m_CastsShadows: 1
+  m_SelfShadows: 0
+  m_AlphaCutoff: 0.1
+  m_ApplyToSortingLayers: 000000005e70fa6d202b7e97dbd9d9bef2ececebi
+  m_ShapePath:
+  - {x: -0.5, y: -1, z: 0}
+  - {x: -0.5, y: 1, z: 0}
+  - {x: 0.5, y: 1, z: 0}
+  - {x: 0.5, y: -1, z: 0}
+  m_ShapePathHash: 0
+  m_InstanceId: 0
+  m_ShadowShape2DComponent: {fileID: 922247532}
+  m_ShadowShape2DProvider:
+    rid: 8915905242565706303
+  m_ShadowCastingSource: 2
+  m_ShadowMesh:
+    rid: 8915905242565706304
+  m_CastingOption: 1
+  m_PreviousTrimEdge: 0.05
+  m_PreviousEdgeProcessing: 1
+  m_PreviousShadowCastingSource: 2
+  m_PreviousShadowShape2DSource: {fileID: 922247532}
+  m_PreviousShadowShape2DProviderHash: -646221079
+  m_SelectionSources:
+    rid: 8915905242565706305
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
+    - rid: 8915905242565706303
+      type: {class: ShadowShape2DProvider_SpriteRenderer, ns: UnityEngine.Rendering.Universal, asm: Unity.RenderPipelines.Universal.2D.Runtime}
+      data: 
+    - rid: 8915905242565706304
+      type: {class: ShadowMesh2D, ns: UnityEngine.Rendering.Universal, asm: Unity.RenderPipelines.Universal.2D.Runtime}
+      data:
+        m_Vertices:
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: -0.44999695, w: 0.94999695}
+        m_Indices: 000000000400000005000000050000000100000000000000010000000800000009000000090000000200000001000000020000000c0000000d0000000d0000000300000002000000030000001000000011000000110000000000000003000000000000000600000007000000010000000a0000000b000000020000000e0000000f000000030000001200000013000000i
+        m_IsTransformable: 1
+        m_LocalBounds:
+          m_Center: {x: 0, y: 0, z: 0}
+          m_Extent: {x: 0.44999695, y: 0.94999695, z: 0}
+        m_EdgeProcessing: 1
+        m_TrimEdge: 0.05
+        m_FlipX: 0
+        m_FlipY: 0
+        m_InitialTrim: 0.05
+    - rid: 8915905242565706305
+      type: {class: Shadow2DProviderSources, ns: UnityEngine.Rendering.Universal, asm: Unity.RenderPipelines.Universal.2D.Runtime}
+      data:
+        m_SelectedHashCode: 0
+        m_SelectedSource:
+          rid: -2
+        m_Provider2DCache:
+          rid: -2
 --- !u!1 &922943488
 GameObject:
   m_ObjectHideFlags: 0
@@ -91672,7 +91721,7 @@ Transform:
   m_GameObject: {fileID: 1026347682}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 4.85, y: -5.8, z: 0}
+  m_LocalPosition: {x: 5.85, y: -5.8, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -96593,7 +96642,7 @@ MonoBehaviour:
   doorName: Door_Airlock_West
   physicalCollider: {fileID: 1093042810}
   spriteRenderer: {fileID: 1093042811}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 1093042812}
   closedSprite: {fileID: 21300000, guid: ba52dbb0bfba84e66bdafc0a4cc3c019, type: 3}
   openSprite: {fileID: 21300000, guid: 50b5d3996e67f4bae80b1f773f6315fe, type: 3}
   closedColor: {r: 1, g: 1, b: 1, a: 1}
@@ -97092,7 +97141,7 @@ MonoBehaviour:
   doorName: Door_CargoHold_South
   physicalCollider: {fileID: 1095577249}
   spriteRenderer: {fileID: 1095577250}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 1095577251}
   closedSprite: {fileID: 21300000, guid: 2092582d1d2f2431d9b1a05f0d55a9e3, type: 3}
   openSprite: {fileID: 21300000, guid: 6c30e436494d549daa28c1263ff42339, type: 3}
   closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
@@ -107150,51 +107199,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1, y: 1, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!1 &1196685405
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1196685406}
-  - component: {fileID: 1196685407}
-  m_Layer: 0
-  m_Name: SpawnPoint_P4
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1196685406
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1196685405}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -16.5, y: -1.8000002, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 85755429}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1196685407
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1196685405}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f6da1d1e0b5bdab4fac4c79aad202555, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Player.PlayerSpawnPoint
-  slotIndex: 3
 --- !u!213 &1197613610
 Sprite:
   serializedVersion: 2
@@ -126208,8 +126212,8 @@ MonoBehaviour:
   targetDoor: {fileID: 922247530}
   spriteRenderer: {fileID: 1357128704}
   statusLight: {fileID: 1357128703}
-  redSprite: {fileID: 0}
-  greenSprite: {fileID: 0}
+  redSprite: {fileID: 21300000, guid: daa52abe44c73c1443a2aae561cbd941, type: 3}
+  greenSprite: {fileID: 21300000, guid: a417629a7e84d414026848b94003383e, type: 3}
   redColor: {r: 1, g: 0.18, b: 0.18, a: 1}
   greenColor: {r: 0.2, g: 1, b: 0.4, a: 1}
 --- !u!114 &1357128703
@@ -127709,6 +127713,7 @@ MonoBehaviour:
   downedCrawlSpeedMultiplier: 0.35
   enableBleedout: 0
   bleedoutDuration: 60
+  reviveChannelDuration: 4
   enableDebugKeys: 1
 --- !u!114 &1368240896
 MonoBehaviour:
@@ -128990,8 +128995,9 @@ GameObject:
   - component: {fileID: 1384189301}
   - component: {fileID: 1384189305}
   - component: {fileID: 1384189304}
-  - component: {fileID: 1384189303}
-  - component: {fileID: 1384189302}
+  - component: {fileID: 1384189306}
+  - component: {fileID: 1384189308}
+  - component: {fileID: 1384189307}
   m_Layer: 10
   m_Name: Door_Bedroom
   m_TagString: Untagged
@@ -129014,71 +129020,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 91216315}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1384189302
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1384189300}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5d6e7f8091a2b3c4d5e6f70123456789, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.Door
-  isOpen: 0
-  doorName: Door
-  solidCollider: {fileID: 0}
-  interactableTrigger: {fileID: 0}
-  spriteRenderer: {fileID: 0}
-  closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
-  openColor: {r: 0.2, g: 0.8, b: 0.4, a: 0.35}
---- !u!61 &1384189303
-BoxCollider2D:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1384189300}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Density: 1
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_ForceSendLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ForceReceiveLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ContactCaptureLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_CallbackLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_IsTrigger: 1
-  m_UsedByEffector: 0
-  m_CompositeOperation: 0
-  m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
-  m_SpriteTilingProperty:
-    border: {x: 0, y: 0, z: 0, w: 0}
-    pivot: {x: 0.5, y: 0.5}
-    oldSize: {x: 1, y: 2}
-    newSize: {x: 1, y: 2}
-    adaptiveTilingThreshold: 0.5
-    drawMode: 0
-    adaptiveTiling: 0
-  m_AutoTiling: 0
-  m_Size: {x: 1.6, y: 2.4}
-  m_EdgeRadius: 0
 --- !u!61 &1384189304
 BoxCollider2D:
   m_ObjectHideFlags: 0
@@ -129185,6 +129126,165 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
+--- !u!114 &1384189306
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1384189300}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 1560180107
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &1384189307
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1384189300}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 70ba294730e9a4565ad208eab94f36a3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.DoorController
+  ShowTopMostFoldoutHeaderGroup: 1
+  initialState: 0
+  doorName: Door_Bedroom
+  physicalCollider: {fileID: 1384189304}
+  spriteRenderer: {fileID: 1384189305}
+  shadowCaster: {fileID: 1384189308}
+  closedSprite: {fileID: 21300000, guid: 385b98900ded40c3aeaac0f98afd3d64, type: 3}
+  openSprite: {fileID: 0}
+  closedColor: {r: 1, g: 1, b: 1, a: 1}
+  openColor: {r: 1, g: 1, b: 1, a: 0.22}
+--- !u!114 &1384189308
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1384189300}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7db70e0ea77f5ac47a8f4565a9406397, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.2D.Runtime::UnityEngine.Rendering.Universal.ShadowCaster2D
+  m_ShadowGroup: 0
+  m_Priority: 4
+  m_ComponentVersion: 6
+  m_HasRenderer: 1
+  m_UseRendererSilhouette: 1
+  m_CastsShadows: 1
+  m_SelfShadows: 0
+  m_AlphaCutoff: 0.1
+  m_ApplyToSortingLayers: 000000005e70fa6d202b7e97dbd9d9bef2ececebi
+  m_ShapePath:
+  - {x: -0.5, y: -1, z: 0}
+  - {x: -0.5, y: 1, z: 0}
+  - {x: 0.5, y: 1, z: 0}
+  - {x: 0.5, y: -1, z: 0}
+  m_ShapePathHash: 0
+  m_InstanceId: 0
+  m_ShadowShape2DComponent: {fileID: 1384189305}
+  m_ShadowShape2DProvider:
+    rid: 8915905242565706417
+  m_ShadowCastingSource: 2
+  m_ShadowMesh:
+    rid: 8915905242565706418
+  m_CastingOption: 1
+  m_PreviousTrimEdge: 0.05
+  m_PreviousEdgeProcessing: 1
+  m_PreviousShadowCastingSource: 2
+  m_PreviousShadowShape2DSource: {fileID: 0}
+  m_PreviousShadowShape2DProviderHash: -646221079
+  m_SelectionSources:
+    rid: 8915905242565706419
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
+    - rid: 8915905242565706417
+      type: {class: ShadowShape2DProvider_SpriteRenderer, ns: UnityEngine.Rendering.Universal, asm: Unity.RenderPipelines.Universal.2D.Runtime}
+      data: 
+    - rid: 8915905242565706418
+      type: {class: ShadowMesh2D, ns: UnityEngine.Rendering.Universal, asm: Unity.RenderPipelines.Universal.2D.Runtime}
+      data:
+        m_Vertices:
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: -1, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: -0.44999695, w: 0.94999695}
+        - position: {x: -0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: 0.94999695}
+        - position: {x: 0.44999695, y: 0.94999695, z: 0}
+          tangent: {x: 0, y: 0, z: 0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 1, y: 0, z: -0.44999695, w: -0.94999695}
+        - position: {x: 0.44999695, y: -0.94999695, z: 0}
+          tangent: {x: 3, y: 0, z: -0.44999695, w: 0.94999695}
+        m_Indices: 000000000400000005000000050000000100000000000000010000000800000009000000090000000200000001000000020000000c0000000d0000000d0000000300000002000000030000001000000011000000110000000000000003000000000000000600000007000000010000000a0000000b000000020000000e0000000f000000030000001200000013000000i
+        m_IsTransformable: 1
+        m_LocalBounds:
+          m_Center: {x: 0, y: 0, z: 0}
+          m_Extent: {x: 0.44999695, y: 0.94999695, z: 0}
+        m_EdgeProcessing: 1
+        m_TrimEdge: 0.05
+        m_FlipX: 0
+        m_FlipY: 0
+        m_InitialTrim: 0.05
+    - rid: 8915905242565706419
+      type: {class: Shadow2DProviderSources, ns: UnityEngine.Rendering.Universal, asm: Unity.RenderPipelines.Universal.2D.Runtime}
+      data:
+        m_SelectedHashCode: 0
+        m_SelectedSource:
+          rid: -2
+        m_Provider2DCache:
+          rid: -2
 --- !u!1 &1386767403
 GameObject:
   m_ObjectHideFlags: 0
@@ -129383,21 +129483,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1, y: 1, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!115 &1389853195
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: NodeBTechDatapad
-  m_Namespace: TheLastSignal.Entities.Environment
-  m_AssemblyName: Assembly-CSharp
 --- !u!1 &1389911742
 GameObject:
   m_ObjectHideFlags: 0
@@ -129528,7 +129613,7 @@ Transform:
   m_GameObject: {fileID: 1390785264}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 4.95, y: -2.6, z: 0}
+  m_LocalPosition: {x: 5.95, y: -2.6, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -131072,11 +131157,17 @@ MonoBehaviour:
   ghostFillImage: {fileID: 1574177913}
   hpText: {fileID: 942762012}
   statusBadgeText: {fileID: 1953206856}
+  sanityFillImage: {fileID: 0}
+  sanityText: {fileID: 0}
   damageFlashOverlay: {fileID: 1792131569}
   healthyColor: {r: 0.18, g: 0.8, b: 0.44, a: 1}
   warningColor: {r: 0.95, g: 0.61, b: 0.07, a: 1}
   criticalColor: {r: 0.91, g: 0.3, b: 0.24, a: 1}
   downedColor: {r: 1, g: 0.15, b: 0.15, a: 1}
+  sanityNormalColor: {r: 0.22, g: 0.74, b: 0.97, a: 1}
+  sanityUneasyColor: {r: 0.55, g: 0.5, b: 0.96, a: 1}
+  sanityDistressedColor: {r: 0.96, g: 0.62, b: 0.04, a: 1}
+  sanityBreakingColor: {r: 0.92, g: 0.22, b: 0.45, a: 1}
   ghostLagSpeed: 2.5
 --- !u!1 &1405511580
 GameObject:
@@ -141788,7 +141879,7 @@ MonoBehaviour:
   doorName: Door_ConsoleAlpha
   physicalCollider: {fileID: 1516871962}
   spriteRenderer: {fileID: 1516871963}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 1516871964}
   closedSprite: {fileID: 21300000, guid: 819a3e7115be942a183e16af61ed8224, type: 3}
   openSprite: {fileID: 21300000, guid: 82e877045160645e896676f2e426aaa4, type: 3}
   closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
@@ -142151,7 +142242,7 @@ MonoBehaviour:
     rid: 3389542127196439098
   m_FalloffIntensity: 0.35
   m_Color: {r: 0.92, g: 0.12, b: 0.1, a: 1}
-  m_Intensity: 0.26885
+  m_Intensity: 0.38
   m_LightVolumeIntensity: 1
   m_LightVolumeEnabled: 0
   m_ApplyToSortingLayers: 000000005e70fa6d202b7e97dbd9d9bei
@@ -154511,6 +154602,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 02cc0b03f5eaa3c489ec7dfe07d6f2a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.ExitZone
+  zoneRenderer: {fileID: 0}
+  lockedColor: {r: 0.85, g: 0.2, b: 0.2, a: 0.4}
+  unlockedColor: {r: 0.2, g: 1, b: 0.45, a: 0.85}
 --- !u!61 &1650281585
 BoxCollider2D:
   m_ObjectHideFlags: 0
@@ -172512,7 +172606,7 @@ Transform:
   m_GameObject: {fileID: 1804758255}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 4.5, y: -4, z: 0}
+  m_LocalPosition: {x: 5.5, y: -4, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -172535,7 +172629,7 @@ MonoBehaviour:
   doorName: Door_VentShaft
   physicalCollider: {fileID: 1804758258}
   spriteRenderer: {fileID: 1804758259}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 1804758260}
   closedSprite: {fileID: 21300000, guid: be3348e5ef6d4f02af6dd836f6e021a9, type: 3}
   openSprite: {fileID: 21300000, guid: 11ec0f2f49254293b6d7423f29fc7bd5, type: 3}
   closedColor: {r: 1, g: 1, b: 1, a: 1}
@@ -217849,51 +217943,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1, y: 1, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!1 &2001791450
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2001791451}
-  - component: {fileID: 2001791452}
-  m_Layer: 0
-  m_Name: SpawnPoint_P2
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &2001791451
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2001791450}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -14, y: 0.6000004, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 85755429}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &2001791452
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2001791450}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f6da1d1e0b5bdab4fac4c79aad202555, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Player.PlayerSpawnPoint
-  slotIndex: 1
 --- !u!115 &2002217852
 MonoScript:
   m_ObjectHideFlags: 0
@@ -228051,7 +228100,7 @@ MonoBehaviour:
   doorName: Door_CrewQuarters
   physicalCollider: {fileID: 2110995252}
   spriteRenderer: {fileID: 2110995253}
-  shadowCaster: {fileID: 0}
+  shadowCaster: {fileID: 2110995254}
   closedSprite: {fileID: 21300000, guid: 49241fd910044406ba085dd2d4f1125b, type: 3}
   openSprite: {fileID: 21300000, guid: 4801765adb7354d7d910811e9ad473d8, type: 3}
   closedColor: {r: 0.95, g: 0.45, b: 0.15, a: 1}
@@ -232926,7 +232975,7 @@ GameObject:
   - component: {fileID: 2145597012}
   - component: {fileID: 2145597011}
   - component: {fileID: 2145597010}
-  m_Layer: 0
+  m_Layer: 10
   m_Name: Prop_NodeB_South_Storage_Lockers_Left
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -233213,51 +233262,6 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
---- !u!1 &2145842292
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2145842293}
-  - component: {fileID: 2145842294}
-  m_Layer: 0
-  m_Name: SpawnPoint_P3
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &2145842293
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2145842292}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -14, y: -3.1000004, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 85755429}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &2145842294
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2145842292}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f6da1d1e0b5bdab4fac4c79aad202555, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Player.PlayerSpawnPoint
-  slotIndex: 2
 --- !u!1 &2145898480
 GameObject:
   m_ObjectHideFlags: 0
@@ -233544,6 +233548,740 @@ SpriteRenderer:
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
   m_BlendShapeWeights: []
+--- !u!114 &2900001000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 74866107}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 1096257675
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 74866107}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 74866107}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_CargoHold_02
+  stationDisplayName: CargoHold 02
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 127920374}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 1363410522
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001004
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 127920374}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001005
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 127920374}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_ConsoleAlpha
+  stationDisplayName: ConsoleAlpha
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001006
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 833810686}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 1651311767
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001007
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 833810686}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001008
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 833810686}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_MessHall
+  stationDisplayName: MessHall
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001009
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1038320550}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 1208018088
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001010
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1038320550}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001011
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1038320550}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_CrewQuarters
+  stationDisplayName: CrewQuarters
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001012
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1081549602}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 715422322
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001013
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1081549602}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001014
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1081549602}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_DeepStorage
+  stationDisplayName: DeepStorage
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001015
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1116977918}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 835165758
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001016
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1116977918}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001017
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1116977918}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_CargoHold
+  stationDisplayName: CargoHold
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001018
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1210430699}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 2748902837
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001019
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1210430699}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001020
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1210430699}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_VentShaft
+  stationDisplayName: VentShaft
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001021
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1420542701}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 3497123884
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001022
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1420542701}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001023
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1420542701}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_PowerRelayBay
+  stationDisplayName: PowerRelayBay
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!114 &2900001024
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1485108913}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 2629734504
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001025
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1485108913}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
+  ShowTopMostFoldoutHeaderGroup: 1
+  baseProgressPerInteract: 0.34
+  lightZone: {fileID: 0}
+--- !u!114 &2900001026
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1485108913}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
+  stationId: TaskLoc_MedBay
+  stationDisplayName: MedBay
+  stationType: 0
+  isCompleted: 0
+  useMinigame: 1
+  forceSpecificMinigame: 0
+  minigameType: 0
+  subTasksPlaylist: 
+  markerRenderer: {fileID: 0}
+  activeColor: {r: 1, g: 1, b: 1, a: 1}
+  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
+--- !u!1 &2900001027
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2900001028}
+  - component: {fileID: 2900001029}
+  - component: {fileID: 2900001030}
+  m_Layer: 0
+  m_Name: NetworkGameState
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2900001028
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2900001027}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2900001029
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2900001027}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 3422553236
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &2900001030
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2900001027}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4258edfddf32e284f8ec0ee428d9e746, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Core.NetworkGameState
+  ShowTopMostFoldoutHeaderGroup: 1
+  onSanityChanged: {fileID: 0}
+  onMonsterStateChanged: {fileID: 0}
+--- !u!1 &2900001031
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2900001032}
+  - component: {fileID: 2900001033}
+  - component: {fileID: 2900001034}
+  m_Layer: 0
+  m_Name: Exit_Zone_South
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2900001032
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2900001031}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: -34.5, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!61 &2900001033
+BoxCollider2D:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2900001031}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Density: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ForceSendLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ForceReceiveLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ContactCaptureLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_CallbackLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IsTrigger: 1
+  m_UsedByEffector: 0
+  m_CompositeOperation: 0
+  m_CompositeOrder: 0
+  m_Offset: {x: 0, y: 0}
+  m_SpriteTilingProperty:
+    border: {x: 0, y: 0, z: 0, w: 0}
+    pivot: {x: 0.5, y: 0.5}
+    oldSize: {x: 1, y: 1}
+    newSize: {x: 1, y: 1}
+    adaptiveTilingThreshold: 0.5
+    drawMode: 0
+    adaptiveTiling: 0
+  m_AutoTiling: 0
+  m_Size: {x: 3, y: 3}
+  m_EdgeRadius: 0
+--- !u!114 &2900001034
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2900001031}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02cc0b03f5eaa3c489ec7dfe07d6f2a4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.ExitZone
+  zoneRenderer: {fileID: 0}
+  lockedColor: {r: 0.85, g: 0.2, b: 0.2, a: 0.4}
+  unlockedColor: {r: 0.2, g: 1, b: 0.45, a: 0.85}
 --- !u!1001 &4207370413035274683
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -236581,6 +237319,7 @@ PrefabInstance:
     m_RemovedComponents:
     - {fileID: 3183104993628927128, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
     - {fileID: 5635818940788381770, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
+    - {fileID: 7998043640852069504, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
     m_RemovedGameObjects:
     - {fileID: 1697358798542931845, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
     - {fileID: 8961270347620787360, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
@@ -236984,737 +237723,6 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 1142545862}
   m_SourcePrefab: {fileID: 100100000, guid: ca5472ad2fae04452874295ec76198f2, type: 3}
---- !u!114 &2900001000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 74866107}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001000
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001001
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 74866107}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001002
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 74866107}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_CargoHold_02
-  stationDisplayName: CargoHold 02
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001003
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 127920374}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001001
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001004
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 127920374}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001005
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 127920374}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_ConsoleAlpha
-  stationDisplayName: ConsoleAlpha
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001006
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 833810686}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001002
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001007
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 833810686}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001008
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 833810686}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_MessHall
-  stationDisplayName: MessHall
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001009
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1038320550}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001003
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001010
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1038320550}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001011
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1038320550}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_CrewQuarters
-  stationDisplayName: CrewQuarters
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001012
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1081549602}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001004
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001013
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1081549602}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001014
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1081549602}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_DeepStorage
-  stationDisplayName: DeepStorage
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001015
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1116977918}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001005
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001016
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1116977918}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001017
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1116977918}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_CargoHold
-  stationDisplayName: CargoHold
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001018
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1210430699}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001006
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001019
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1210430699}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001020
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1210430699}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_VentShaft
-  stationDisplayName: VentShaft
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001021
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1420542701}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001007
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001022
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1420542701}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001023
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1420542701}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_PowerRelayBay
-  stationDisplayName: PowerRelayBay
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!114 &2900001024
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1485108913}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001008
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!114 &2900001025
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1485108913}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 318daab16fa3e694594f37dffbee66c3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.StationRepair
-  ShowTopMostFoldoutHeaderGroup: 1
-  baseProgressPerInteract: 0.34
-  lightZone: {fileID: 0}
---- !u!114 &2900001026
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1485108913}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TaskLoc_MedBay
-  stationDisplayName: MedBay
-  stationType: 0
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
---- !u!1 &2900001027
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2900001028}
-  - component: {fileID: 2900001029}
-  - component: {fileID: 2900001030}
-  m_Layer: 0
-  m_Name: NetworkGameState
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &2900001029
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2900001027}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3100001009
-  InScenePlacedSourceGlobalObjectIdHash: 0
-  DeferredDespawnTick: 0
-  Ownership: 1
-  AlwaysReplicateAsRoot: 0
-  SynchronizeTransform: 1
-  ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 0
-  SpawnWithObservers: 1
-  DontDestroyWithOwner: 0
-  AutoObjectParentSync: 1
-  SyncOwnerTransformWhenParented: 1
-  AllowOwnerToParent: 0
---- !u!4 &2900001028
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2900001027}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &2900001030
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2900001027}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4258edfddf32e284f8ec0ee428d9e746, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Core.NetworkGameState
-  ShowTopMostFoldoutHeaderGroup: 1
-  onSanityChanged: {fileID: 0}
-  onMonsterStateChanged: {fileID: 0}
---- !u!1 &2900001031
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2900001032}
-  - component: {fileID: 2900001033}
-  - component: {fileID: 2900001034}
-  m_Layer: 0
-  m_Name: Exit_Zone_South
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &2900001034
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2900001031}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 02cc0b03f5eaa3c489ec7dfe07d6f2a4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.ExitZone
---- !u!61 &2900001033
-BoxCollider2D:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2900001031}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Density: 1
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_ForceSendLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ForceReceiveLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ContactCaptureLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_CallbackLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_IsTrigger: 1
-  m_UsedByEffector: 0
-  m_CompositeOperation: 0
-  m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
-  m_SpriteTilingProperty:
-    border: {x: 0, y: 0, z: 0, w: 0}
-    pivot: {x: 0.5, y: 0.5}
-    oldSize: {x: 1, y: 1}
-    newSize: {x: 1, y: 1}
-    adaptiveTilingThreshold: 0.5
-    drawMode: 0
-    adaptiveTiling: 0
-  m_AutoTiling: 0
-  m_Size: {x: 3, y: 3}
-  m_EdgeRadius: 0
---- !u!4 &2900001032
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2900001031}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -34.5, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

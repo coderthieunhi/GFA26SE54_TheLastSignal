@@ -172,7 +172,7 @@ namespace TheLastSignal.Entities.Stations
 
             if (localPlayer != null && localPlayer.TryGetComponent(out PlayerRole role))
             {
-                bool canUse = RoleAbilityValidator.CanUseDroneAbility(role.Role);
+                bool canUse = RoleAbilityValidator.CanUseDroneAbility(role.Role, allowSoloAllRoles: true);
 #if UNITY_EDITOR || DEBUG
                 if (bypassRoleCheckInEditor) canUse = true;
 #endif
@@ -182,7 +182,7 @@ namespace TheLastSignal.Entities.Stations
                     {
                         Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
                         float dist = Vector2.Distance(droneController.transform.position, dockP);
-                        return $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m)";
+                        return $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)";
                     }
                     return authorizedPrompt;
                 }
@@ -205,7 +205,7 @@ namespace TheLastSignal.Entities.Stations
                     {
                         Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
                         float dist = Vector2.Distance(droneController.transform.position, dockP);
-                        return $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m)";
+                        return $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)";
                     }
                     return authorizedPrompt;
                 }
@@ -248,7 +248,7 @@ namespace TheLastSignal.Entities.Stations
             bool hasClearance = false;
             if (player.TryGetComponent(out PlayerRole playerRole))
             {
-                hasClearance = RoleAbilityValidator.CanUseDroneAbility(playerRole.Role);
+                hasClearance = RoleAbilityValidator.CanUseDroneAbility(playerRole.Role, allowSoloAllRoles: true);
 #if UNITY_EDITOR || DEBUG
                 if (bypassRoleCheckInEditor) hasClearance = true;
 #endif

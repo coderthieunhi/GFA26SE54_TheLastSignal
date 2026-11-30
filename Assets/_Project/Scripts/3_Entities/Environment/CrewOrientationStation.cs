@@ -76,7 +76,7 @@ namespace TheLastSignal.Entities.Environment
         private void Awake()
         {
             InitializeVisualComponents();
-            promptMessage = "[ E ] ACCESS CREW ORIENTATION\n<size=75%><color=#7DD3FC>CREW MUSTER & ORIENTATION STATION</color></size>";
+            promptMessage = "[E] Xem Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#7DD3FC>TRẠM PHỔ BIẾN NHIỆM VỤ</color></size>";
         }
 
         private void Start()
@@ -136,9 +136,9 @@ namespace TheLastSignal.Entities.Environment
         {
             if (isCompleted)
             {
-                return "[ E ] REVIEW CREW ORIENTATION\n<size=75%><color=#86EFAC>CREW MUSTER & ORIENTATION STATION (COMPLETED)</color></size>";
+                return "[E] Xem Lại Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#86EFAC>TRẠM PHỔ BIẾN NHIỆM VỤ (ĐÃ XEM)</color></size>";
             }
-            return "[ E ] ACCESS CREW ORIENTATION\n<size=75%><color=#7DD3FC>CREW MUSTER & ORIENTATION STATION</color></size>";
+            return "[E] Xem Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#7DD3FC>TRẠM PHỔ BIẾN NHIỆM VỤ</color></size>";
         }
 
         public override bool CanInteract(PlayerController player)

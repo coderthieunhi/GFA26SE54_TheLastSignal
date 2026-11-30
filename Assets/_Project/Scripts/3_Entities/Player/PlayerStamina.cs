@@ -68,6 +68,10 @@ namespace TheLastSignal.Entities.Player
         private void ApplyCapacityForCurrentRole()
         {
             float capacity = playerRole.Data != null ? playerRole.Data.staminaCapacity : 100f;
+            if (TheLastSignal.Core.RoleAbilityValidator.IsSoloAllRolesActive)
+            {
+                capacity = Mathf.Max(capacity, 140f);
+            }
 
             if (IsNetworkSessionActive)
             {

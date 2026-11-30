@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
 
@@ -66,6 +67,13 @@ namespace TheLastSignal.Entities.Environment
         /// <summary>Non-networked fallback used only when there is no NetworkManager at all (single-player).</summary>
         private DoorState localState = DoorState.Closed;
 
+        private AudioSource audioSource;
+        private bool hasInitializedVisualState = false;
+
+        private static Sprite sharedVaporSprite;
+        private static AudioClip sharedOpenClip;
+        private static AudioClip sharedCloseClip;
+
         public event System.Action<DoorState> OnStateChanged;
 
         public DoorState CurrentState => IsSpawned ? networkState.Value : localState;
@@ -76,7 +84,13 @@ namespace TheLastSignal.Entities.Environment
             set => doorName = value;
         }
 
-        public string InteractionPrompt => CurrentState == DoorState.Open ? $"Close {doorName}" : $"Open {doorName}";
+        private string DisplayDoorName => string.IsNullOrEmpty(doorName)
+            ? "Cửa"
+            : doorName.Replace("Door_", "").Replace('_', ' ');
+
+        public string InteractionPrompt => CurrentState == DoorState.Open
+            ? $"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)"
+            : $"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)";
         public string GetInteractionPrompt() => InteractionPrompt;
 
         public bool CanInteract(PlayerController player) => true;
@@ -98,9 +112,12 @@ namespace TheLastSignal.Entities.Environment
                 shadowCaster = GetComponent<ShadowCaster2D>();
             }
 
+            EnsureAudioSetup();
+
             localState = initialState;
             RegisterDoor();
-            ApplyState();
+            ApplyState(playFeedback: false);
+            hasInitializedVisualState = true;
         }
 
         public override void OnNetworkSpawn()
@@ -115,7 +132,8 @@ namespace TheLastSignal.Entities.Environment
             networkState.OnValueChanged += HandleNetworkStateChanged;
 
             // Late-join safety net + immediate visual sync to whatever the Host has already replicated.
-            ApplyState();
+            ApplyState(playFeedback: false);
+            hasInitializedVisualState = true;
         }
 
         public override void OnNetworkDespawn()
@@ -191,9 +209,10 @@ namespace TheLastSignal.Entities.Environment
             }
             else
             {
-                localState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
-                ApplyState();
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.45f));
+                DoorState nextState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+                localState = nextState;
+                ApplyState(playFeedback: true);
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
                 Debug.Log($"[DoorController] {doorName} is now {localState} (single-player, local only).");
             }
         }
@@ -251,78 +270,260 @@ namespace TheLastSignal.Entities.Environment
             }
             else
             {
+                bool changed = localState != state;
                 localState = state;
-                ApplyState();
+                ApplyState(playFeedback: hasInitializedVisualState && changed);
             }
         }
 
         /// <summary>Restores the door back to its initial authored state on session restart.</summary>
         public void ResetDoorState()
         {
-            SetState(initialState);
+            if (IsSpawned)
+            {
+                if (IsServer)
+                {
+                    networkState.Value = initialState;
+                }
+            }
+            else
+            {
+                localState = initialState;
+                ApplyState(playFeedback: false);
+            }
         }
 
         private void HandleNetworkStateChanged(DoorState previous, DoorState current)
         {
-            ApplyState();
+            ApplyState(playFeedback: previous != current);
             if (IsSpawned && previous != current)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.45f));
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
             }
         }
 
         
-        private void SpawnVaporParticles()
+        private void EnsureAudioSetup()
         {
-            for (int i = 0; i < 5; i++)
+            if (!Application.isPlaying || GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+
+            if (audioSource == null)
             {
-                GameObject vapor = new GameObject("VaporParticle");
-                vapor.transform.position = transform.position + new Vector3(Random.Range(-0.5f, 0.5f), Random.Range(-0.5f, 0.5f), 0f);
-                SpriteRenderer sr = vapor.AddComponent<SpriteRenderer>();
-                
-                // Create soft circle texture
-                Texture2D tex = new Texture2D(16, 16);
-                Color[] colors = new Color[16 * 16];
-                for(int y=0; y<16; y++) {
-                    for(int x=0; x<16; x++) {
-                        float dist = Vector2.Distance(new Vector2(8, 8), new Vector2(x, y));
-                        float alpha = Mathf.Clamp01(1f - (dist / 8f)) * 0.5f;
-                        colors[y*16+x] = new Color(0.8f, 0.9f, 1f, alpha); // Cold white/blue
-                    }
+                audioSource = GetComponent<AudioSource>();
+                if (audioSource == null)
+                {
+                    audioSource = gameObject.AddComponent<AudioSource>();
                 }
-                tex.SetPixels(colors);
-                tex.Apply();
-                sr.sprite = Sprite.Create(tex, new Rect(0, 0, 16, 16), new Vector2(0.5f, 0.5f), 16f);
-                sr.sortingLayerName = "Obstacles";
-                sr.sortingOrder = 10;
-                
-                var mover = vapor.AddComponent<VaporParticle>();
+            }
+
+            audioSource.playOnAwake = false;
+            audioSource.spatialBlend = 0.7f;
+            audioSource.minDistance = 2f;
+            audioSource.maxDistance = 14f;
+            audioSource.rolloffMode = AudioRolloffMode.Linear;
+
+            if (sharedOpenClip == null) sharedOpenClip = BuildDoorOpenClip();
+            if (sharedCloseClip == null) sharedCloseClip = BuildDoorCloseClip();
+        }
+
+        private static Sprite GetSharedVaporSprite()
+        {
+            if (sharedVaporSprite != null) return sharedVaporSprite;
+
+            const int size = 32;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "SharedDoorVaporTex",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+
+            Color[] colors = new Color[size * size];
+            Vector2 center = new Vector2((size - 1) * 0.5f, (size - 1) * 0.5f);
+            float maxDist = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float norm = Mathf.Clamp01(Vector2.Distance(center, new Vector2(x, y)) / maxDist);
+                    float alpha = Mathf.Pow(1f - norm, 2.1f);
+                    colors[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+            tex.SetPixels(colors);
+            tex.Apply();
+
+            sharedVaporSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 32f);
+            sharedVaporSprite.hideFlags = HideFlags.HideAndDontSave;
+            return sharedVaporSprite;
+        }
+
+        private static AudioClip BuildDoorOpenClip()
+        {
+            const int sampleRate = 22050;
+            const float duration = 0.32f;
+            int samples = Mathf.RoundToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            System.Random rng = new System.Random(4107);
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float latch = t < 0.045f ? Mathf.Sin(2f * Mathf.PI * 240f * t) * Mathf.Exp(-t * 55f) * 0.45f : 0f;
+                float hissEnv = Mathf.Clamp01(t / 0.03f) * Mathf.Exp(-Mathf.Max(0f, t - 0.02f) * 7.5f);
+                float hiss = (float)(rng.NextDouble() * 2.0 - 1.0) * hissEnv * 0.24f;
+                float servo = Mathf.Sin(2f * Mathf.PI * (110f + t * 140f) * t) * Mathf.Exp(-t * 9f) * 0.14f;
+                data[i] = Mathf.Clamp(latch + hiss + servo, -0.8f, 0.8f);
+            }
+
+            AudioClip clip = AudioClip.Create("DoorOpenSFX", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildDoorCloseClip()
+        {
+            const int sampleRate = 22050;
+            const float duration = 0.28f;
+            int samples = Mathf.RoundToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            System.Random rng = new System.Random(8219);
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float slide = (float)(rng.NextDouble() * 2.0 - 1.0) * Mathf.Exp(-t * 14f) * 0.14f;
+                float slamT = Mathf.Max(0f, t - 0.055f);
+                float slam = t >= 0.055f
+                    ? (Mathf.Sin(2f * Mathf.PI * 82f * slamT) * 0.55f + Mathf.Sin(2f * Mathf.PI * 195f * slamT) * 0.25f) * Mathf.Exp(-slamT * 24f)
+                    : 0f;
+                data[i] = Mathf.Clamp(slide + slam, -0.85f, 0.85f);
+            }
+
+            AudioClip clip = AudioClip.Create("DoorCloseSFX", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private void PushOverlappingActorsOutOfDoorway()
+        {
+            if (physicalCollider == null || !Application.isPlaying) return;
+
+            Bounds b = physicalCollider.bounds;
+            bool isHorizontalDoor = b.size.x >= b.size.y;
+            Collider2D[] hits = Physics2D.OverlapBoxAll(b.center, b.size * 0.92f, 0f);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider2D hit = hits[i];
+                if (hit == null || hit == physicalCollider || hit.isTrigger) continue;
+                if (hit.GetComponentInParent<PlayerController>() == null &&
+                    hit.GetComponentInParent<TheLastSignal.Entities.Monster.ShadeAIController>() == null)
+                {
+                    continue;
+                }
+
+                Transform root = hit.attachedRigidbody != null ? hit.attachedRigidbody.transform : hit.transform;
+                Vector3 pos = root.position;
+                if (isHorizontalDoor)
+                {
+                    float dir = pos.y >= b.center.y ? 1f : -1f;
+                    pos.y = b.center.y + dir * (b.extents.y + hit.bounds.extents.y + 0.08f);
+                }
+                else
+                {
+                    float dir = pos.x >= b.center.x ? 1f : -1f;
+                    pos.x = b.center.x + dir * (b.extents.x + hit.bounds.extents.x + 0.08f);
+                }
+                root.position = pos;
             }
         }
-        
+
+        private void SpawnVaporParticles()
+        {
+            if (!Application.isPlaying || GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+
+            Sprite vaporSprite = GetSharedVaporSprite();
+            bool isHorizontalDoor = physicalCollider == null || physicalCollider.size.x >= physicalCollider.size.y;
+            const int count = 3;
+            Color tint = new Color(0.78f, 0.90f, 1.0f, 0.24f);
+
+            for (int i = 0; i < count; i++)
+            {
+                GameObject vapor = new GameObject("DoorVaporParticle");
+                float side = (i % 2 == 0) ? 1f : -1f;
+                float along = (i - 1) * 0.32f + Random.Range(-0.08f, 0.08f);
+                Vector3 offset = isHorizontalDoor
+                    ? new Vector3(along, side * 0.12f, 0f)
+                    : new Vector3(side * 0.12f, along, 0f);
+                vapor.transform.position = transform.position + offset;
+                vapor.transform.localScale = new Vector3(0.24f, 0.24f, 1f);
+
+                SpriteRenderer sr = vapor.AddComponent<SpriteRenderer>();
+                sr.sprite = vaporSprite;
+                sr.color = tint;
+                sr.sortingLayerName = "Obstacles";
+                sr.sortingOrder = 10;
+
+                Vector3 vel = isHorizontalDoor
+                    ? new Vector3(Random.Range(-0.12f, 0.12f), side * Random.Range(0.32f, 0.55f), 0f)
+                    : new Vector3(side * Random.Range(0.32f, 0.55f), Random.Range(-0.12f, 0.12f), 0f);
+
+                VaporParticle mover = vapor.AddComponent<VaporParticle>();
+                mover.Configure(vel, 0.38f, tint.a);
+            }
+        }
+
         public class VaporParticle : MonoBehaviour
         {
             private SpriteRenderer sr;
-            private float life = 1f;
-            private Vector3 dir;
-            
-            void Start() {
-                sr = GetComponent<SpriteRenderer>();
-                dir = new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), 0f).normalized;
+            private float life = 0.38f;
+            private float maxLife = 0.38f;
+            private float startAlpha = 0.24f;
+            private Vector3 velocity;
+
+            public void Configure(Vector3 vel, float lifetime, float alpha)
+            {
+                velocity = vel;
+                maxLife = Mathf.Max(0.1f, lifetime);
+                life = maxLife;
+                startAlpha = alpha;
             }
-            
-            void Update() {
-                life -= Time.deltaTime * 1.5f;
-                if (life <= 0f) { Destroy(gameObject); return; }
-                transform.position += dir * Time.deltaTime * 0.5f;
-                transform.localScale += Vector3.one * Time.deltaTime;
-                Color c = sr.color; c.a = life * 0.5f; sr.color = c;
+
+            private void Awake()
+            {
+                sr = GetComponent<SpriteRenderer>();
+            }
+
+            private void Update()
+            {
+                life -= Time.deltaTime;
+                if (life <= 0f)
+                {
+                    Destroy(gameObject);
+                    return;
+                }
+
+                float norm = life / maxLife;
+                transform.position += velocity * (norm * Time.deltaTime);
+                transform.localScale += Vector3.one * (Time.deltaTime * 0.45f);
+                if (sr != null)
+                {
+                    Color c = sr.color;
+                    c.a = startAlpha * norm * norm;
+                    sr.color = c;
+                }
             }
         }
 
-        private void ApplyState()
+        private void ApplyState(bool playFeedback = false)
         {
             bool isOpen = CurrentState == DoorState.Open;
+
+            if (!isOpen && playFeedback)
+            {
+                PushOverlappingActorsOutOfDoorway();
+            }
 
             if (physicalCollider != null)
             {
@@ -358,7 +559,22 @@ namespace TheLastSignal.Entities.Environment
             }
 
             OnStateChanged?.Invoke(CurrentState);
-            if (isOpen && Application.isPlaying) SpawnVaporParticles();
+
+            if (playFeedback && Application.isPlaying && GameBootstrap.CurrentMode != LaunchMode.DedicatedServer)
+            {
+                EnsureAudioSetup();
+                AudioClip clip = isOpen ? sharedOpenClip : sharedCloseClip;
+                if (audioSource != null && clip != null)
+                {
+                    audioSource.pitch = Random.Range(0.96f, 1.04f);
+                    audioSource.PlayOneShot(clip, 0.55f);
+                }
+
+                if (isOpen)
+                {
+                    SpawnVaporParticles();
+                }
+            }
         }
     }
 }

@@ -471,6 +471,16 @@ namespace TheLastSignal.UI
             SurvivorRole role = localRole.Role;
             RoleData data = localRole.Data;
 
+            if (RoleAbilityValidator.IsSoloAllRolesActive)
+            {
+                UpdateLogisticsView(data);
+                if (roleTitleText != null)
+                {
+                    roleTitleText.text = "<color=#38BDF8>SOLO ALL-ROLES</color>";
+                }
+                return;
+            }
+
             switch (role)
             {
                 case SurvivorRole.Logistics:

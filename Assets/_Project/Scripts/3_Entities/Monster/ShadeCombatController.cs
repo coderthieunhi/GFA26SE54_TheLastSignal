@@ -253,8 +253,8 @@ namespace TheLastSignal.Entities.Monster
             }
             else
             {
-                // 1.25x predator speed in darkness
-                playerController.SpeedMultiplier = 1.25f;
+                // 1.15x predator speed in darkness (3.45 vs survivor walk 3.0 / sprint 3.72)
+                playerController.SpeedMultiplier = 1.15f;
             }
 
             visualView?.SetLightExposureVisual(isExposedToLight, isInStrongLight);

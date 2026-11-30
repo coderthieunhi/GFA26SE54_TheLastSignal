@@ -977,7 +977,8 @@ namespace TheLastSignal.Entities.Drone
         {
             if (spotlightPivot != null)
             {
-                spotlightPivot.rotation = Quaternion.Euler(0f, 0f, angle);
+                // URP 2D Point/Spot Light faces +Y at 0 deg rotation, while math aim angle 0 deg is +X
+                spotlightPivot.rotation = Quaternion.Euler(0f, 0f, angle - 90f);
             }
         }
 

@@ -3261,9 +3261,9 @@ namespace TheLastSignal.UI
             CreateLabel(hdr.transform, "USS AETHELWULF  //  NHIỆM VỤ ĐỘC LẬP", 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
             CreateLabel(hdr.transform, "CHUẨN BỊ XUẤT KÍCH (CHƠI ĐƠN)", 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
-            // Role selector card
+            // Role / Skin selector card
             GameObject roleBox = CreateSubCard("SoloRoleBox", soloSetupPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
-            CreateLabel(roleBox.transform, "1. CHỌN VAI TRÒ PHI HÀNH ĐOÀN", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            CreateLabel(roleBox.transform, "1. CHỌN NHÂN VẬT (SKIN)", 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
             GameObject roleRow = new GameObject("RoleChipsRow", typeof(RectTransform), typeof(LayoutElement));
             roleRow.transform.SetParent(roleBox.transform, false);
@@ -3368,10 +3368,10 @@ namespace TheLastSignal.UI
             {
                 soloRoleDescText.text = selectedSoloRole switch
                 {
-                    SurvivorRole.Engineer => "Kỹ Sư: Sửa trạm nhanh hơn (+40%) & Thể lực tối đa 140.",
-                    SurvivorRole.DroneOperator => "Điều Khiển Drone: Vận hành Drone radar ở trạm Airlock để dò bóng The Shade.",
-                    SurvivorRole.Logistics => "Hậu Cần: Phóng xung EMP bằng phím [Q] làm choáng The Shade 3s (hồi 15s).",
-                    _ => "Ngẫu nhiên: Hệ thống sẽ chỉ định ngẫu nhiên 1 trong 3 vai trò khi bắt đầu."
+                    SurvivorRole.Engineer => "Skin Kỹ Sư — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).",
+                    SurvivorRole.DroneOperator => "Skin Điều Khiển Drone — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).",
+                    SurvivorRole.Logistics => "Skin Hậu Cần — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).",
+                    _ => "Skin Ngẫu nhiên — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q])."
                 };
             }
 

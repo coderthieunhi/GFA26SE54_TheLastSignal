@@ -31,8 +31,8 @@ namespace TheLastSignal.Entities.Monster
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
         [Header("Movement & Balance (50/50 Solo Tuning)")]
-        [SerializeField] private float lurkSpeed = 2.05f;
-        [SerializeField] private float stalkSpeed = 3.12f;
+        [SerializeField] private float lurkSpeed = 1.85f;
+        [SerializeField] private float stalkSpeed = 2.85f;
         [SerializeField] private float lightDebuffMultiplier = 0.64f;
         [SerializeField] private float safeZoneDebuffMultiplier = 0.50f;
         [SerializeField] private float acceleration = 18f;

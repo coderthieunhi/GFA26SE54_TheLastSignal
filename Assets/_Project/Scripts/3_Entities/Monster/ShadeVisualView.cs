@@ -61,6 +61,7 @@ namespace TheLastSignal.Entities.Monster
         private bool isLightExposedVisual = false;
         private bool isStrongLightVisual = false;
         private float lightBurnSmokeTimer = 0f;
+        private float currentStealthAlpha = 1f;
 
         private void Awake()
         {
@@ -524,12 +525,36 @@ namespace TheLastSignal.Entities.Monster
                 }
             }
 
-            // Preserve active skill tint/transparency, electric cyan flicker on EMP stun, or light-burn reaction
+            // For remote networked Player Shade proxies (whose owner runs ShadeCombatController),
+            // mirror light exposure locally so Survivors visibly uncover stealth when shining a flashlight.
+            if (!aiVisualControlled && controller != null && controller.IsSpawned && !controller.IsOwner)
+            {
+                Vector2 pos = transform.position;
+                bool inSafe = TheLastSignal.Entities.Environment.Interactables.SafeLightJunction.IsPositionInSafeZone(pos);
+                bool inSub = TheLastSignal.Entities.Environment.ContestedPowerSubstation.IsPositionInPoweredZone(pos, out _);
+                bool inScene = TheLastSignal.Systems.Lighting.LightingController.EvaluateSceneLightSources(pos);
+                isStrongLightVisual = inSafe || inSub;
+                isLightExposedVisual = isStrongLightVisual || inScene;
+            }
+
+            // Preserve active skill tint/transparency, electric cyan flicker on EMP stun, or light/shadow stealth
             bool isStunnedVisual = aiStunnedVisual || (stunState != null && stunState.IsStunned);
+            bool inStealthDarkness = !isLightExposedVisual && !isStunnedVisual && !isDashingVisual && skillPoseTimer <= 0f;
+            float targetAlpha = 1f;
+            if (inStealthDarkness)
+            {
+                // Near-invisible when lurking still in darkness; very faint translucent silhouette when prowling
+                bool isLocalMonsterOwner = !aiVisualControlled && controller != null && (!controller.IsSpawned || controller.IsOwner);
+                float hiddenAlpha = isMovingNow ? 0.15f : 0.06f;
+                targetAlpha = isLocalMonsterOwner ? Mathf.Max(0.38f, hiddenAlpha) : hiddenAlpha;
+            }
+            currentStealthAlpha = Mathf.MoveTowards(currentStealthAlpha, targetAlpha, Time.deltaTime * (isLightExposedVisual ? 10f : 3.2f));
+
             if (isStunnedVisual && !isDashingVisual)
             {
                 float spark = 0.5f + 0.5f * Mathf.Sin(Time.time * 36f);
                 bodyRenderer.color = Color.Lerp(new Color(0.25f, 0.90f, 1.0f, 1f), Color.white, spark * 0.65f);
+                if (predatorEyeLight != null) predatorEyeLight.intensity = 0.85f;
             }
             else if (isLightExposedVisual && !isDashingVisual && skillPoseTimer <= 0f)
             {
@@ -537,8 +562,8 @@ namespace TheLastSignal.Entities.Monster
                 {
                     float burnFlicker = 0.5f + 0.5f * Mathf.Sin(Time.time * 22f);
                     bodyRenderer.color = Color.Lerp(
-                        new Color(1.0f, 0.56f, 0.24f, 0.86f),
-                        new Color(1.0f, 0.94f, 0.78f, 0.96f),
+                        new Color(1.0f, 0.56f, 0.24f, 0.90f),
+                        new Color(1.0f, 0.94f, 0.78f, 0.98f),
                         burnFlicker);
 
                     if (predatorEyeLight != null) predatorEyeLight.intensity = 0.30f;
@@ -552,14 +577,21 @@ namespace TheLastSignal.Entities.Monster
                 }
                 else
                 {
-                    bodyRenderer.color = new Color(0.92f, 0.88f, 0.82f, 0.84f);
-                    if (predatorEyeLight != null) predatorEyeLight.intensity = 0.55f;
+                    bodyRenderer.color = new Color(0.92f, 0.88f, 0.82f, currentStealthAlpha);
+                    if (predatorEyeLight != null) predatorEyeLight.intensity = 0.58f;
                 }
             }
             else
             {
-                bodyRenderer.color = activeBodyColor;
-                if (predatorEyeLight != null) predatorEyeLight.intensity = 0.80f * activeEyeIntensityScale;
+                Color c = activeBodyColor;
+                c.a = Mathf.Min(c.a, currentStealthAlpha);
+                bodyRenderer.color = c;
+                if (predatorEyeLight != null)
+                {
+                    predatorEyeLight.intensity = inStealthDarkness
+                        ? (isMovingNow ? 0.36f : 0.24f)
+                        : (0.80f * activeEyeIntensityScale);
+                }
             }
         }
 
