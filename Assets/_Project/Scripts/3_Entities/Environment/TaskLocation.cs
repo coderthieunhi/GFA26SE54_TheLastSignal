@@ -106,7 +106,7 @@ namespace TheLastSignal.Entities.Environment
 
         public bool CanInteract(PlayerController player)
         {
-            if (!isActiveForMatch || isCompleted || player == null) return false;
+            if (!hasStationRepair || !isActiveForMatch || isCompleted || player == null) return false;
 
             // Block The Shade (Monster) and Downed/Dead Survivors from repairing machines (F-06 / DS-02b)
             if (player.IsMonster) return false;

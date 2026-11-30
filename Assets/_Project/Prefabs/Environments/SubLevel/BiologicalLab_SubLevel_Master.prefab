@@ -12401,7 +12401,6 @@ GameObject:
   - component: {fileID: 8014027884194962054}
   - component: {fileID: 1618356303277842741}
   - component: {fileID: 1393910765506876083}
-  - component: {fileID: 8186735396173493}
   m_Layer: 10
   m_Name: Prop_Lab_Concept_Central_Workbench
   m_TagString: Untagged
@@ -12530,29 +12529,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 2.2, y: 1}
   m_EdgeRadius: 0
---- !u!114 &8186735396173493
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2429651483406189997}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TASK_LAB_CENTRAL_WORKBENCH
-  stationDisplayName: Xenobiology Central Research Station (DNA Helix Sequencer & Electron Microscope)
-  stationType: 1
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &2430615677749502494
 GameObject:
   m_ObjectHideFlags: 0
@@ -25900,7 +25876,6 @@ GameObject:
   - component: {fileID: 8172842269622247611}
   - component: {fileID: 3157668557811559199}
   - component: {fileID: 7865054946181322922}
-  - component: {fileID: 5164583552520031577}
   m_Layer: 10
   m_Name: Prop_Lab_Concept_Southeast_Archive_Bank
   m_TagString: Untagged
@@ -26029,29 +26004,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 1.8, y: 0.7}
   m_EdgeRadius: 0
---- !u!114 &5164583552520031577
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4665376282114650303}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TASK_LAB_SUBO_ARCHIVE
-  stationDisplayName: Sub-Zero Biological Archive Bank // Deep-Cold Slide Rack & Mini-Pods
-  stationType: 1
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &4727830473082609222
 GameObject:
   m_ObjectHideFlags: 0
@@ -39840,7 +39792,6 @@ GameObject:
   - component: {fileID: 2385018742195605833}
   - component: {fileID: 8636646125372206309}
   - component: {fileID: 733311819450485411}
-  - component: {fileID: 4665259304313155368}
   m_Layer: 10
   m_Name: Prop_Lab_Concept_Cryo_Decon_Station
   m_TagString: Untagged
@@ -39969,29 +39920,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 1, y: 0.7}
   m_EdgeRadius: 0
---- !u!114 &4665259304313155368
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6381065497233827906}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TASK_LAB_CRYO_DECON
-  stationDisplayName: CRYO-DECON // High-Pressure Biohazard Decontamination Autoclave
-  stationType: 3
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &6427519860189873516
 GameObject:
   m_ObjectHideFlags: 0
@@ -45686,7 +45614,6 @@ GameObject:
   - component: {fileID: 4787904549148122881}
   - component: {fileID: 6160742768145238814}
   - component: {fileID: 4977621843531519045}
-  - component: {fileID: 2228279657368488498}
   m_Layer: 10
   m_Name: Prop_Lab_Concept_Cryo_Vault_Station
   m_TagString: Untagged
@@ -45815,29 +45742,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 1.5, y: 0.7}
   m_EdgeRadius: 0
---- !u!114 &2228279657368488498
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7263162193108276325}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TASK_LAB_CRYO_VAULT
-  stationDisplayName: CRYO-VAULT 01 // Sample Vials Matrix & Telemetry Terminal
-  stationType: 1
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &7287354048155929418
 GameObject:
   m_ObjectHideFlags: 0
@@ -50175,7 +50079,6 @@ GameObject:
   - component: {fileID: 8477386131549325964}
   - component: {fileID: 4484877972020523941}
   - component: {fileID: 3995277919821164049}
-  - component: {fileID: 8135855056870462578}
   m_Layer: 10
   m_Name: Prop_Lab_Concept_West_Dual_Pods
   m_TagString: Untagged
@@ -50304,29 +50207,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 2, y: 1}
   m_EdgeRadius: 0
---- !u!114 &8135855056870462578
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7870652930775391623}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TASK_LAB_STASIS_PRESERVATION
-  stationDisplayName: Specimen Preservation Dual-Pods // Shared Coolant Manifold
-  stationType: 1
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &7871337367786226252
 GameObject:
   m_ObjectHideFlags: 0
@@ -50949,7 +50829,6 @@ GameObject:
   - component: {fileID: 6339595947195749767}
   - component: {fileID: 7095080587716532191}
   - component: {fileID: 198561787204609238}
-  - component: {fileID: 7836120971436605222}
   m_Layer: 10
   m_Name: Prop_Lab_Concept_Mega_Containment_Chamber
   m_TagString: Untagged
@@ -51078,29 +50957,6 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 1.8, y: 1.1}
   m_EdgeRadius: 0
---- !u!114 &7836120971436605222
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8047133020795546622}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b7a8b9c0d1e2f3a4b5c6d7e8f9a0b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Environment.TaskLocation
-  stationId: TASK_LAB_MEGA_CONTAINMENT
-  stationDisplayName: High-Risk Alien Mega-Containment Chamber // Level-5 Stasis Core
-  stationType: 1
-  isCompleted: 0
-  useMinigame: 1
-  forceSpecificMinigame: 0
-  minigameType: 0
-  subTasksPlaylist: 
-  markerRenderer: {fileID: 0}
-  activeColor: {r: 1, g: 1, b: 1, a: 1}
-  completedColor: {r: 0.3, g: 1, b: 0.5, a: 0.8}
 --- !u!1 &8064612372214891418
 GameObject:
   m_ObjectHideFlags: 0
