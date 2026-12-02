@@ -254,13 +254,13 @@ namespace TheLastSignal.UI.Tasks
             if (instructionText != null)
             {
                 instructionText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"BƯỚC <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — GHI NHỚ CHUỖI TÍN HIỆU",
-                    $"STAGE <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — MEMORIZE PATTERN");
+                    $"VÒNG <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — GHI NHỚ CHUỖI TÍN HIỆU",
+                    $"ROUND <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — MEMORIZE PATTERN");
             }
 
             if (stageText != null)
             {
-                stageText.text = TheLastSignal.Core.GameLocalization.Text($"BƯỚC: {currentStage + 1} / {totalStages}", $"STAGE: {currentStage + 1} / {totalStages}");
+                stageText.text = TheLastSignal.Core.GameLocalization.Text($"VÒNG: {currentStage + 1} / {totalStages}", $"ROUND: {currentStage + 1} / {totalStages}");
             }
 
             if (monitorStatusText != null)
@@ -425,7 +425,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (stageText != null)
             {
-                stageText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>HOÀN THÀNH</color>", "<color=#00FF7F>TASK COMPLETE</color>");
+                stageText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>HOÀN TẤT BƯỚC</color>", "<color=#00FF7F>SUB-TASK COMPLETE</color>");
             }
 
             // Flash all tiles green
@@ -1199,6 +1199,7 @@ namespace TheLastSignal.UI.Tasks
             memTask.Configure(root, headerTxt, instTxt, stgTxt, closeBtn,
                               mTiles, msTxt, kBtns, kImgs, kTexts, leds, rootAudio);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return memTask;
         }

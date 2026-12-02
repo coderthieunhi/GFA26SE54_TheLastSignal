@@ -291,7 +291,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 statusFeedbackText.text = (currentStage == 0)
                     ? TheLastSignal.Core.GameLocalization.Text("BẤM <color=#00E5FF>[SPACE]</color> KHI KIM VÀO VÙNG XANH AN TOÀN", "PRESS <color=#00E5FF>[SPACE]</color> WHEN NEEDLE IS IN THE SAFE GREEN ZONE")
-                    : TheLastSignal.Core.GameLocalization.Text($"NHỊP {currentStage + 1} KÍCH HOẠT — TẦN SỐ TĂNG TỐC!", $"STAGE {currentStage + 1} ENGAGED — FREQUENCY ACCELERATED!");
+                    : TheLastSignal.Core.GameLocalization.Text($"CHU KỲ {currentStage + 1} KÍCH HOẠT — TẦN SỐ TĂNG TỐC!", $"CYCLE {currentStage + 1} ENGAGED — FREQUENCY ACCELERATED!");
             }
 
             if (efficiencyText != null)
@@ -718,7 +718,7 @@ namespace TheLastSignal.UI.Tasks
             if (instructionText != null)
                 instructionText.text = TheLastSignal.Core.GameLocalization.Text(
                     "Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn",
-                    "Press [SPACE] or Click [LOCK] when needle is in the Green Safe Zone");
+                    "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
             if (terminalBox.Find("ChamberHousing/ChamberHeader")?.TryGetComponent(out TextMeshProUGUI ch) == true)
                 ch.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG // DẢI CỘNG HƯỞNG", "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK");
             if (terminalBox.Find("ChamberHousing/TrackArea/SafeZone/SafeLabel")?.TryGetComponent(out TextMeshProUGUI sl) == true)
@@ -895,7 +895,7 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instTxt = instGo.GetComponent<TextMeshProUGUI>();
-            instTxt.text = TheLastSignal.Core.GameLocalization.Text("Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn", "Press [SPACE] or Click [LOCK] when needle is in the Green Safe Zone");
+            instTxt.text = TheLastSignal.Core.GameLocalization.Text("Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn", "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
             instTxt.fontSize = 15;
             instTxt.alignment = TextAlignmentOptions.Center;
             instTxt.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -990,11 +990,11 @@ namespace TheLastSignal.UI.Tasks
             GameObject safeLbl = new GameObject("SafeLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
             safeLbl.transform.SetParent(safeGo.transform, false);
             RectTransform slr = safeLbl.GetComponent<RectTransform>();
-            slr.anchoredPosition = new Vector2(0, 32);
-            slr.sizeDelta = new Vector2(150, 16);
+            slr.anchoredPosition = new Vector2(0, 50);
+            slr.sizeDelta = new Vector2(160, 18);
             TextMeshProUGUI slt = safeLbl.GetComponent<TextMeshProUGUI>();
             slt.text = TheLastSignal.Core.GameLocalization.Text("[VÙNG AN TOÀN]", "[SAFE ZONE]");
-            slt.fontSize = 10;
+            slt.fontSize = 11.5f;
             slt.fontStyle = FontStyles.Bold;
             slt.alignment = TextAlignmentOptions.Center;
             slt.color = new Color(0f, 1f, 0.5f, 0.75f);
@@ -1188,6 +1188,7 @@ namespace TheLastSignal.UI.Tasks
                              trackRect, safeRect, safeImg, bullRect,
                              nRect, needleImg, calibBtn, stgt, stt, efft, leds);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             return taskUI;
         }
 
@@ -1271,11 +1272,11 @@ namespace TheLastSignal.UI.Tasks
                 GameObject lblGo = new GameObject($"TickLbl_{labels[i]}", typeof(RectTransform), typeof(TextMeshProUGUI));
                 lblGo.transform.SetParent(parent, false);
                 RectTransform lr = lblGo.GetComponent<RectTransform>();
-                lr.anchoredPosition = new Vector2(x, -34);
-                lr.sizeDelta = new Vector2(50, 16);
+                lr.anchoredPosition = new Vector2(x, -44);
+                lr.sizeDelta = new Vector2(60, 18);
                 TextMeshProUGUI lt = lblGo.GetComponent<TextMeshProUGUI>();
                 lt.text = labels[i];
-                lt.fontSize = 9;
+                lt.fontSize = 11;
                 lt.alignment = TextAlignmentOptions.Center;
                 lt.color = new Color(0.35f, 0.55f, 0.70f, 0.50f);
                 lt.raycastTarget = false;

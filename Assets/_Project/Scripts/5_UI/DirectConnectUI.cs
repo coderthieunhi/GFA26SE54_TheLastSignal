@@ -25,6 +25,7 @@ namespace TheLastSignal.UI
         private TMP_InputField tokenField;
         private Button connectButton;
         private TextMeshProUGUI statusText;
+        private GameObject panelRoot;
 
         private bool isConnecting;
 
@@ -43,6 +44,41 @@ namespace TheLastSignal.UI
             }
 
             BuildUi();
+        }
+
+        private void OnEnable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void OnDisable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+
+            string ip = ipField != null ? ipField.text : string.Empty;
+            string port = portField != null ? portField.text : string.Empty;
+            string token = tokenField != null ? tokenField.text : string.Empty;
+
+            if (connectButton != null)
+            {
+                connectButton.onClick.RemoveListener(OnConnectButtonPressed);
+            }
+            if (panelRoot != null)
+            {
+                Destroy(panelRoot);
+                panelRoot = null;
+            }
+
+            BuildUi();
+            if (ipField != null) ipField.text = ip;
+            if (portField != null) portField.text = port;
+            if (tokenField != null) tokenField.text = token;
         }
 
         private void Start()
@@ -101,7 +137,7 @@ namespace TheLastSignal.UI
             {
                 isConnecting = false;
                 SetControlsInteractable(true);
-                SetStatus(TheLastSignal.Core.GameLocalization.Text("Không thể khởi động Client (xem console).", "Could not start Client (see console)."), isError: true);
+                SetStatus(TheLastSignal.Core.GameLocalization.Text("Không thể kết nối tới máy chủ trực tiếp.", "Could not connect to direct server."), isError: true);
             }
 
             // Success/failure beyond this point is reported by NGO's own callbacks — see
@@ -161,9 +197,10 @@ namespace TheLastSignal.UI
         private void BuildUi()
         {
             GameObject root = new GameObject("DirectConnectPanel", typeof(RectTransform));
+            panelRoot = root;
             root.transform.SetParent(transform, false);
             RectTransform rootRect = root.GetComponent<RectTransform>();
-            rootRect.sizeDelta = new Vector2(360f, 190f);
+            rootRect.sizeDelta = new Vector2(440f, 260f);
 
             VerticalLayoutGroup layout = root.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 6f;
@@ -171,12 +208,12 @@ namespace TheLastSignal.UI
             layout.childControlWidth = false;
             layout.childAlignment = TextAnchor.UpperLeft;
 
-            CreateLabel(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết Nối Trực Tiếp (Dedicated Server)", "Direct Connect (Dedicated Server)"));
+            CreateLabel(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết Nối Trực Tiếp (Máy Chủ Riêng)", "Direct Connect (Dedicated Server)"));
             ipField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("IP Máy chủ (vd: 127.0.0.1)", "Server IP (e.g. 127.0.0.1)"));
             portField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Cổng (vd: 7777)", "Port (e.g. 7777)"));
             portField.characterLimit = 5;
             portField.contentType = TMP_InputField.ContentType.IntegerNumber;
-            tokenField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Mã Join Token", "Join Token"));
+            tokenField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Mã Token Tham Gia", "Join Token"));
 
             connectButton = CreateButton(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết nối", "Connect"));
             connectButton.onClick.AddListener(OnConnectButtonPressed);
@@ -189,11 +226,12 @@ namespace TheLastSignal.UI
         {
             GameObject go = new GameObject("Label", typeof(RectTransform));
             go.transform.SetParent(parent, false);
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(340f, 24f);
+            go.GetComponent<RectTransform>().sizeDelta = new Vector2(420f, 28f);
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
             tmp.text = text;
             tmp.fontSize = 18;
+            tmp.textWrappingMode = TextWrappingModes.Normal;
             tmp.color = Color.white;
             tmp.raycastTarget = false;
             return tmp;
@@ -203,7 +241,7 @@ namespace TheLastSignal.UI
         {
             GameObject go = new GameObject("InputField", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(340f, 28f);
+            go.GetComponent<RectTransform>().sizeDelta = new Vector2(420f, 32f);
             go.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.1f);
 
             TMP_InputField field = go.AddComponent<TMP_InputField>();
@@ -255,7 +293,7 @@ namespace TheLastSignal.UI
         {
             GameObject go = new GameObject("Button", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(160f, 32f);
+            go.GetComponent<RectTransform>().sizeDelta = new Vector2(180f, 36f);
             go.GetComponent<Image>().color = new Color(0.2f, 0.4f, 0.8f, 1f);
 
             Button button = go.GetComponent<Button>();

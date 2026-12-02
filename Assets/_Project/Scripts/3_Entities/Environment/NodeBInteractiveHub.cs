@@ -203,7 +203,7 @@ namespace TheLastSignal.Entities.Environment
                     else if (isReset)
                     {
                         progressText.text = TheLastSignal.Core.GameLocalization.Text(
-                            "ĐANG QUAY TAY KHỞI ĐỘNG LẠI (0%)...",
+                            "ĐANG KHỞI ĐỘNG LẠI THỦ CÔNG (0%)...",
                             "CRANKING MANUAL RESET (0%)...");
                         progressText.color = new Color(1f, 0.85f, 0.2f);
                     }
@@ -282,7 +282,7 @@ namespace TheLastSignal.Entities.Environment
                 if (isChannelingAsMonster)
                     progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG PHÁ HỦY CẦU DAO ({p}%)...", $"SABOTAGING BREAKER ({p}%)...");
                 else if (isChannelingReset)
-                    progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG QUAY TAY KHỞI ĐỘNG LẠI ({p}%)...", $"CRANKING MANUAL RESET ({p}%)...");
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG KHỞI ĐỘNG LẠI THỦ CÔNG ({p}%)...", $"CRANKING MANUAL RESET ({p}%)...");
                 else
                 {
                     NodeBPowerRoute next = GetNextRoute(activeRoute);
@@ -551,10 +551,10 @@ namespace TheLastSignal.Entities.Environment
         {
             switch (route)
             {
-                case NodeBPowerRoute.North_Airlock: return TheLastSignal.Core.GameLocalization.Text("BẮC (Airlock)", "NORTH (Airlock)");
-                case NodeBPowerRoute.South_CargoHold: return TheLastSignal.Core.GameLocalization.Text("NAM (Cargo Hold)", "SOUTH (Cargo Hold)");
-                case NodeBPowerRoute.West_MessHall: return TheLastSignal.Core.GameLocalization.Text("TÂY (Mess Hall)", "WEST (Mess Hall)");
-                case NodeBPowerRoute.East_VentShaft: return TheLastSignal.Core.GameLocalization.Text("ĐÔNG (Vent Shaft)", "EAST (Vent Shaft)");
+                case NodeBPowerRoute.North_Airlock: return TheLastSignal.Core.GameLocalization.Text("BẮC (Khí Áp)", "NORTH (Airlock)");
+                case NodeBPowerRoute.South_CargoHold: return TheLastSignal.Core.GameLocalization.Text("NAM (Kho Hàng)", "SOUTH (Cargo Hold)");
+                case NodeBPowerRoute.West_MessHall: return TheLastSignal.Core.GameLocalization.Text("TÂY (Nhà Ăn)", "WEST (Mess Hall)");
+                case NodeBPowerRoute.East_VentShaft: return TheLastSignal.Core.GameLocalization.Text("ĐÔNG (Hành Lang Gió)", "EAST (Vent Shaft)");
                 case NodeBPowerRoute.Blackout_Overload: return TheLastSignal.Core.GameLocalization.Text("MẤT ĐIỆN TOÀN KHU", "SECTOR BLACKOUT");
                 default: return route.ToString();
             }

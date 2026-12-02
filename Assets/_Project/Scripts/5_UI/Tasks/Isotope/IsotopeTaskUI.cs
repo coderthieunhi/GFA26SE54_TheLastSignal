@@ -369,9 +369,10 @@ namespace TheLastSignal.UI.Tasks
                 if (row.chosenIsotopes[i] == -1) { full = false; break; }
             }
 
+            int empty = CountEmptySlots(row);
             submitButtonText.text = full 
-                ? "<b>[TRANSMIT SEQUENCE / ENTER]</b>" 
-                : $"<b>[SELECT {CountEmptySlots(row)} MORE ISOTOPES]</b>";
+                ? TheLastSignal.Core.GameLocalization.Text("<b>[GỬI CHUỖI MÃ / ENTER]</b>", "<b>[TRANSMIT SEQUENCE / ENTER]</b>")
+                : TheLastSignal.Core.GameLocalization.Text($"<b>[CHỌN THÊM {empty} ĐỒNG VỊ]</b>", $"<b>[SELECT {empty} MORE ISOTOPES]</b>");
         }
 
         private int CountEmptySlots(AttemptRow row)
@@ -638,7 +639,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (accuracyText != null)
             {
-                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% BAN ĐẦU", "0% NOMINAL");
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
             }
             if (coreTempText != null)
             {
@@ -804,7 +805,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (accuracyText != null)
             {
-                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% BAN ĐẦU", "0% NOMINAL");
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
             }
             if (coreTempText != null)
             {
@@ -1294,8 +1295,8 @@ namespace TheLastSignal.UI.Tasks
 
             TextMeshProUGUI containmentTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("BUỒNG CHỨA:", "CONTAINMENT:"), TheLastSignal.Core.GameLocalization.Text("ĐÃ KHÓA // BẬT", "LOCKED // ACTIVE"));
             TextMeshProUGUI fluxTxt = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("THÔNG LƯỢNG BỨC XẠ:", "RADIATION FLUX:"), TheLastSignal.Core.GameLocalization.Text("0.048 Sv/h (ỔN ĐỊNH)", "0.048 Sv/h (NOMINAL)"));
-            TextMeshProUGUI attemptsTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("SỐ LẦN THỬ CÒN:", "ATTEMPTS LEFT:"), "5 / 5");
-            TextMeshProUGUI accuracyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("ĐỘ KHỚP PHỔ:", "SPECTRAL MATCH:"), TheLastSignal.Core.GameLocalization.Text("0% BAN ĐẦU", "0% NOMINAL"));
+            TextMeshProUGUI attemptsTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("LƯỢT CÒN LẠI:", "ATTEMPTS LEFT:"), "5 / 5");
+            TextMeshProUGUI accuracyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("ĐỘ KHỚP PHỔ:", "SPECTRAL MATCH:"), TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)"));
 
             // Core Temperature / Meltdown Lockout Bar
             GameObject tempCardGo = new GameObject("TempCard", typeof(RectTransform), typeof(Image));
@@ -1590,6 +1591,7 @@ namespace TheLastSignal.UI.Tasks
             // Explicitly bind all button click events immediately!
             ui.BindAllButtons();
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return ui;
         }
@@ -1609,7 +1611,7 @@ namespace TheLastSignal.UI.Tasks
             lblGo.transform.SetParent(rowGo.transform, false);
             RectTransform lblRect = lblGo.GetComponent<RectTransform>();
             lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.48f, 1f);
+            lblRect.anchorMax = new Vector2(0.44f, 1f);
             lblRect.offsetMin = Vector2.zero;
             lblRect.offsetMax = Vector2.zero;
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
@@ -1619,7 +1621,7 @@ namespace TheLastSignal.UI.Tasks
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
             lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
             lblTxt.enableAutoSizing = true;
-            lblTxt.fontSizeMin = 8f;
+            lblTxt.fontSizeMin = 11f;
             lblTxt.fontSizeMax = 13f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
@@ -1637,7 +1639,7 @@ namespace TheLastSignal.UI.Tasks
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
             valTxt.textWrappingMode = TextWrappingModes.NoWrap;
             valTxt.enableAutoSizing = true;
-            valTxt.fontSizeMin = 8f;
+            valTxt.fontSizeMin = 11f;
             valTxt.fontSizeMax = 13.5f;
             valTxt.color = Color.white;
 

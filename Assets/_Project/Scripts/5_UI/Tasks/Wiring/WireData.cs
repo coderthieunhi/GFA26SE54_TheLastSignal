@@ -79,6 +79,17 @@ namespace TheLastSignal.UI.Tasks
                 _ => GetVoltageInfo(type).SubsystemName
             };
         }
+        public static string GetColorDisplayName(WireColorType type)
+        {
+            return type switch
+            {
+                WireColorType.Green => TheLastSignal.Core.GameLocalization.Text("XANH LÁ", "GREEN"),
+                WireColorType.Blue => TheLastSignal.Core.GameLocalization.Text("XANH DƯƠNG", "BLUE"),
+                WireColorType.Yellow => TheLastSignal.Core.GameLocalization.Text("VÀNG", "YELLOW"),
+                WireColorType.Red => TheLastSignal.Core.GameLocalization.Text("ĐỎ", "RED"),
+                _ => type.ToString().ToUpper()
+            };
+        }
         public static int GetSequenceOrder(WireColorType type) => GetVoltageInfo(type).SequenceIndex;
     }
 }

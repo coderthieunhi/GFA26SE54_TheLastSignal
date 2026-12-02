@@ -53,20 +53,20 @@ namespace TheLastSignal.UI
 
         private static readonly MapLabelNode[] RoomLabels =
         {
-            new MapLabelNode { ViLabel = "CREW", EnLabel = "CREW", WorldPos = new Vector2(0f, 43.0f) },
-            new MapLabelNode { ViLabel = "MEDBAY", EnLabel = "MEDBAY", WorldPos = new Vector2(-15.0f, 25.5f) },
+            new MapLabelNode { ViLabel = "T.THỦ", EnLabel = "CREW", WorldPos = new Vector2(0f, 43.0f) },
+            new MapLabelNode { ViLabel = "Y TẾ", EnLabel = "MEDBAY", WorldPos = new Vector2(-15.0f, 25.5f) },
             new MapLabelNode { ViLabel = "NODE A", EnLabel = "NODE A", WorldPos = new Vector2(0f, 28.0f) },
-            new MapLabelNode { ViLabel = "ALPHA", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
+            new MapLabelNode { ViLabel = "Đ.KHIỂN", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
             new MapLabelNode { ViLabel = "LỐI RA", EnLabel = "EXIT", WorldPos = new Vector2(-16.25f, 13.0f) },
-            new MapLabelNode { ViLabel = "AIRLOCK", EnLabel = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f) },
-            new MapLabelNode { ViLabel = "MESS", EnLabel = "MESS", WorldPos = new Vector2(-12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "KHÍ ÁP", EnLabel = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f) },
+            new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-12.5f, -4.0f) },
             new MapLabelNode { ViLabel = "NODE B", EnLabel = "NODE B", WorldPos = new Vector2(0f, -3.0f) },
-            new MapLabelNode { ViLabel = "VENT", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
-            new MapLabelNode { ViLabel = "CARGO", EnLabel = "CARGO", WorldPos = new Vector2(0f, -18.5f) },
+            new MapLabelNode { ViLabel = "H.GIÓ", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "KHO HÀNG", EnLabel = "CARGO", WorldPos = new Vector2(0f, -18.5f) },
             new MapLabelNode { ViLabel = "NODE C", EnLabel = "NODE C", WorldPos = new Vector2(0f, -34.5f) },
-            new MapLabelNode { ViLabel = "LAB", EnLabel = "LAB", WorldPos = new Vector2(-13.5f, -46.5f) },
-            new MapLabelNode { ViLabel = "RELAY", EnLabel = "RELAY", WorldPos = new Vector2(13.0f, -48.5f) },
-            new MapLabelNode { ViLabel = "LÒ P.Ứ", EnLabel = "REACTOR", WorldPos = new Vector2(13.0f, -63.0f) }
+            new MapLabelNode { ViLabel = "P.LAB", EnLabel = "LAB", WorldPos = new Vector2(-13.5f, -46.5f) },
+            new MapLabelNode { ViLabel = "TRẠM PHỤ", EnLabel = "RELAY", WorldPos = new Vector2(13.0f, -48.5f) },
+            new MapLabelNode { ViLabel = "LÒ P.ỨNG", EnLabel = "REACTOR", WorldPos = new Vector2(13.0f, -63.0f) }
         };
 
         private float worldMinX = DefaultMinX;
@@ -420,7 +420,7 @@ namespace TheLastSignal.UI
             hRt.sizeDelta = new Vector2(-14f, 20f);
             headerText = hdrGo.AddComponent<TextMeshProUGUI>();
             if (sharedFont != null) headerText.font = sharedFont;
-            headerText.fontSize = 11.5f;
+            headerText.fontSize = 12.5f;
             headerText.fontStyle = FontStyles.Bold;
             headerText.color = new Color(0.22f, 0.74f, 0.97f, 1f);
             headerText.alignment = TextAlignmentOptions.Center;
@@ -448,11 +448,11 @@ namespace TheLastSignal.UI
                 lblGo.transform.SetParent(plotRect, false);
                 RectTransform lRt = lblGo.GetComponent<RectTransform>();
                 lRt.anchoredPosition = WorldToPlotPos(node.WorldPos);
-                lRt.sizeDelta = new Vector2(54f, 12f);
+                lRt.sizeDelta = new Vector2(66f, 14f);
 
                 TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
                 if (sharedFont != null) tmp.font = sharedFont;
-                tmp.fontSize = 7f;
+                tmp.fontSize = 8.5f;
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.color = new Color(0.82f, 0.91f, 0.98f, 0.72f);
                 tmp.alignment = TextAlignmentOptions.Center;
@@ -512,7 +512,7 @@ namespace TheLastSignal.UI
             distRt.offsetMax = Vector2.zero;
             compassDistanceText = distGo.AddComponent<TextMeshProUGUI>();
             if (sharedFont != null) compassDistanceText.font = sharedFont;
-            compassDistanceText.fontSize = 11.5f;
+            compassDistanceText.fontSize = 12.5f;
             compassDistanceText.fontStyle = FontStyles.Bold;
             compassDistanceText.color = new Color(1.0f, 0.80f, 0.30f, 1f);
             compassDistanceText.alignment = TextAlignmentOptions.MidlineLeft;

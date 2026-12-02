@@ -254,8 +254,8 @@ namespace TheLastSignal.UI.Tasks
             {
                 string statusColor = inSafeZone ? "#00FF7F" : (currentPressure > maxSafePressure ? "#FF3B30" : "#FFA500");
                 pressureReadoutText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=10><color=#7A96B0>CHUẨN: 50.0 — 88.0 PSI</color></size>",
-                    $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=10><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>");
+                    $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=11.5><color=#7A96B0>CHUẨN: 50.0 — 88.0 PSI</color></size>",
+                    $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=11.5><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>");
             }
 
             float progress01 = Mathf.Clamp01(holdTimer / requiredHoldSeconds);
@@ -278,13 +278,13 @@ namespace TheLastSignal.UI.Tasks
                 {
                     stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
                         "<color=#FFA500><b>ÁP SUẤT THẤP</b></color>  <size=13><color=#CCCCCC>— Xoay phải / Giữ [D] để Tăng</color></size>",
-                        "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Press [D] to Increase Value</color></size>");
+                        "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Hold [D] to Increase Pressure</color></size>");
                 }
                 else
                 {
                     stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
                         "<color=#FF3B30><b>ÁP SUẤT CAO</b></color>  <size=13><color=#CCCCCC>— Xoay trái / Giữ [A] để Giảm</color></size>",
-                        "<color=#FF3B30><b>HIGH PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Left / Press [A] to Decrease Value</color></size>");
+                        "<color=#FF3B30><b>HIGH PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Left / Hold [A] to Decrease Pressure</color></size>");
                 }
             }
         }
@@ -680,8 +680,8 @@ namespace TheLastSignal.UI.Tasks
                     readoutPlate = rpGo.transform;
                 }
                 RectTransform rpRect = readoutPlate.GetComponent<RectTransform>();
-                rpRect.anchoredPosition = new Vector2(0, -135);
-                rpRect.sizeDelta = new Vector2(320, 42);
+                rpRect.anchoredPosition = new Vector2(0, -132);
+                rpRect.sizeDelta = new Vector2(320, 52);
                 Image rpImg = readoutPlate.GetComponent<Image>();
                 rpImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
                 rpImg.raycastTarget = false;
@@ -709,7 +709,7 @@ namespace TheLastSignal.UI.Tasks
                     {
                         pressureReadoutText = psiTxt;
                         pressureReadoutText.alignment = TextAlignmentOptions.Center;
-                        pressureReadoutText.lineSpacing = 10;
+                        pressureReadoutText.lineSpacing = 4;
                         pressureReadoutText.raycastTarget = false;
                     }
                 }
@@ -807,8 +807,8 @@ namespace TheLastSignal.UI.Tasks
                     controlPlate = cpGo.transform;
                 }
                 RectTransform cpRect = controlPlate.GetComponent<RectTransform>();
-                cpRect.anchoredPosition = new Vector2(0, -135);
-                cpRect.sizeDelta = new Vector2(320, 42);
+                cpRect.anchoredPosition = new Vector2(0, -132);
+                cpRect.sizeDelta = new Vector2(320, 52);
                 Image cpImg = controlPlate.GetComponent<Image>();
                 cpImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
                 cpImg.raycastTarget = false;
@@ -835,10 +835,10 @@ namespace TheLastSignal.UI.Tasks
                 cptRect.anchoredPosition = Vector2.zero;
                 TextMeshProUGUI cptText = ctrlTextT.GetComponent<TextMeshProUGUI>();
                 cptText.text = TheLastSignal.Core.GameLocalization.Text(
-                    "<< <color=#FF8866><b>[A]</b></color> GIẢM ÁP   |   TĂNG ÁP <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>KÉO VÒNG XOAY HOẶC BẤM [A] / [D]</color></size>",
-                    "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>");
+                    "<< <color=#FF8866><b>[A]</b></color> GIẢM ÁP   |   TĂNG ÁP <color=#66DDFF><b>[D]</b></color> >>\n<size=11.5><color=#7A96B0>KÉO VÒNG XOAY HOẶC BẤM [A] / [D]</color></size>",
+                    "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=11.5><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>");
                 cptText.fontSize = 12;
-                cptText.lineSpacing = 10;
+                cptText.lineSpacing = 4;
                 cptText.alignment = TextAlignmentOptions.Center;
                 cptText.color = new Color(0.75f, 0.85f, 0.95f, 1f);
                 cptText.raycastTarget = false;
@@ -878,7 +878,7 @@ namespace TheLastSignal.UI.Tasks
                 bbhRect.sizeDelta = new Vector2(-20, 18);
                 TextMeshProUGUI bbhText = bbHeader.GetComponent<TextMeshProUGUI>();
                 bbhText.text = TheLastSignal.Core.GameLocalization.Text("KHÓA ỔN ĐỊNH ÁP SUẤT", "PRESSURE STABILIZATION LOCK");
-                bbhText.fontSize = 11;
+                bbhText.fontSize = 12;
                 bbhText.fontStyle = FontStyles.Bold;
                 bbhText.alignment = TextAlignmentOptions.Center;
                 bbhText.color = new Color(0.65f, 0.78f, 0.90f, 1f);
@@ -1404,8 +1404,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject rpGo = new GameObject("ReadoutPlate", typeof(RectTransform), typeof(Image));
             rpGo.transform.SetParent(lbGo.transform, false);
             RectTransform rpRect = rpGo.GetComponent<RectTransform>();
-            rpRect.anchoredPosition = new Vector2(0, -135);
-            rpRect.sizeDelta = new Vector2(320, 42);
+            rpRect.anchoredPosition = new Vector2(0, -132);
+            rpRect.sizeDelta = new Vector2(320, 52);
             Image rpImg = rpGo.GetComponent<Image>();
             rpImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
             rpImg.raycastTarget = false;
@@ -1422,9 +1422,9 @@ namespace TheLastSignal.UI.Tasks
             psiRect.anchoredPosition = Vector2.zero;
             TextMeshProUGUI psiText = psiGo.GetComponent<TextMeshProUGUI>();
             psiText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=10><color=#7A96B0>CHUẨN: 50.0 — 88.0 PSI</color></size>",
-                "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=10><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>");
-            psiText.lineSpacing = 10;
+                "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=11.5><color=#7A96B0>CHUẨN: 50.0 — 88.0 PSI</color></size>",
+                "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=11.5><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>");
+            psiText.lineSpacing = 4;
             psiText.alignment = TextAlignmentOptions.Center;
             psiText.raycastTarget = false;
 
@@ -1477,8 +1477,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject cpGo = new GameObject("ControlPlate", typeof(RectTransform), typeof(Image));
             cpGo.transform.SetParent(rbGo.transform, false);
             RectTransform cpRect = cpGo.GetComponent<RectTransform>();
-            cpRect.anchoredPosition = new Vector2(0, -135);
-            cpRect.sizeDelta = new Vector2(320, 42);
+            cpRect.anchoredPosition = new Vector2(0, -132);
+            cpRect.sizeDelta = new Vector2(320, 52);
             Image cpImg = cpGo.GetComponent<Image>();
             cpImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
             cpImg.raycastTarget = false;
@@ -1495,10 +1495,10 @@ namespace TheLastSignal.UI.Tasks
             cptRect.anchoredPosition = Vector2.zero;
             TextMeshProUGUI cptText = cpTextGo.GetComponent<TextMeshProUGUI>();
             cptText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<< <color=#FF8866><b>[A]</b></color> GIẢM ÁP   |   TĂNG ÁP <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>KÉO VÒNG XOAY HOẶC BẤM [A] / [D]</color></size>",
-                "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>");
+                "<< <color=#FF8866><b>[A]</b></color> GIẢM ÁP   |   TĂNG ÁP <color=#66DDFF><b>[D]</b></color> >>\n<size=11.5><color=#7A96B0>KÉO VÒNG XOAY HOẶC BẤM [A] / [D]</color></size>",
+                "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=11.5><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>");
             cptText.fontSize = 12;
-            cptText.lineSpacing = 10;
+            cptText.lineSpacing = 4;
             cptText.alignment = TextAlignmentOptions.Center;
             cptText.color = new Color(0.75f, 0.85f, 0.95f, 1f);
             cptText.raycastTarget = false;
@@ -1525,8 +1525,8 @@ namespace TheLastSignal.UI.Tasks
             bbhRect.anchoredPosition = new Vector2(0, -10);
             bbhRect.sizeDelta = new Vector2(-20, 18);
             TextMeshProUGUI bbhText = bbhGo.GetComponent<TextMeshProUGUI>();
-            bbhText.text = "PRESSURE STABILIZATION LOCK";
-            bbhText.fontSize = 11;
+            bbhText.text = TheLastSignal.Core.GameLocalization.Text("KHÓA ỔN ĐỊNH ÁP SUẤT", "PRESSURE STABILIZATION LOCK");
+            bbhText.fontSize = 12;
             bbhText.fontStyle = FontStyles.Bold;
             bbhText.alignment = TextAlignmentOptions.Center;
             bbhText.color = new Color(0.65f, 0.78f, 0.90f, 1f);
@@ -1565,7 +1565,7 @@ namespace TheLastSignal.UI.Tasks
             TextMeshProUGUI pctText = pctGo.GetComponent<TextMeshProUGUI>();
             pctText.text = TheLastSignal.Core.GameLocalization.Text(
                 "<color=#FFA500><b>ÁP SUẤT THẤP</b></color>  <size=13><color=#CCCCCC>— Xoay phải / Giữ [D] để Tăng</color></size>",
-                "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Press [D] to Increase Value</color></size>");
+                "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Hold [D] to Increase Pressure</color></size>");
             pctText.fontSize = 14;
             pctText.alignment = TextAlignmentOptions.Center;
             pctText.raycastTarget = false;
@@ -1579,6 +1579,7 @@ namespace TheLastSignal.UI.Tasks
             var bayProxy = rbGo.AddComponent<ValveWheelDragProxy>();
             bayProxy.targetUI = valveTask;
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return valveTask;
         }

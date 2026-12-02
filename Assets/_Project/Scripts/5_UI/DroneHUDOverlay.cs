@@ -293,8 +293,8 @@ namespace TheLastSignal.UI
                 if (threatFound && threatAlertText != null)
                 {
                     threatAlertText.text = TheLastSignal.Core.GameLocalization.Text(
-                        $"<b><color=#FF2222>⚠ CẢNH BÁO: PHÁT HIỆN THỰC THỂ THÙ ĐỊCH TRONG TẦM // {threatInfo}</color></b>",
-                        $"<b><color=#FF2222>⚠ WARNING: HOSTILE ANOMALY IN RANGE // {threatInfo}</color></b>");
+                        $"<b><color=#FF2222>[!] CẢNH BÁO: PHÁT HIỆN THỰC THỂ THÙ ĐỊCH TRONG TẦM // {threatInfo}</color></b>",
+                        $"<b><color=#FF2222>[!] WARNING: HOSTILE ANOMALY IN RANGE // {threatInfo}</color></b>");
                 }
             }
         }
@@ -649,7 +649,7 @@ namespace TheLastSignal.UI
             batteryText.alignment = TextAlignmentOptions.Right;
             batteryText.textWrappingMode = TextWrappingModes.NoWrap;
             batteryText.enableAutoSizing = true;
-            batteryText.fontSizeMin = 9.5f;
+            batteryText.fontSizeMin = 11f;
             batteryText.fontSizeMax = 13f;
             batteryText.color = Color.white;
             RectTransform bltRt = battLabel.GetComponent<RectTransform>();
@@ -700,8 +700,8 @@ namespace TheLastSignal.UI
             thTextGo.transform.SetParent(threatAlertBanner.transform, false);
             threatAlertText = thTextGo.GetComponent<TextMeshProUGUI>();
             threatAlertText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<b><color=#FFFFFF>⚠ CẢNH BÁO: PHÁT HIỆN THỰC THỂ THÙ ĐỊCH (THE SHADE) TRONG TẦM RADAR</color></b>",
-                "<b><color=#FFFFFF>⚠ WARNING: HOSTILE ANOMALY (THE SHADE) DETECTED IN SENSOR RANGE</color></b>");
+                "<b><color=#FFFFFF>[!] CẢNH BÁO: PHÁT HIỆN THỰC THỂ THÙ ĐỊCH (THE SHADE) TRONG TẦM RADAR</color></b>",
+                "<b><color=#FFFFFF>[!] WARNING: HOSTILE ANOMALY (THE SHADE) DETECTED IN SENSOR RANGE</color></b>");
             threatAlertText.fontSize = 13;
             threatAlertText.fontStyle = FontStyles.Bold;
             threatAlertText.alignment = TextAlignmentOptions.Center;
@@ -757,7 +757,7 @@ namespace TheLastSignal.UI
             radarTitleGo.transform.SetParent(radarScopeGo.transform, false);
             TextMeshProUGUI rTitle = radarTitleGo.GetComponent<TextMeshProUGUI>();
             rTitle.text = TheLastSignal.Core.GameLocalization.Text("RADAR CHUYỂN ĐỘNG // 12m", "MOTION RADAR // 12m");
-            rTitle.fontSize = 11;
+            rTitle.fontSize = 12f;
             rTitle.fontStyle = FontStyles.Bold;
             rTitle.alignment = TextAlignmentOptions.Center;
             rTitle.color = new Color(0.0f, 1f, 0.85f, 1f);
@@ -808,7 +808,7 @@ namespace TheLastSignal.UI
             radarFooterGo.transform.SetParent(radarScopeGo.transform, false);
             radarTargetCountText = radarFooterGo.GetComponent<TextMeshProUGUI>();
             radarTargetCountText.text = TheLastSignal.Core.GameLocalization.Text("MỤC TIÊU: [0] TRONG TẦM", "TARGETS: [0] IN RANGE");
-            radarTargetCountText.fontSize = 10;
+            radarTargetCountText.fontSize = 11.5f;
             radarTargetCountText.alignment = TextAlignmentOptions.Center;
             radarTargetCountText.color = new Color(0.6f, 0.8f, 0.9f, 0.9f);
             RectTransform rftRt = radarFooterGo.GetComponent<RectTransform>();
@@ -852,13 +852,15 @@ namespace TheLastSignal.UI
             operatorStatusText.fontStyle = FontStyles.Bold;
             operatorStatusText.alignment = TextAlignmentOptions.Left;
             operatorStatusText.textWrappingMode = TextWrappingModes.NoWrap;
-            operatorStatusText.overflowMode = TextOverflowModes.Ellipsis;
+            operatorStatusText.enableAutoSizing = true;
+            operatorStatusText.fontSizeMin = 11f;
+            operatorStatusText.fontSizeMax = 13f;
             RectTransform opRt = opGo.GetComponent<RectTransform>();
             opRt.anchorMin = new Vector2(0f, 0.5f);
             opRt.anchorMax = new Vector2(0f, 0.5f);
             opRt.pivot = new Vector2(0f, 0.5f);
             opRt.anchoredPosition = new Vector2(30f, 0f);
-            opRt.sizeDelta = new Vector2(480f, 30f);
+            opRt.sizeDelta = new Vector2(560f, 30f);
 
             // Right: Flight Controls Prompt
             GameObject ctrlGo = new GameObject("ControlsText", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -871,13 +873,15 @@ namespace TheLastSignal.UI
             controlsPromptText.alignment = TextAlignmentOptions.Right;
             controlsPromptText.color = Color.white;
             controlsPromptText.textWrappingMode = TextWrappingModes.NoWrap;
-            controlsPromptText.overflowMode = TextOverflowModes.Ellipsis;
+            controlsPromptText.enableAutoSizing = true;
+            controlsPromptText.fontSizeMin = 11f;
+            controlsPromptText.fontSizeMax = 13f;
             RectTransform ctrlRt = ctrlGo.GetComponent<RectTransform>();
             ctrlRt.anchorMin = new Vector2(1f, 0.5f);
             ctrlRt.anchorMax = new Vector2(1f, 0.5f);
             ctrlRt.pivot = new Vector2(1f, 0.5f);
             ctrlRt.anchoredPosition = new Vector2(-30f, 0f);
-            ctrlRt.sizeDelta = new Vector2(640f, 30f);
+            ctrlRt.sizeDelta = new Vector2(760f, 30f);
 
             // 6. Tactical Center Reticle (Disabled by default per user request)
             if (showCenterReticle)

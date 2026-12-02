@@ -387,6 +387,7 @@ namespace TheLastSignal.UI.Tasks
             WireTaskUI wireTask = root.AddComponent<WireTaskUI>();
             wireTask.Configure(root, null, headerText, instText, progressText, closeBtn, leftPoints, rightPoints, leds, audioSrc);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return wireTask;
         }
@@ -461,7 +462,7 @@ namespace TheLastSignal.UI.Tasks
             Transform leftHeaderT = leftBay != null ? leftBay.Find("BayHeader") : null;
             if (leftHeaderT != null && leftHeaderT.TryGetComponent(out TextMeshProUGUI lht))
             {
-                lht.text = TheLastSignal.Core.GameLocalization.Text("NGUỒN CẤP [A-BAY]", "FEED BUS [A-BAY]");
+                lht.text = TheLastSignal.Core.GameLocalization.Text("KHOANG NGUỒN [CỤM A]", "FEED BUS [A-BAY]");
                 lht.fontSize = 13;
                 lht.fontStyle = FontStyles.Bold;
                 lht.alignment = TextAlignmentOptions.Center;
@@ -497,7 +498,7 @@ namespace TheLastSignal.UI.Tasks
             Transform rightHeaderT = rightBay != null ? rightBay.Find("BayHeader") : null;
             if (rightHeaderT != null && rightHeaderT.TryGetComponent(out TextMeshProUGUI rht))
             {
-                rht.text = TheLastSignal.Core.GameLocalization.Text("TẢI TIÊU THỤ [B-BAY]", "LOAD BUS [B-BAY]");
+                rht.text = TheLastSignal.Core.GameLocalization.Text("KHOANG TẢI [CỤM B]", "LOAD BUS [B-BAY]");
                 rht.fontSize = 13;
                 rht.fontStyle = FontStyles.Bold;
                 rht.alignment = TextAlignmentOptions.Center;
@@ -537,8 +538,8 @@ namespace TheLastSignal.UI.Tasks
                 GameObject lblGo = new GameObject("TerminalLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
                 lblGo.transform.SetParent(socketT, false);
                 RectTransform lblR = lblGo.GetComponent<RectTransform>();
-                lblR.sizeDelta = new Vector2(90, 22);
-                lblR.anchoredPosition = isLeft ? new Vector2(65, 0) : new Vector2(-65, 0);
+                lblR.sizeDelta = new Vector2(88, 22);
+                lblR.anchoredPosition = isLeft ? new Vector2(80, 0) : new Vector2(-80, 0);
                 TextMeshProUGUI lt = lblGo.GetComponent<TextMeshProUGUI>();
                 lt.text = isLeft ? $"[A-{index + 1}]" : $"[B-{index + 1}]";
                 lt.fontSize = 13;
@@ -549,8 +550,8 @@ namespace TheLastSignal.UI.Tasks
             }
             else if (lblT is RectTransform lblR)
             {
-                lblR.sizeDelta = new Vector2(90, 22);
-                lblR.anchoredPosition = isLeft ? new Vector2(65, 0) : new Vector2(-65, 0);
+                lblR.sizeDelta = new Vector2(88, 22);
+                lblR.anchoredPosition = isLeft ? new Vector2(80, 0) : new Vector2(-80, 0);
                 if (lblT.TryGetComponent(out TextMeshProUGUI lt))
                 {
                     lt.fontSize = 13;
@@ -611,8 +612,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject lblGo = new GameObject("TerminalLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
             lblGo.transform.SetParent(socketGo.transform, false);
             RectTransform lblR = lblGo.GetComponent<RectTransform>();
-            lblR.sizeDelta = new Vector2(90, 22);
-            lblR.anchoredPosition = isLeft ? new Vector2(65, 0) : new Vector2(-65, 0);
+            lblR.sizeDelta = new Vector2(88, 22);
+            lblR.anchoredPosition = isLeft ? new Vector2(80, 0) : new Vector2(-80, 0);
             TextMeshProUGUI lt = lblGo.GetComponent<TextMeshProUGUI>();
             lt.text = isLeft ? $"[A-{index + 1}]" : $"[B-{index + 1}]";
             lt.fontSize = 13;
@@ -1009,7 +1010,7 @@ namespace TheLastSignal.UI.Tasks
                 activeDirectiveText.alignment = TextAlignmentOptions.Center;
                 activeDirectiveText.textWrappingMode = TextWrappingModes.NoWrap;
                 activeDirectiveText.enableAutoSizing = true;
-                activeDirectiveText.fontSizeMin = 9f;
+                activeDirectiveText.fontSizeMin = 11f;
                 activeDirectiveText.fontSizeMax = 12.5f;
                 activeDirectiveText.color = new Color(0f, 1f, 0.5f, 1f);
             }
@@ -1023,7 +1024,7 @@ namespace TheLastSignal.UI.Tasks
                     {
                         activeDirectiveText.textWrappingMode = TextWrappingModes.NoWrap;
                         activeDirectiveText.enableAutoSizing = true;
-                        activeDirectiveText.fontSizeMin = 9f;
+                        activeDirectiveText.fontSizeMin = 11f;
                         activeDirectiveText.fontSizeMax = 12.5f;
                     }
                 }
@@ -1037,18 +1038,20 @@ namespace TheLastSignal.UI.Tasks
                 logGo.transform.SetParent(conduit, false);
                 RectTransform lr = logGo.GetComponent<RectTransform>();
                 lr.anchoredPosition = new Vector2(0, -145);
-                lr.sizeDelta = new Vector2(330, 42);
+                lr.sizeDelta = new Vector2(360, 56);
                 telemetryLogText = logGo.GetComponent<TextMeshProUGUI>();
                 telemetryLogText.text = TheLastSignal.Core.GameLocalization.Text(
                     "TRẠNG THÁI BUS: ỔN ĐỊNH // CHỜ DÂY NGUỒN +5V",
                     "BUS STATUS: NOMINAL // AWAITING +5V GROUND REFERENCE");
-                telemetryLogText.fontSize = 11f;
+                telemetryLogText.fontSize = 12f;
                 telemetryLogText.alignment = TextAlignmentOptions.Center;
                 telemetryLogText.color = new Color(0.45f, 0.65f, 0.85f, 1f);
             }
             else
             {
+                if (logT is RectTransform lr) lr.sizeDelta = new Vector2(360, 56);
                 telemetryLogText = logT.GetComponent<TextMeshProUGUI>();
+                if (telemetryLogText != null) telemetryLogText.fontSize = 12f;
             }
         }
 
@@ -1407,7 +1410,7 @@ namespace TheLastSignal.UI.Tasks
                     WireColorType target = RequiredSequence[currentSequenceStep];
                     string v = WireColorHelper.GetVoltageText(target);
                     string r = WireColorHelper.GetSubsystem(target);
-                    string cName = target.ToString().ToUpper();
+                    string cName = WireColorHelper.GetColorDisplayName(target);
                     activeDirectiveText.text = TheLastSignal.Core.GameLocalization.Text(
                         $">>> MỤC TIÊU: [BƯỚC {currentSequenceStep + 1}/4] NỐI {v} {r} ({cName}) <<<",
                         $">>> TARGET: [PHASE {currentSequenceStep + 1}/4] CONNECT {v} {r} ({cName}) <<<");
@@ -1479,7 +1482,7 @@ namespace TheLastSignal.UI.Tasks
 
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
                 "<color=#00FF7F><b>>>> ĐIỆN ÁP HỆ THỐNG ỔN ĐỊNH // ĐÃ KHÓA RƠ-LE <<<</b></color>",
-                "<color=#00FF7F><b>>>> SYSTEM VOLTAGE NOMINAL // APOMAT RELAYS LOCKED <<<</b></color>"));
+                "<color=#00FF7F><b>>>> SYSTEM VOLTAGE NOMINAL // CIRCUIT RELAYS LOCKED <<<</b></color>"));
             PlaySfx(taskCompletedSfx ?? proceduralCompleteClip);
 
             yield return new WaitForSeconds(0.9f);

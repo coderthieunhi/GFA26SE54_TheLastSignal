@@ -218,7 +218,9 @@ namespace TheLastSignal.UI.Tasks
                 displayedFlux = 640.0f + jitter;
                 if (beamFluxText != null)
                 {
-                    beamFluxText.text = $"{displayedFlux:F1} THz // WAVELENGTH 468nm";
+                    beamFluxText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"{displayedFlux:F1} THz // BƯỚC SÓNG 468nm",
+                        $"{displayedFlux:F1} THz // WAVELENGTH 468nm");
                 }
             }
 
@@ -448,7 +450,7 @@ namespace TheLastSignal.UI.Tasks
                     float matchPct = Mathf.Clamp01(1f - (angleDiff / 90f)) * 100f;
                     ring.telemetryStatusText.text = ring.isAligned 
                         ? TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>KHỚP [OK]</color>", "<color=#00FF7F>LOCKED [OK]</color>")
-                        : TheLastSignal.Core.GameLocalization.Text($"<color=#88AABB>LỆCH {matchPct:F0}%</color>", $"<color=#88AABB>{matchPct:F0}% DRIFT</color>");
+                        : TheLastSignal.Core.GameLocalization.Text($"<color=#88AABB>KHỚP {matchPct:F0}%</color>", $"<color=#88AABB>{matchPct:F0}% SYNC</color>");
                 }
             }
 
@@ -499,7 +501,7 @@ namespace TheLastSignal.UI.Tasks
                 if (stabilizationPercentText != null)
                 {
                     stabilizationPercentText.text = alignedCount > 0 
-                        ? TheLastSignal.Core.GameLocalization.Text($"KHỚP MỘT PHẦN: {alignedCount} / 3 KHỚP", $"BEAM PARTIAL: {alignedCount} / 3 NOTCHES")
+                        ? TheLastSignal.Core.GameLocalization.Text($"KHỚP MỘT PHẦN: {alignedCount} / 3 VÒNG", $"BEAM PARTIAL: {alignedCount} / 3 NOTCHES")
                         : TheLastSignal.Core.GameLocalization.Text("CHỜ CĂN CHỈNH TIA LASER (0%)", "AWAITING BEAM ALIGNMENT (0%)");
                 }
                 if (laserBeamImage != null)
@@ -1096,9 +1098,9 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // LỆCH", "0.0° // DRIFT"));
-            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // LỆCH", "0.0° // DRIFT"));
-            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // LỆCH", "0.0° // DRIFT"));
+            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
+            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
+            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
             TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("TẦN SỐ TIA:", "BEAM FREQUENCY:"), "640.0 THz // 468nm");
 
             // Pneumatic Deadbolt Lock Progress Section
@@ -1151,7 +1153,7 @@ namespace TheLastSignal.UI.Tasks
             btRect.offsetMax = Vector2.zero;
             TextMeshProUGUI barTxt = barTextGo.GetComponent<TextMeshProUGUI>();
             barTxt.text = TheLastSignal.Core.GameLocalization.Text("CHỜ CĂN CHỈNH TIA LASER (0%)", "AWAITING BEAM ALIGNMENT (0%)");
-            barTxt.fontSize = 10;
+            barTxt.fontSize = 11.5f;
             barTxt.fontStyle = FontStyles.Bold;
             barTxt.alignment = TextAlignmentOptions.Center;
             barTxt.color = Color.white;
@@ -1186,7 +1188,7 @@ namespace TheLastSignal.UI.Tasks
                           "<color=#00F0FF>- [2] MID</color>   : Drives Outer (-0.50x) & Inner (+0.60x)\n" +
                           "<color=#00F0FF>- [3] INNER</color> : Drives Mid (-0.45x) & Outer (+0.30x)");
             legTxt.fontSize = 11.5f;
-            legTxt.lineSpacing = 12f;
+            legTxt.lineSpacing = 4f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
             // Controls Guideline Plate
@@ -1196,8 +1198,8 @@ namespace TheLastSignal.UI.Tasks
             ccardRect.anchorMin = new Vector2(0f, 0f);
             ccardRect.anchorMax = new Vector2(1f, 0f);
             ccardRect.pivot = new Vector2(0.5f, 0f);
-            ccardRect.anchoredPosition = new Vector2(0, 12);
-            ccardRect.sizeDelta = new Vector2(-28, 84);
+            ccardRect.anchoredPosition = new Vector2(0, 8);
+            ccardRect.sizeDelta = new Vector2(-28, 102);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 
@@ -1221,7 +1223,10 @@ namespace TheLastSignal.UI.Tasks
                            "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
                            "- <b>[ESC]</b>: Emergency Disengage & Close");
             ctrlTxt.fontSize = 11.5f;
-            ctrlTxt.lineSpacing = 10f;
+            ctrlTxt.lineSpacing = 4f;
+            ctrlTxt.enableAutoSizing = true;
+            ctrlTxt.fontSizeMin = 11f;
+            ctrlTxt.fontSizeMax = 11.5f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 
             // ==========================================
@@ -1306,6 +1311,7 @@ namespace TheLastSignal.UI.Tasks
 
             ui.BindAllButtons();
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return ui;
         }
@@ -1325,24 +1331,24 @@ namespace TheLastSignal.UI.Tasks
             lblGo.transform.SetParent(rowGo.transform, false);
             RectTransform lblRect = lblGo.GetComponent<RectTransform>();
             lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.48f, 1f);
+            lblRect.anchorMax = new Vector2(0.44f, 1f);
             lblRect.offsetMin = Vector2.zero;
             lblRect.offsetMax = Vector2.zero;
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
             lblTxt.text = label;
-            lblTxt.fontSize = 11;
+            lblTxt.fontSize = 11.5f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
             lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
             lblTxt.enableAutoSizing = true;
-            lblTxt.fontSizeMin = 8f;
-            lblTxt.fontSizeMax = 11f;
+            lblTxt.fontSizeMin = 11f;
+            lblTxt.fontSizeMax = 11.5f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
             GameObject valGo = new GameObject("Value", typeof(RectTransform), typeof(TextMeshProUGUI));
             valGo.transform.SetParent(rowGo.transform, false);
             RectTransform valRect = valGo.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.45f, 0f);
+            valRect.anchorMin = new Vector2(0.46f, 0f);
             valRect.anchorMax = new Vector2(1f, 1f);
             valRect.offsetMin = Vector2.zero;
             valRect.offsetMax = Vector2.zero;
@@ -1353,7 +1359,7 @@ namespace TheLastSignal.UI.Tasks
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
             valTxt.textWrappingMode = TextWrappingModes.NoWrap;
             valTxt.enableAutoSizing = true;
-            valTxt.fontSizeMin = 8f;
+            valTxt.fontSizeMin = 11f;
             valTxt.fontSizeMax = 11.5f;
             valTxt.color = Color.white;
 

@@ -589,7 +589,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI // NGẮT [!]</color>", "<color=#FF3333>FAULT DETECTED // DISCONNECT [!]</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI // CẦN NGẮT [!]</color>", "<color=#FF3333>FAULT DETECTED // DISCONNECT [!]</color>");
             }
             if (nodesEnergizedText != null)
             {
@@ -605,7 +605,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (breakerCooldownText != null && tripCooldownTimer <= 0f)
             {
-                breakerCooldownText.text = TheLastSignal.Core.GameLocalization.Text("LỖI VẪN CÒN NỐI - HÃY XOAY KHỎI", "FAULT STILL CONNECTED - ROTATE AWAY");
+                breakerCooldownText.text = TheLastSignal.Core.GameLocalization.Text("MẠCH LỖI VẪN NỐI - HÃY XOAY HƯỚNG KHÁC", "FAULT STILL CONNECTED - ROTATE AWAY");
             }
         }
 
@@ -1517,8 +1517,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject inTextGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
             inTextGo.transform.SetParent(inBadgeGo.transform, false);
             TextMeshProUGUI inTxt = inTextGo.GetComponent<TextMeshProUGUI>();
-            inTxt.text = "[IN]\n>>";
-            inTxt.fontSize = 11;
+            inTxt.text = TheLastSignal.Core.GameLocalization.Text("[VÀO]\n>>", "[IN]\n>>");
+            inTxt.fontSize = 11.5f;
             inTxt.fontStyle = FontStyles.Bold;
             inTxt.alignment = TextAlignmentOptions.Center;
             inTxt.color = Color.black;
@@ -1538,8 +1538,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject outTextGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
             outTextGo.transform.SetParent(outBadgeGo.transform, false);
             TextMeshProUGUI outTxt = outTextGo.GetComponent<TextMeshProUGUI>();
-            outTxt.text = ">>\n[OUT]";
-            outTxt.fontSize = 11;
+            outTxt.text = TheLastSignal.Core.GameLocalization.Text(">>\n[RA]", ">>\n[OUT]");
+            outTxt.fontSize = 11.5f;
             outTxt.fontStyle = FontStyles.Bold;
             outTxt.alignment = TextAlignmentOptions.Center;
             outTxt.color = Color.black;
@@ -1603,7 +1603,7 @@ namespace TheLastSignal.UI.Tasks
             TextMeshProUGUI circuitStateTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI MẠCH:", "CIRCUIT STATE:"), TheLastSignal.Core.GameLocalization.Text("ĐANG NGẮT", "DISCONNECTED"));
             TextMeshProUGUI busPotentialTxt = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("ĐIỆN ÁP BUS:", "BUS POTENTIAL:"), "480.0 VAC // 60Hz");
             TextMeshProUGUI nodesEnergizedTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("NÚT CÓ ĐIỆN:", "ENERGIZED NODES:"), "0 / 16 (0%)");
-            TextMeshProUGUI efficiencyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("HIỆU SUẤT LƯỚI:", "GRID EFFICIENCY:"), TheLastSignal.Core.GameLocalization.Text("0% BAN ĐẦU", "0% NOMINAL"));
+            TextMeshProUGUI efficiencyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("HIỆU SUẤT LƯỚI:", "GRID EFFICIENCY:"), TheLastSignal.Core.GameLocalization.Text("0% (NGẮT)", "0% (OFFLINE)"));
 
             // Breaker Lockout Section
             GameObject breakerCardGo = new GameObject("BreakerCard", typeof(RectTransform), typeof(Image));
@@ -1655,7 +1655,7 @@ namespace TheLastSignal.UI.Tasks
             btRect.offsetMax = Vector2.zero;
             TextMeshProUGUI barTxt = barTextGo.GetComponent<TextMeshProUGUI>();
             barTxt.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI HOẠT ĐỘNG BÌNH THƯỜNG", "NORMAL OPERATING STATE");
-            barTxt.fontSize = 10;
+            barTxt.fontSize = 11.5f;
             barTxt.fontStyle = FontStyles.Bold;
             barTxt.alignment = TextAlignmentOptions.Center;
             barTxt.color = Color.white;
@@ -1668,7 +1668,7 @@ namespace TheLastSignal.UI.Tasks
             lcRect.anchorMax = new Vector2(1f, 1f);
             lcRect.pivot = new Vector2(0.5f, 1f);
             lcRect.anchoredPosition = new Vector2(0, -278);
-            lcRect.sizeDelta = new Vector2(-28, 86);
+            lcRect.sizeDelta = new Vector2(-28, 96);
             Image lcImg = legendCardGo.GetComponent<Image>();
             lcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
@@ -1690,7 +1690,7 @@ namespace TheLastSignal.UI.Tasks
                           "<color=#00F0FF>[ T ] TEE (3-WAY)</color>  <color=#00F0FF>[ + ] CROSS (4-WAY)</color>\n" +
                           "<color=#FF3333><b>[ ! ] OVERLOAD CAPACITOR (TRIPS BREAKER)</b></color>");
             legTxt.fontSize = 12f;
-            legTxt.lineSpacing = 12f;
+            legTxt.lineSpacing = 4f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
             // Controls Guideline Plate
@@ -1700,8 +1700,8 @@ namespace TheLastSignal.UI.Tasks
             ccRect.anchorMin = new Vector2(0f, 0f);
             ccRect.anchorMax = new Vector2(1f, 0f);
             ccRect.pivot = new Vector2(0.5f, 0f);
-            ccRect.anchoredPosition = new Vector2(0, 10);
-            ccRect.sizeDelta = new Vector2(-28, 100);
+            ccRect.anchoredPosition = new Vector2(0, 8);
+            ccRect.sizeDelta = new Vector2(-28, 108);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 
@@ -1727,7 +1727,7 @@ namespace TheLastSignal.UI.Tasks
             ctrlTxt.fontSize = 11.5f;
             ctrlTxt.lineSpacing = 4f;
             ctrlTxt.enableAutoSizing = true;
-            ctrlTxt.fontSizeMin = 8.5f;
+            ctrlTxt.fontSizeMin = 11f;
             ctrlTxt.fontSizeMax = 11.5f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 
@@ -1766,6 +1766,7 @@ namespace TheLastSignal.UI.Tasks
 
             ui.BindAllButtons();
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return ui;
         }
@@ -1785,24 +1786,24 @@ namespace TheLastSignal.UI.Tasks
             lblGo.transform.SetParent(rowGo.transform, false);
             RectTransform lblRect = lblGo.GetComponent<RectTransform>();
             lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.48f, 1f);
+            lblRect.anchorMax = new Vector2(0.44f, 1f);
             lblRect.offsetMin = Vector2.zero;
             lblRect.offsetMax = Vector2.zero;
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
             lblTxt.text = label;
-            lblTxt.fontSize = 11;
+            lblTxt.fontSize = 11.5f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
             lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
             lblTxt.enableAutoSizing = true;
-            lblTxt.fontSizeMin = 8f;
-            lblTxt.fontSizeMax = 11f;
+            lblTxt.fontSizeMin = 11f;
+            lblTxt.fontSizeMax = 11.5f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
             GameObject valGo = new GameObject("Value", typeof(RectTransform), typeof(TextMeshProUGUI));
             valGo.transform.SetParent(rowGo.transform, false);
             RectTransform valRect = valGo.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.45f, 0f);
+            valRect.anchorMin = new Vector2(0.46f, 0f);
             valRect.anchorMax = new Vector2(1f, 1f);
             valRect.offsetMin = Vector2.zero;
             valRect.offsetMax = Vector2.zero;
@@ -1813,7 +1814,7 @@ namespace TheLastSignal.UI.Tasks
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
             valTxt.textWrappingMode = TextWrappingModes.NoWrap;
             valTxt.enableAutoSizing = true;
-            valTxt.fontSizeMin = 8f;
+            valTxt.fontSizeMin = 11f;
             valTxt.fontSizeMax = 11.5f;
             valTxt.color = Color.white;
 

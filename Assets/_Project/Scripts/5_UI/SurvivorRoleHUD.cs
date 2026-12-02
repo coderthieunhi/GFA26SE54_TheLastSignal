@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -214,8 +215,8 @@ namespace TheLastSignal.UI
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
                     string hex = pulse > 0.5f ? "#22C55E" : "#86EFAC";
                     repairCounterText.text = GameLocalization.Text(
-                        $"<b><color={hex}>CỬA THOÁT HIỂM ĐÃ MỞ ({repaired} / {required}) — CHẠY VỀ AIRLOCK!</color></b>",
-                        $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO AIRLOCK!</color></b>");
+                        $"<b><color={hex}>CỬA THOÁT HIỂM ĐÃ MỞ ({repaired} / {required}) — CHẠY VỀ LỐI THOÁT!</color></b>",
+                        $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO EXIT ZONE!</color></b>");
                 }
                 else if (allRepairsComplete)
                 {
@@ -256,17 +257,53 @@ namespace TheLastSignal.UI
                         TaskLocation s = stations[i];
                         if (s != null && s.HasStationRepair && s.IsActiveForMatch && !s.IsCompleted)
                         {
-                            remainingNames.Add(s.StationDisplayName);
+                            remainingNames.Add(FormatStationNameForHud(s.StationDisplayName));
                         }
                     }
 
                     repairTargetsListText.text = remainingNames.Count > 0
                         ? GameLocalization.Text(
-                            $"<color=#FBBF24>CẦN SỬA:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>",
-                            $"<color=#FBBF24>NEED REPAIR:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>")
+                            $"<color=#FBBF24>CẦN SỬA:</color> <color=#CBD5E1>{string.Join(" | ", remainingNames)}</color>",
+                            $"<color=#FBBF24>NEED REPAIR:</color> <color=#CBD5E1>{string.Join(" | ", remainingNames)}</color>")
                         : string.Empty;
                 }
             }
+        }
+
+        private static string FormatStationNameForHud(string rawName)
+        {
+            if (string.IsNullOrWhiteSpace(rawName)) return GameLocalization.Text("Trạm máy", "Station");
+            string lower = rawName.ToLowerInvariant();
+
+            if (!GameLocalization.IsEnglish)
+            {
+                if (lower.Contains("catwalk") || lower.Contains("bridge")) return "Cầu Nối Trung Tâm";
+                if (lower.Contains("mega-containment") || lower.Contains("stasis")) return "Buồng Giam Stasis";
+                if (lower.Contains("dual-pods") || lower.Contains("preservation")) return "Buồng Mẫu Kép";
+                if (lower.Contains("cryo-vault")) return "Kho Lạnh 01";
+                if (lower.Contains("cryo-decon") || lower.Contains("rapid freezing")) return "Buồng Khử Khuẩn";
+                if (lower.Contains("xenobiology")) return "Trạm Sinh Học";
+                if (lower.Contains("archive bank")) return "Kho Lưu Trữ Lạnh";
+                if (lower.Contains("purge")) return "Trạm Khử Trùng";
+                if (lower.Contains("substation") || lower.Contains("breaker")) return "Cầu Dao Trạm Phụ";
+                if (lower.Contains("crew")) return "Khu Thủy Thủ";
+                if (lower.Contains("medbay") || lower.Contains("med bay")) return "Phòng Y Tế";
+                if (lower.Contains("mess")) return "Nhà Ăn";
+                if (lower.Contains("cargo")) return "Kho Hàng";
+                if (lower.Contains("storage")) return "Kho Chứa";
+                if (lower.Contains("vent")) return "Hành Lang Gió";
+                if (lower.Contains("relay")) return "Trạm Phụ";
+                if (lower.Contains("alpha")) return "Điều Khiển Alpha";
+                if (lower.Contains("airlock")) return "Khoang Khí Áp";
+                if (lower.Contains("reactor")) return "Lò Phản Ứng";
+                if (lower.Contains("cryo")) return "Kho Đông Lạnh";
+            }
+
+            int slashIdx = rawName.IndexOf("//", StringComparison.Ordinal);
+            string compact = slashIdx > 0 ? rawName.Substring(0, slashIdx).Trim() : rawName.Trim();
+            int parenIdx = compact.IndexOf('(');
+            if (parenIdx > 4) compact = compact.Substring(0, parenIdx).Trim();
+            return compact;
         }
 
         private void UpdateObjectiveWaypoints(bool visible)
@@ -389,7 +426,7 @@ namespace TheLastSignal.UI
                 marker.iconImage.sprite = TaskLocation.GetWrenchIconSprite();
                 float pulse = 0.80f + 0.20f * Mathf.Sin(Time.time * 6f);
                 marker.iconImage.color = new Color(1.0f, 0.58f, 0.12f, pulse);
-                marker.distanceText.text = $"{TheLastSignal.Core.GameLocalization.Text("LÒ P.Ứ", "REACTOR")}\n{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.text = $"{TheLastSignal.Core.GameLocalization.Text("LÒ P.ỨNG", "REACTOR")}\n{Vector2.Distance(playerPos, worldPos):0}m";
                 marker.distanceText.color = new Color(1.0f, 0.72f, 0.25f, 1f);
             }
             else
@@ -430,11 +467,11 @@ namespace TheLastSignal.UI
                 dRt.anchorMax = new Vector2(0.5f, 0f);
                 dRt.pivot = new Vector2(0.5f, 0f);
                 dRt.anchoredPosition = Vector2.zero;
-                dRt.sizeDelta = new Vector2(68f, 26f);
+                dRt.sizeDelta = new Vector2(82f, 32f);
                 TextMeshProUGUI txt = distGo.GetComponent<TextMeshProUGUI>();
                 TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
                 if (sharedFont != null) txt.font = sharedFont;
-                txt.fontSize = 10.5f;
+                txt.fontSize = 12f;
                 txt.fontStyle = FontStyles.Bold;
                 txt.alignment = TextAlignmentOptions.Center;
                 txt.raycastTarget = false;
@@ -525,7 +562,7 @@ namespace TheLastSignal.UI
                 UpdateLogisticsView(data);
                 if (roleTitleText != null)
                 {
-                    roleTitleText.text = GameLocalization.Text("<color=#38BDF8>ĐƠN ĐỘC (ĐỦ VAI TRÒ)</color>", "<color=#38BDF8>SOLO ALL-ROLES</color>");
+                    roleTitleText.text = GameLocalization.Text("<color=#38BDF8>CHẾ ĐỘ ĐƠN (ĐỦ VAI TRÒ)</color>", "<color=#38BDF8>SOLO ALL-ROLES</color>");
                 }
                 return;
             }
@@ -549,7 +586,7 @@ namespace TheLastSignal.UI
             if (leftAccentBar != null) leftAccentBar.color = ColorAmber;
             if (roleTitleText != null)
             {
-                roleTitleText.text = GameLocalization.Text("<color=#F59E0B>HẬU CẦN (LOGISTICS)</color>", "<color=#F59E0B>LOGISTICS</color>");
+                roleTitleText.text = GameLocalization.Text("<color=#F59E0B>HẬU CẦN</color>", "<color=#F59E0B>LOGISTICS</color>");
             }
 
             if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
@@ -638,14 +675,14 @@ namespace TheLastSignal.UI
         private void UpdateEngineerView(RoleData data)
         {
             if (leftAccentBar != null) leftAccentBar.color = ColorCyan;
-            if (roleTitleText != null) roleTitleText.text = GameLocalization.Text("<color=#38BDF8>KỸ SƯ (ENGINEER)</color>", "<color=#38BDF8>ENGINEER</color>");
+            if (roleTitleText != null) roleTitleText.text = GameLocalization.Text("<color=#38BDF8>KỸ SƯ</color>", "<color=#38BDF8>ENGINEER</color>");
 
             float maxStamina = localStamina != null ? localStamina.MaxStamina : (data != null ? data.staminaCapacity : 140f);
             float curStamina = localStamina != null ? localStamina.CurrentStamina : maxStamina;
             float repairMult = data != null ? data.repairSpeedMultiplier : 1.4f;
             int bonusPct = Mathf.RoundToInt((repairMult - 1f) * 100f);
 
-            if (abilityTitleText != null) abilityTitleText.text = GameLocalization.Text("<b>ĐẠI TU // +HÀO QUANG LÝ TRÍ</b>", "<b>OVERHAUL // +SANITY AURA</b>");
+            if (abilityTitleText != null) abilityTitleText.text = GameLocalization.Text("<b>KỸ SƯ // SỬA NHANH & HỒI LÝ TRÍ</b>", "<b>OVERHAUL // +SANITY AURA</b>");
             if (statusDetailText != null) statusDetailText.text = GameLocalization.Text(
                 $"<color=#CBD5E1>Sửa: +{bonusPct}%  |  [Shift] Thể lực: {curStamina:0}/{maxStamina:0}</color>",
                 $"<color=#CBD5E1>Repair: +{bonusPct}%  |  [Shift] Stamina: {curStamina:0}/{maxStamina:0}</color>");
@@ -757,7 +794,7 @@ namespace TheLastSignal.UI
             repairPanelRect.anchorMax = new Vector2(0.5f, 1f);
             repairPanelRect.pivot = new Vector2(0.5f, 1f);
             repairPanelRect.anchoredPosition = new Vector2(0f, -18f);
-            repairPanelRect.sizeDelta = new Vector2(640f, 62f);
+            repairPanelRect.sizeDelta = new Vector2(760f, 70f);
 
             Image panelBg = repairProgressPanel.AddComponent<Image>();
             panelBg.color = new Color(0.05f, 0.08f, 0.12f, 0.86f);
@@ -795,7 +832,10 @@ namespace TheLastSignal.UI
             GameObject targetsObj = new GameObject("Repair_Targets_Text");
             targetsObj.transform.SetParent(repairProgressPanel.transform, false);
             repairTargetsListText = targetsObj.AddComponent<TextMeshProUGUI>();
-            repairTargetsListText.fontSize = 10.5f;
+            repairTargetsListText.fontSize = 12f;
+            repairTargetsListText.enableAutoSizing = true;
+            repairTargetsListText.fontSizeMin = 11f;
+            repairTargetsListText.fontSizeMax = 12f;
             repairTargetsListText.alignment = TextAlignmentOptions.Center;
             repairTargetsListText.raycastTarget = false;
             repairTargetsListText.text = string.Empty;
@@ -803,8 +843,8 @@ namespace TheLastSignal.UI
             tgRt.anchorMin = new Vector2(0f, 1f);
             tgRt.anchorMax = new Vector2(1f, 1f);
             tgRt.pivot = new Vector2(0.5f, 1f);
-            tgRt.anchoredPosition = new Vector2(0f, -24f);
-            tgRt.sizeDelta = new Vector2(-20f, 18f);
+            tgRt.anchoredPosition = new Vector2(0f, -25f);
+            tgRt.sizeDelta = new Vector2(-24f, 24f);
 
             // Progress Bar Track
             GameObject trackObj = new GameObject("Repair_Bar_Track");

@@ -804,6 +804,7 @@ namespace TheLastSignal.UI
                 bool savedFs = pendingFullscreen;
                 string savedName = settingsNameInputField != null ? settingsNameInputField.text : null;
                 string savedServer = settingsServerInputField != null ? settingsServerInputField.text : null;
+                string savedJoinCode = joinCodeInputField != null ? joinCodeInputField.text : null;
 
                 mainMenuNavButtons.Clear();
                 soloRoleButtons.Clear();
@@ -827,6 +828,7 @@ namespace TheLastSignal.UI
                 RefreshLanguageButtonLabel();
                 if (settingsNameInputField != null && !string.IsNullOrEmpty(savedName)) settingsNameInputField.text = savedName;
                 if (settingsServerInputField != null && !string.IsNullOrEmpty(savedServer)) settingsServerInputField.text = savedServer;
+                if (joinCodeInputField != null && !string.IsNullOrEmpty(savedJoinCode)) joinCodeInputField.text = savedJoinCode;
                 RefreshSoloSetupSelectionVisuals();
                 ShowView(prevView);
             }
@@ -918,11 +920,13 @@ namespace TheLastSignal.UI
         private IEnumerator FadePanelRoutine(Transform targetTransform, CanvasGroup cg, bool subtleScale)
         {
             const float duration = 0.16f;
+            float targetScale = subtleScale ? ModalPanelScale : 1f;
             float elapsed = 0f;
             cg.alpha = 0f;
             if (subtleScale)
             {
-                targetTransform.localScale = new Vector3(0.985f, 0.985f, 1f);
+                float startScale = targetScale * 0.97f;
+                targetTransform.localScale = new Vector3(startScale, startScale, 1f);
             }
 
             while (elapsed < duration)
@@ -933,14 +937,14 @@ namespace TheLastSignal.UI
                 cg.alpha = eased;
                 if (subtleScale)
                 {
-                    float s = Mathf.Lerp(0.985f, 1f, eased);
+                    float s = Mathf.Lerp(targetScale * 0.97f, targetScale, eased);
                     targetTransform.localScale = new Vector3(s, s, 1f);
                 }
                 yield return null;
             }
 
             cg.alpha = 1f;
-            targetTransform.localScale = Vector3.one;
+            targetTransform.localScale = new Vector3(targetScale, targetScale, 1f);
             panelFadeCoroutine = null;
         }
 
@@ -951,7 +955,7 @@ namespace TheLastSignal.UI
                 string roleName = selectedSoloRole switch
                 {
                     SurvivorRole.Engineer => L("Kỹ Sư", "Engineer"),
-                    SurvivorRole.DroneOperator => "Drone",
+                    SurvivorRole.DroneOperator => L("Điều Khiển Drone", "Drone Operator"),
                     SurvivorRole.Logistics => L("Hậu Cần (EMP)", "Logistics (EMP)"),
                     _ => L("Ngẫu nhiên", "Random")
                 };
@@ -1158,7 +1162,7 @@ namespace TheLastSignal.UI
 
             // Badge Host
             string hostBadge = p.isHost ? L("[CHỦ PHÒNG]", "[HOST]") : string.Empty;
-            CreateLabel(row.transform, hostBadge, 108f, new Color(0.98f, 0.76f, 0.22f, 1f),
+            CreateLabel(row.transform, hostBadge, 120f, new Color(0.98f, 0.76f, 0.22f, 1f),
                 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
 
             // Trạng thái Ready
@@ -1299,7 +1303,7 @@ namespace TheLastSignal.UI
             bool isLocal = string.IsNullOrEmpty(url)
                 || url.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0
                 || url.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
-            string modeTag = isLocal ? "LOCAL" : "ONLINE";
+            string modeTag = isLocal ? L("CỤC BỘ", "LOCAL") : L("TRỰC TUYẾN", "ONLINE");
             string hostLabel = url;
             if (!string.IsNullOrEmpty(url) && Uri.TryCreate(url, UriKind.Absolute, out Uri parsed))
             {
@@ -1383,7 +1387,7 @@ namespace TheLastSignal.UI
             BuildMainMenuPanel(accentHeader, textPrimary, textMuted);
 
             // ================= 1. ONLINE CO-OP MENU PANEL =================
-            menuPanel = CreateModalCard("MenuPanel", transform, 560f, cardSurface, borderAlert);
+            menuPanel = CreateModalCard("MenuPanel", transform, 700f, cardSurface, borderAlert);
 
             VerticalLayoutGroup menuLayout = ConfigureVerticalGroup(menuPanel, new RectOffset(28, 28, 24, 22), 12f);
 
@@ -1400,12 +1404,12 @@ namespace TheLastSignal.UI
             GameObject onlineCard = CreateSubCard("OnlineSectionCard", menuPanel.transform,
                 subCardSurface, borderSubtle, new RectOffset(16, 16, 14, 14), 10f);
 
-            CreateLabel(onlineCard.transform, L("Tên hiển thị (Callsign):", "Display Name (Callsign):"), 0f,
+            CreateLabel(onlineCard.transform, L("Tên hiển thị:", "Display Name:"), 0f,
                 textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
             nameInputField = CreateInputField(onlineCard.transform, L("Nhập tên phi hành gia...", "Enter astronaut name..."), 24, 40f);
 
-            createRoomButton = CreateStyledButton(onlineCard.transform, L("TẠO PHÒNG MỚI (HOST)", "CREATE ROOM (HOST)"),
+            createRoomButton = CreateStyledButton(onlineCard.transform, L("TẠO PHÒNG MỚI (CHỦ PHÒNG)", "CREATE ROOM (HOST)"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f);
             createRoomButton.onClick.AddListener(OnCreateRoomClicked);
 
@@ -1502,7 +1506,7 @@ namespace TheLastSignal.UI
             presetLayout.childForceExpandWidth = true;
             presetLayout.childForceExpandHeight = false;
 
-            Button btnLocal = CreateStyledButton(presetRow.transform, "Local (localhost)",
+            Button btnLocal = CreateStyledButton(presetRow.transform, L("Cục bộ (localhost)", "Local (localhost)"),
                 new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 30f, 12f);
             btnLocal.onClick.AddListener(() =>
             {
@@ -1512,7 +1516,7 @@ namespace TheLastSignal.UI
                 UpdateServerSummaryText();
             });
 
-            Button btnTailscale = CreateStyledButton(presetRow.transform, "Tailscale (Online)",
+            Button btnTailscale = CreateStyledButton(presetRow.transform, L("Từ xa (Tailscale)", "Remote (Tailscale)"),
                 new Color(0.24f, 0.10f, 0.12f, 1f), 0f, 30f, 12f);
             btnTailscale.onClick.AddListener(() =>
             {
@@ -1526,7 +1530,7 @@ namespace TheLastSignal.UI
 
             if (legacyLobbyPanel != null)
             {
-                Button switchBtn = CreateStyledButton(menuPanel.transform, L("Chuyển sang Direct / Relay Lobby", "Switch to Direct / Relay Lobby"),
+                Button switchBtn = CreateStyledButton(menuPanel.transform, L("Chuyển sang Phòng Trực Tiếp / Relay", "Switch to Direct / Relay Lobby"),
                     new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 34f, 13f);
                 switchBtn.onClick.AddListener(() =>
                 {
@@ -1534,7 +1538,7 @@ namespace TheLastSignal.UI
                     legacyLobbyPanel.SetActive(true);
                 });
 
-                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, L("Mở Phòng Chờ Backend (API Room)", "Open Backend Room Lobby (API)"),
+                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, L("Mở Phòng Chờ Chính (API)", "Open Backend Room Lobby (API)"),
                     new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 34f, 13f);
                 backBtn.onClick.AddListener(() =>
                 {
@@ -1551,7 +1555,7 @@ namespace TheLastSignal.UI
             backToMainBtn.onClick.AddListener(ShowMainMenuView);
 
             // ================= 2. ROOM LOBBY PANEL =================
-            roomPanel = CreateModalCard("RoomLobbyPanel", transform, 580f, cardSurface, borderAlert);
+            roomPanel = CreateModalCard("RoomLobbyPanel", transform, 720f, cardSurface, borderAlert);
             ConfigureVerticalGroup(roomPanel, new RectOffset(28, 28, 24, 22), 12f);
 
             GameObject roomHeader = CreateVerticalBlock("RoomHeader", roomPanel.transform, 4f);
@@ -1578,7 +1582,7 @@ namespace TheLastSignal.UI
             headerLayout.childForceExpandHeight = false;
             headerLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 95f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
+            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 115f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
             roomCodeDisplay = CreateLabel(codeCard.transform, "------", 0f, new Color(0.98f, 0.84f, 0.84f, 1f), 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 34f);
             SetFlexibleWidth(roomCodeDisplay.gameObject, 1f);
 
@@ -2033,20 +2037,20 @@ namespace TheLastSignal.UI
             // Far-left functional ship diagnostic monitor HUD framing the left edge subtly
             BuildLeftTelemetryRuler(mainMenuPanel.transform);
 
-            // Unified Left Command Column (590px safe across 16:9 / 16:10 / 4:3, cleanly clear of left HUD spine)
+            // Unified Left Command Column (690px balanced for 16:9, cleanly clear of left HUD spine & right key art)
             GameObject column = new GameObject("CommandColumn", typeof(RectTransform));
             column.transform.SetParent(mainMenuPanel.transform, false);
             RectTransform colRt = column.GetComponent<RectTransform>();
             colRt.anchorMin = new Vector2(0f, 0.5f);
             colRt.anchorMax = new Vector2(0f, 0.5f);
             colRt.pivot = new Vector2(0f, 0.5f);
-            colRt.anchoredPosition = new Vector2(106f, 8f);
-            colRt.sizeDelta = new Vector2(590f, 0f);
+            colRt.anchoredPosition = new Vector2(106f, 0f);
+            colRt.sizeDelta = new Vector2(690f, 0f);
 
             ContentSizeFitter fitter = column.AddComponent<ContentSizeFitter>();
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            ConfigureVerticalGroup(column, new RectOffset(0, 0, 0, 0), 10f);
+            ConfigureVerticalGroup(column, new RectOffset(0, 0, 0, 0), 13f);
 
             // Beacon distress header row
             GameObject beaconRow = new GameObject("BeaconRow", typeof(RectTransform), typeof(LayoutElement));
@@ -2085,18 +2089,18 @@ namespace TheLastSignal.UI
             GameObject titleStack = new GameObject("TitleStack", typeof(RectTransform), typeof(LayoutElement));
             titleStack.transform.SetParent(titleBlock.transform, false);
             LayoutElement tsLe = titleStack.GetComponent<LayoutElement>();
-            tsLe.minHeight = 64f;
-            tsLe.preferredHeight = 64f;
+            tsLe.minHeight = 72f;
+            tsLe.preferredHeight = 72f;
 
             mainTitleAfterimage = CreateStretchedTitleLabel(titleStack.transform, "TitleAfterimage", "THE LAST SIGNAL",
-                new Color(0.88f, 0.16f, 0.20f, 0.20f), 56f, new Vector2(-1.5f, 1.0f));
+                new Color(0.88f, 0.16f, 0.20f, 0.20f), 62f, new Vector2(-1.5f, 1.0f));
             mainTitleAfterimage.characterSpacing = 1.8f;
             TextMeshProUGUI titleMain = CreateStretchedTitleLabel(titleStack.transform, "TitleMain", "THE LAST SIGNAL",
-                boneWhite, 56f, Vector2.zero);
+                boneWhite, 62f, Vector2.zero);
             titleMain.characterSpacing = 1.8f;
 
             CreateLabel(titleBlock.transform, L("Kích hoạt lò phản ứng. Giữ vững lý trí. Sống sót trở về.", "Restart the reactor. Hold your sanity. Survive and escape."), 0f,
-                new Color(0.80f, 0.86f, 0.92f, 0.94f), 16.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 26f);
+                new Color(0.80f, 0.86f, 0.92f, 0.94f), 18f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 28f);
 
             // Segmented Distress Divider Bar
             GameObject distressBar = new GameObject("DistressDivider", typeof(RectTransform), typeof(LayoutElement));
@@ -2140,8 +2144,8 @@ namespace TheLastSignal.UI
                 column.transform,
                 null,
                 L("CHƠI ĐƠN (OFFLINE)", "SOLO PLAY (OFFLINE)"),
-                L("Thiết lập: Ngẫu nhiên • Vừa  //  Xuất kích", "Setup: Random Skin • Normal  //  Deploy"),
-                rightTag: "[ 1P SOLO ]",
+                L("Thiết lập: Ngẫu nhiên • Vừa  //  Xuất kích", "Setup: Random • Normal  //  Deploy"),
+                rightTag: L("[ 1 NGƯỜI ]", "[ 1P SOLO ]"),
                 plateIdle: primaryPlateIdle,
                 plateSelected: primaryPlateSel,
                 plateHover: primaryPlateHov,
@@ -2165,7 +2169,7 @@ namespace TheLastSignal.UI
                 null,
                 L("CHƠI CÙNG ĐỒNG ĐỘI (ONLINE)", "CO-OP MULTIPLAYER (ONLINE)"),
                 L("Tạo phòng hoặc nhập mã tham gia đội", "Host a room or enter code to join squad"),
-                rightTag: "[ CO-OP 4P ]",
+                rightTag: L("[ ĐỘI 4 NGƯỜI ]", "[ CO-OP 4P ]"),
                 plateIdle: new Color(0.030f, 0.036f, 0.050f, 0.72f),
                 plateSelected: primaryPlateSel,
                 plateHover: primaryPlateHov,
@@ -2188,8 +2192,8 @@ namespace TheLastSignal.UI
             GameObject tierRule = new GameObject("SystemSectionRow", typeof(RectTransform), typeof(LayoutElement));
             tierRule.transform.SetParent(column.transform, false);
             LayoutElement trLe = tierRule.GetComponent<LayoutElement>();
-            trLe.minHeight = 28f;
-            trLe.preferredHeight = 28f;
+            trLe.minHeight = 32f;
+            trLe.preferredHeight = 32f;
 
             HorizontalLayoutGroup trLayout = tierRule.AddComponent<HorizontalLayoutGroup>();
             trLayout.spacing = 10f;
@@ -2202,7 +2206,7 @@ namespace TheLastSignal.UI
 
             CreateBarSegment(tierRule.transform, "SecTick", 16f, 1.5f, new Color(0.92f, 0.22f, 0.24f, 0.58f), null);
             TextMeshProUGUI secLbl = CreateLabel(tierRule.transform, L("HỆ THỐNG TÀU  //  ĐIỀU KHIỂN", "SHIP SYSTEMS  //  CONTROLS"), 0f,
-                new Color(0.64f, 0.72f, 0.80f, 0.82f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+                new Color(0.64f, 0.72f, 0.80f, 0.82f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             secLbl.characterSpacing = 1.1f;
             secLbl.textWrappingMode = TextWrappingModes.NoWrap;
             GameObject secTrail = CreateBarSegment(tierRule.transform, "SecRule", 0f, 1f,
@@ -2210,7 +2214,7 @@ namespace TheLastSignal.UI
             SetFlexibleWidth(secTrail, 1f);
 
             // Tier 2: Enlarged Consistent System Rows
-            GameObject secondaryStack = CreateVerticalBlock("SecondaryNavStack", column.transform, 7f);
+            GameObject secondaryStack = CreateVerticalBlock("SecondaryNavStack", column.transform, 10f);
 
             Color secPlateIdle = new Color(0.022f, 0.028f, 0.040f, 0.46f);
             Color secPlateSel = new Color(0.078f, 0.022f, 0.028f, 0.78f);
@@ -2311,7 +2315,7 @@ namespace TheLastSignal.UI
             fRt.anchorMax = new Vector2(1f, 0f);
             fRt.pivot = new Vector2(0.5f, 0f);
             fRt.anchoredPosition = new Vector2(0f, 18f);
-            fRt.sizeDelta = new Vector2(-212f, 34f);
+            fRt.sizeDelta = new Vector2(-212f, 38f);
 
             GameObject footerRule = new GameObject("FooterTopRule", typeof(RectTransform), typeof(Image));
             footerRule.transform.SetParent(footer.transform, false);
@@ -2340,8 +2344,8 @@ namespace TheLastSignal.UI
             fLayout.childForceExpandHeight = false;
 
             TextMeshProUGUI leftFooter = CreateLabel(footerRow.transform,
-                L("[↑/↓] Di chuyển   •   [Enter] Chọn   •   [Esc] Thoát", "[↑/↓] Navigate   •   [Enter] Select   •   [Esc] Quit"), 0f,
-                new Color(0.84f, 0.89f, 0.94f, 0.95f), 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 26f);
+                L("[Mũi tên / W-S] Di chuyển   •   [Enter] Chọn   •   [Esc] Thoát", "[Arrows / W-S] Navigate   •   [Enter] Select   •   [Esc] Quit"), 0f,
+                new Color(0.84f, 0.89f, 0.94f, 0.95f), 15.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
             SetFlexibleWidth(leftFooter.gameObject, 1f);
 
             string initialUrl = roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl)
@@ -2349,7 +2353,7 @@ namespace TheLastSignal.UI
                 : "http://localhost:8080";
             mainFooterText = CreateLabel(footerRow.transform,
                 FormatMainFooterServerText(initialUrl), 0f,
-                new Color(0.62f, 0.70f, 0.78f, 0.78f), 12f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 26f);
+                new Color(0.62f, 0.70f, 0.78f, 0.78f), 14f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 28f);
             mainFooterText.textWrappingMode = TextWrappingModes.NoWrap;
 
             if (backdropAudio != null)
@@ -2501,8 +2505,8 @@ namespace TheLastSignal.UI
             rt.anchorMin = new Vector2(1f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(1f, 1f);
-            rt.anchoredPosition = new Vector2(-304f, -44f);
-            rt.sizeDelta = new Vector2(158f, 38f);
+            rt.anchoredPosition = new Vector2(-338f, -44f);
+            rt.sizeDelta = new Vector2(210f, 44f);
 
             Color plateIdle = new Color(0.028f, 0.035f, 0.048f, 0.74f);
             Color plateHover = new Color(0.052f, 0.066f, 0.088f, 0.84f);
@@ -2574,7 +2578,7 @@ namespace TheLastSignal.UI
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
             if (runtimeUiFont != null) lblTxt.font = runtimeUiFont;
             lblTxt.text = GameLocalization.IsEnglish ? "LANG: EN  [VI]" : "NGÔN NGỮ: VI  [EN]";
-            lblTxt.fontSize = 13f;
+            lblTxt.fontSize = 15f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.color = new Color(0.88f, 0.92f, 0.97f, 0.96f);
             lblTxt.alignment = TextAlignmentOptions.Center;
@@ -2637,7 +2641,7 @@ namespace TheLastSignal.UI
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(1f, 1f);
             rt.anchoredPosition = new Vector2(-106f, -44f);
-            rt.sizeDelta = new Vector2(188f, 38f);
+            rt.sizeDelta = new Vector2(214f, 44f);
 
             Color plateIdle = new Color(0.028f, 0.035f, 0.048f, 0.74f);
             Color plateHover = new Color(0.052f, 0.066f, 0.088f, 0.84f);
@@ -2736,7 +2740,7 @@ namespace TheLastSignal.UI
             quickMuteBtnText = lblGo.GetComponent<TextMeshProUGUI>();
             if (runtimeUiFont != null) quickMuteBtnText.font = runtimeUiFont;
             quickMuteBtnText.text = L("ÂM THANH: BẬT", "AUDIO: ON");
-            quickMuteBtnText.fontSize = 13f;
+            quickMuteBtnText.fontSize = 15f;
             quickMuteBtnText.fontStyle = FontStyles.Bold;
             quickMuteBtnText.color = new Color(0.88f, 0.92f, 0.97f, 0.96f);
             quickMuteBtnText.alignment = TextAlignmentOptions.MidlineLeft;
@@ -2927,7 +2931,7 @@ namespace TheLastSignal.UI
             MainMenuBackdropAudio.MenuSfxKind clickKind,
             out TextMeshProUGUI subtitleOut)
         {
-            float rowHeight = secondaryRow ? 60f : 100f;
+            float rowHeight = secondaryRow ? 72f : 118f;
             GameObject go = new GameObject($"MainBtn_{title}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
 
@@ -2962,10 +2966,10 @@ namespace TheLastSignal.UI
             GameObject barGo = new GameObject("LeftBar", typeof(RectTransform), typeof(Image));
             barGo.transform.SetParent(go.transform, false);
             RectTransform barRt = barGo.GetComponent<RectTransform>();
-            float idleBarW = secondaryRow ? 3.5f : 4.5f;
-            float activeBarW = secondaryRow ? 6f : 7.5f;
-            float idleBarH = secondaryRow ? 24f : 0f;
-            float activeBarH = secondaryRow ? 38f : 0f;
+            float idleBarW = secondaryRow ? 4f : 5f;
+            float activeBarW = secondaryRow ? 6.5f : 8f;
+            float idleBarH = secondaryRow ? 30f : 0f;
+            float activeBarH = secondaryRow ? 46f : 0f;
             if (secondaryRow)
             {
                 barRt.anchorMin = new Vector2(0f, 0.5f);
@@ -3042,8 +3046,8 @@ namespace TheLastSignal.UI
             pointerImg.color = new Color(barSelected.r, barSelected.g, barSelected.b, 0f);
             pointerImg.raycastTarget = false;
 
-            float textStartX = hasIndexCode ? 60f : 22f;
-            float titleRightReserved = string.IsNullOrEmpty(rightTag) ? 0f : -120f;
+            float textStartX = hasIndexCode ? 60f : 24f;
+            float titleRightReserved = string.IsNullOrEmpty(rightTag) ? 0f : -136f;
 
             // Crisp Title text
             GameObject titleGo = new GameObject("TitleLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -3056,7 +3060,7 @@ namespace TheLastSignal.UI
             TextMeshProUGUI titleTmp = titleGo.GetComponent<TextMeshProUGUI>();
             if (runtimeUiFont != null) titleTmp.font = runtimeUiFont;
             titleTmp.text = title;
-            titleTmp.fontSize = secondaryRow ? 18.5f : 22f;
+            titleTmp.fontSize = secondaryRow ? 21.5f : 25f;
             titleTmp.fontStyle = FontStyles.Bold;
             titleTmp.color = titleIdle;
             titleTmp.alignment = TextAlignmentOptions.MidlineLeft;
@@ -3076,7 +3080,7 @@ namespace TheLastSignal.UI
                 subTmp = subGo.GetComponent<TextMeshProUGUI>();
                 if (runtimeUiFont != null) subTmp.font = runtimeUiFont;
                 subTmp.text = subtitle;
-                subTmp.fontSize = 15.5f;
+                subTmp.fontSize = 17.5f;
                 subTmp.fontStyle = FontStyles.Normal;
                 subTmp.color = subIdle;
                 subTmp.alignment = TextAlignmentOptions.MidlineLeft;
@@ -3095,11 +3099,11 @@ namespace TheLastSignal.UI
                 rRt.anchorMax = new Vector2(1f, 1f);
                 rRt.pivot = new Vector2(1f, 0.5f);
                 rRt.anchoredPosition = new Vector2(-2f, 0f);
-                rRt.sizeDelta = new Vector2(114f, 0f);
+                rRt.sizeDelta = new Vector2(130f, 0f);
                 rightTmp = rGo.GetComponent<TextMeshProUGUI>();
                 if (runtimeUiFont != null) rightTmp.font = runtimeUiFont;
                 rightTmp.text = rightTag;
-                rightTmp.fontSize = 13.5f;
+                rightTmp.fontSize = 15f;
                 rightTmp.fontStyle = FontStyles.Bold;
                 rightTmp.color = new Color(subIdle.r, subIdle.g, subIdle.b, 0.86f);
                 rightTmp.alignment = TextAlignmentOptions.MidlineRight;
@@ -3216,8 +3220,8 @@ namespace TheLastSignal.UI
 
         private void BuildGuidePanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
         {
-            guidePanel = CreateModalCard("GuideModalPanel", transform, 860f, cardSurface, borderCyan);
-            ConfigureVerticalGroup(guidePanel, new RectOffset(28, 28, 24, 24), 12f);
+            guidePanel = CreateModalCard("GuideModalPanel", transform, 880f, cardSurface, borderCyan);
+            ConfigureVerticalGroup(guidePanel, new RectOffset(26, 26, 20, 20), 10f);
 
             GameObject hdr = CreateVerticalBlock("GuideHeader", guidePanel.transform, 4f);
             CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  //  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
@@ -3228,19 +3232,19 @@ namespace TheLastSignal.UI
 
             GameObject missionBox = CreateSubCard("MissionBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
             CreateLabel(missionBox.transform, L("1. MỤC TIÊU SINH TỒN (2 GIAI ĐOẠN)", "1. SURVIVAL OBJECTIVES (2 PHASES)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
-            CreateLabel(missionBox.transform, L("• Giai đoạn 1: Di chuyển xuống khu SubLevel, sửa các trạm & kích hoạt Lò Phản Ứng (Reactor Core).", "• Phase 1: Head to SubLevel, repair stations & activate the Reactor Core."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(missionBox.transform, L("• Giai đoạn 2: Chạy thoát về phòng an toàn Bedroom (Exit Zone) trước khi đếm ngược phát nổ (00:00).", "• Phase 2: Escape back to Bedroom (Exit Zone) before the meltdown countdown hits 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 1: Di chuyển xuống khu SubLevel, sửa các trạm & kích hoạt Lò Phản Ứng.", "• Phase 1: Head to SubLevel, repair stations & activate the Reactor Core."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 2: Chạy thoát về Phòng An Toàn (Exit Zone) trước khi đếm ngược phát nổ (00:00).", "• Phase 2: Escape back to Bedroom (Exit Zone) before the meltdown countdown hits 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject controlsBox = CreateSubCard("ControlsBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
             CreateLabel(controlsBox.transform, L("2. PHÍM TẮT ĐIỀU KHIỂN", "2. CONTROLS"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
             CreateLabel(controlsBox.transform, L("• WASD: Di chuyển   |   E: Tương tác / Sửa chữa / Đóng cầu dao / Cứu đồng đội", "• WASD: Move   |   E: Interact / Repair / Breakers / Revive"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(controlsBox.transform, L("• F: Bật/Tắt đèn pin   |   Enter: Chat chữ đội   |   V: Voice Radio (PTT)", "• F: Toggle Flashlight   |   Enter: Team Chat   |   V: Voice Radio (PTT)"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(controlsBox.transform, L("• Q: Phóng xung EMP làm choáng (Logistics)   |   Esc: Đóng UI / Thu hồi Drone", "• Q: EMP Shockwave (Logistics)   |   Esc: Close UI / Recall Drone"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("• F: Bật/Tắt đèn pin   |   Enter: Nhắn đội   |   V: Bộ đàm (PTT)", "• F: Toggle Flashlight   |   Enter: Team Chat   |   V: Voice Radio (PTT)"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("• Q: Phóng xung EMP làm choáng (Hậu cần)   |   Esc: Đóng bảng / Thu hồi Drone", "• Q: EMP Shockwave (Logistics)   |   Esc: Close UI / Recall Drone"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject rolesBox = CreateSubCard("RolesBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
             CreateLabel(rolesBox.transform, L("3. VAI TRÒ & MỐI ĐE DỌA", "3. ROLES & THREAT"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
-            CreateLabel(rolesBox.transform, L("• Engineer: Sửa máy nhanh hơn (+40%) & thể lực cao.   • Drone Operator: Lái Drone quét radar ở Airlock.", "• Engineer: Faster repairs (+40%) & higher stamina.   • Drone Operator: Pilot radar Drone at Airlock."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(rolesBox.transform, L("• Logistics: Phát xung EMP làm choáng The Shade.   • The Shade: Rất mạnh trong bóng tối — hãy dụ vào vùng sáng & Node A!", "• Logistics: Fire EMP shockwave to stun The Shade.   • The Shade: Lethal in darkness — lure it into lit zones & Node A!"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(rolesBox.transform, L("• Kỹ Sư: Sửa máy nhanh hơn (+40%) & thể lực cao.   • Điều Khiển Drone: Lái Drone quét radar ở Khoang Khí Áp.", "• Engineer: Faster repairs (+40%) & higher stamina.   • Drone Operator: Pilot radar Drone at Airlock."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(rolesBox.transform, L("• Hậu Cần: Phát xung EMP làm choáng The Shade.   • The Shade: Cực kỳ nguy hiểm trong bóng tối — hãy dụ vào vùng sáng & Node A!", "• Logistics: Fire EMP shockwave to stun The Shade.   • The Shade: Lethal in darkness — lure it into lit zones & Node A!"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             Button closeBtn = CreateStyledButton(guidePanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
@@ -3250,8 +3254,8 @@ namespace TheLastSignal.UI
 
         private void BuildSettingsPanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
         {
-            settingsPanel = CreateModalCard("SettingsModalPanel", transform, 600f, cardSurface, borderCyan);
-            ConfigureVerticalGroup(settingsPanel, new RectOffset(28, 28, 24, 24), 12f);
+            settingsPanel = CreateModalCard("SettingsModalPanel", transform, 720f, cardSurface, borderCyan);
+            ConfigureVerticalGroup(settingsPanel, new RectOffset(26, 26, 20, 20), 10f);
 
             GameObject hdr = CreateVerticalBlock("SettingsHeader", settingsPanel.transform, 4f);
             CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  //  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
@@ -3492,7 +3496,7 @@ namespace TheLastSignal.UI
 
         private void BuildSoloSetupPanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
         {
-            soloSetupPanel = CreateModalCard("SoloSetupModalPanel", transform, 680f, cardSurface, borderCyan);
+            soloSetupPanel = CreateModalCard("SoloSetupModalPanel", transform, 800f, cardSurface, borderCyan);
             ConfigureVerticalGroup(soloSetupPanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("SoloHeader", soloSetupPanel.transform, 4f);
@@ -3501,7 +3505,7 @@ namespace TheLastSignal.UI
 
             // Role / Skin selector card
             GameObject roleBox = CreateSubCard("SoloRoleBox", soloSetupPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
-            CreateLabel(roleBox.transform, L("1. CHỌN NHÂN VẬT (SKIN)", "1. SELECT CHARACTER (SKIN)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            CreateLabel(roleBox.transform, L("1. CHỌN VAI TRÒ / NGOẠI HÌNH", "1. SELECT CHARACTER (SKIN)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
             GameObject roleRow = new GameObject("RoleChipsRow", typeof(RectTransform), typeof(LayoutElement));
             roleRow.transform.SetParent(roleBox.transform, false);
@@ -3516,7 +3520,7 @@ namespace TheLastSignal.UI
             soloRoleButtons.Clear();
             AddSoloRoleOption(roleRow.transform, L("Ngẫu nhiên", "Random"), null);
             AddSoloRoleOption(roleRow.transform, L("Kỹ Sư", "Engineer"), SurvivorRole.Engineer);
-            AddSoloRoleOption(roleRow.transform, "Drone", SurvivorRole.DroneOperator);
+            AddSoloRoleOption(roleRow.transform, L("Điều Khiển Drone", "Drone Operator"), SurvivorRole.DroneOperator);
             AddSoloRoleOption(roleRow.transform, L("Hậu Cần (EMP)", "Logistics (EMP)"), SurvivorRole.Logistics);
 
             soloRoleDescText = CreateLabel(roleBox.transform, string.Empty, 0f, textMuted, 12.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
@@ -3606,10 +3610,10 @@ namespace TheLastSignal.UI
             {
                 soloRoleDescText.text = selectedSoloRole switch
                 {
-                    SurvivorRole.Engineer => L("Skin Kỹ Sư — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Engineer Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
-                    SurvivorRole.DroneOperator => L("Skin Điều Khiển Drone — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Drone Operator Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
-                    SurvivorRole.Logistics => L("Skin Hậu Cần — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Logistics Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
-                    _ => L("Skin Ngẫu nhiên — Chế độ Solo mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Random Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q]).")
+                    SurvivorRole.Engineer => L("Ngoại hình Kỹ Sư — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Engineer Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
+                    SurvivorRole.DroneOperator => L("Ngoại hình Điều Khiển Drone — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Drone Operator Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
+                    SurvivorRole.Logistics => L("Ngoại hình Hậu Cần — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Logistics Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
+                    _ => L("Ngoại hình Ngẫu nhiên — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Random Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q]).")
                 };
             }
 
@@ -3645,7 +3649,7 @@ namespace TheLastSignal.UI
 
         private void BuildQuitConfirmPanel(Color cardSurface, Color subCardSurface, Color borderAlert, Color borderSubtle, Color accentHeader, Color textPrimary, Color textMuted)
         {
-            quitConfirmPanel = CreateModalCard("QuitConfirmModalPanel", transform, 470f, cardSurface, borderAlert);
+            quitConfirmPanel = CreateModalCard("QuitConfirmModalPanel", transform, 560f, cardSurface, borderAlert);
             ConfigureVerticalGroup(quitConfirmPanel, new RectOffset(28, 28, 24, 24), 14f);
 
             GameObject hdr = CreateVerticalBlock("QuitHeader", quitConfirmPanel.transform, 4f);
@@ -3675,6 +3679,8 @@ namespace TheLastSignal.UI
             confirmQuitBtn.onClick.AddListener(OnQuitGameClicked);
         }
 
+        private const float ModalPanelScale = 1.72f;
+
         private static GameObject CreateModalCard(string name, Transform parent, float width, Color bgColor, Color borderColor)
         {
             GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(ContentSizeFitter));
@@ -3685,6 +3691,7 @@ namespace TheLastSignal.UI
             rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.pivot = new Vector2(0.5f, 0.5f);
             rect.sizeDelta = new Vector2(width, 0f);
+            rect.localScale = new Vector3(ModalPanelScale, ModalPanelScale, 1f);
 
             go.GetComponent<Image>().color = bgColor;
             AddOutline(go, borderColor, 1.5f);

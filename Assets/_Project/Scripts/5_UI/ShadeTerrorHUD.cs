@@ -97,8 +97,8 @@ namespace TheLastSignal.UI
             if (minigameWarningText != null)
             {
                 minigameWarningText.text = GameLocalization.Text(
-                    "⚠ THE SHADE ĐANG TIẾN SÁT — BẤM [ESC] ĐỂ CHẠY TRỐN!",
-                    "⚠ THE SHADE APPROACHING — PRESS [ESC] TO FLEE!");
+                    "[!] THE SHADE ĐANG TIẾN SÁT — BẤM [ESC] ĐỂ CHẠY TRỐN!",
+                    "[!] THE SHADE APPROACHING — PRESS [ESC] TO FLEE!");
                 VietnameseUiFontUtility.EnsureValidFonts(minigameWarningBanner);
             }
         }
@@ -220,8 +220,8 @@ namespace TheLastSignal.UI
 
             HUDManager.ShowToast(
                 TheLastSignal.Core.GameLocalization.Text(
-                    "⚠ CẢNH BÁO SƠ TÁN: CỬA THOÁT HIỂM ĐÃ MỞ! HÃY CHẠY TỚI EXIT NGAY!",
-                    "⚠ EVACUATION ALERT: EXITS UNLOCKED! RUN TO BEDROOM EXIT NOW!"),
+                    "[!] CẢNH BÁO SƠ TÁN: CỬA THOÁT HIỂM ĐÃ MỞ! HÃY CHẠY TỚI LỐI THOÁT NGAY!",
+                    "[!] EVACUATION ALERT: EXITS UNLOCKED! RUN TO BEDROOM EXIT NOW!"),
                 new Color(0.28f, 1.0f, 0.55f),
                 5.2f);
         }
@@ -329,7 +329,7 @@ namespace TheLastSignal.UI
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, -14f);
+            rt.anchoredPosition = new Vector2(0f, -96f);
             rt.sizeDelta = new Vector2(680f, 44f);
 
             Image bg = minigameWarningBanner.GetComponent<Image>();
@@ -346,8 +346,8 @@ namespace TheLastSignal.UI
 
             minigameWarningText = txtGo.GetComponent<TextMeshProUGUI>();
             minigameWarningText.text = TheLastSignal.Core.GameLocalization.Text(
-                "⚠ THE SHADE ĐANG TIẾN SÁT — BẤM [ESC] ĐỂ CHẠY TRỐN!",
-                "⚠ THE SHADE APPROACHING — PRESS [ESC] TO FLEE!");
+                "[!] THE SHADE ĐANG TIẾN SÁT — BẤM [ESC] ĐỂ CHẠY TRỐN!",
+                "[!] THE SHADE APPROACHING — PRESS [ESC] TO FLEE!");
             minigameWarningText.fontSize = 18f;
             minigameWarningText.fontStyle = FontStyles.Bold;
             minigameWarningText.alignment = TextAlignmentOptions.Center;

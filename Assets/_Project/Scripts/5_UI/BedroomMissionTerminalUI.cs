@@ -273,33 +273,33 @@ namespace TheLastSignal.UI
 
             CreateText(leftContainer.transform, "Title_Objectives",
                 TheLastSignal.Core.GameLocalization.Text(
-                    "■ QUY TRÌNH THOÁT HIỂM & ĐIỀU KIỆN THẮNG",
-                    "■ EVACUATION PROTOCOL & WIN CONDITIONS"),
+                    "// QUY TRÌNH THOÁT HIỂM & ĐIỀU KIỆN THẮNG",
+                    "// EVACUATION PROTOCOL & WIN CONDITIONS"),
                 new Vector2(0, 215), new Vector2(580, 34), 15, FontStyles.Bold, new Color(0.38f, 0.85f, 0.98f, 1f), TextAlignmentOptions.Left);
 
             string objectivesContent = TheLastSignal.Core.GameLocalization.Text(
-                "<color=#22C55E><b>MỤC TIÊU SỐNG CÒN: KÍCH HOẠT LÒ PHẢN ỨNG & QUAY VỀ PHÒNG AN TOÀN</b></color>\n\n" +
-                "<b>1. MỞ CỬA & PHÂN KHU TRẠM (NODE A / NODE B / AIRLOCK):</b>\n" +
-                "• Phối hợp mở các cửa phân khu, giám sát hành lang từ phòng điều khiển.\n" +
-                "• Giữ đèn an toàn hoạt động tại Substation khi mất điện khẩn cấp.\n\n" +
-                "<b>2. KÍCH HOẠT LÒ PHẢN ỨNG (REACTOR CORE - TẦNG DƯỚI):</b>\n" +
-                "• Tiến xuống SubLevel qua khoang Cargo & Relay tới buồng Reactor Core.\n" +
-                "• Tương tác bảng điều khiển chính để khởi động chu trình quá tải khẩn cấp.\n" +
-                "• <color=#EF4444><b>CẢNH BÁO:</b> Sau khi kích hoạt, đếm ngược Meltdown (60s) sẽ bắt đầu!</color>\n\n" +
-                "<b>3. RÚT VỀ PHÒNG AN TOÀN (BEDROOM EXIT ZONE) -> CHIẾN THẮNG:</b>\n" +
-                "• Lối thoát hiểm nằm ngay tại khu vực An Toàn gần Phòng Ngủ.\n" +
-                "• Chạy về điểm tập kết trước khi đồng hồ đếm ngược phát nổ chạm mức 0!",
+                "<color=#22C55E><b>MỤC TIÊU SỐNG CÒN: SỬA TRẠM, KÍCH HOẠT LÒ PHẢN ỨNG & THOÁT HIỂM</b></color>\n\n" +
+                "<b>1. SỬA CHỮA TRẠM MÁY & LƯỚI ĐIỆN (NODE A / NODE B / KHÍ ÁP):</b>\n" +
+                "- Phối hợp các khu vực, cấp đèn an toàn và sửa đủ số trạm quy định.\n" +
+                "- Khôi phục nút đèn an toàn tại các Trạm Phụ (Substation) khi mất điện khẩn cấp.\n\n" +
+                "<b>2. KÍCH HOẠT LÒ PHẢN ỨNG (SUBLEVEL):</b>\n" +
+                "- Tiến xuống tầng dưới (SubLevel) qua Khoang Hàng & Trạm Phụ tới buồng Lò Phản Ứng.\n" +
+                "- Khi đã sửa đủ số trạm, gạt cần điều khiển chính để mở cửa thoát hiểm.\n" +
+                "- <color=#EF4444><b>CẢNH BÁO:</b> Kích hoạt Lò Phản Ứng sẽ bắt đầu đếm ngược quá tải phát nổ!</color>\n\n" +
+                "<b>3. RÚT VỀ KHU AN TOÀN (PHÒNG NGỦ / KHÍ ÁP) -> CHIẾN THẮNG:</b>\n" +
+                "- Cửa thoát hiểm mở tại vùng sơ tán Phòng An Toàn / Khoang Khí Áp.\n" +
+                "- Chạy về điểm tập kết trước khi đồng hồ đếm ngược chạm mức 0!",
                 "<color=#22C55E><b>SURVIVAL OBJECTIVE: ACTIVATE REACTOR CORE & EXTRACT TO SAFE ROOM</b></color>\n\n" +
                 "<b>1. REPAIR STATIONS & POWER GRID (NODE A / NODE B / AIRLOCK):</b>\n" +
-                "• Coordinate across sectors, power Safe Lights, and repair required stations.\n" +
-                "• Restore Safe-Light Junctions at Substations during emergency blackouts.\n\n" +
+                "- Coordinate across sectors, power Safe Lights, and repair required stations.\n" +
+                "- Restore Safe-Light Junctions at Substations during emergency blackouts.\n\n" +
                 "<b>2. ACTIVATE REACTOR CORE (SUBLEVEL):</b>\n" +
-                "• Descend to SubLevel via Cargo & Relay into the Reactor Core chamber.\n" +
-                "• Pull the main Reactor Core lever once repairs reach quota to open exits.\n" +
-                "• <color=#EF4444><b>WARNING:</b> Activation starts the Reactor Meltdown countdown!</color>\n\n" +
+                "- Descend to SubLevel via Cargo & Relay into the Reactor Core chamber.\n" +
+                "- Pull the main Reactor Core lever once repairs reach quota to open exits.\n" +
+                "- <color=#EF4444><b>WARNING:</b> Activation starts the Reactor Meltdown countdown!</color>\n\n" +
                 "<b>3. EXTRACT TO SAFE ROOM (BEDROOM EXIT ZONE) -> VICTORY:</b>\n" +
-                "• Evacuation exits unlock at the Safe Room / Airlock extraction zones.\n" +
-                "• Reach extraction before the meltdown timer hits zero!");
+                "- Evacuation exits unlock at the Safe Room / Airlock extraction zones.\n" +
+                "- Reach extraction before the meltdown timer hits zero!");
 
             CreateText(leftContainer.transform, "Text_ObjectivesBody",
                 objectivesContent,
@@ -318,33 +318,33 @@ namespace TheLastSignal.UI
 
             CreateText(rightContainer.transform, "Title_Survival",
                 TheLastSignal.Core.GameLocalization.Text(
-                    "■ HƯỚNG DẪN SINH TỒN & PHÍM ĐIỀU KHIỂN",
-                    "■ SURVIVAL PROTOCOL & KEYBINDINGS"),
+                    "// HƯỚNG DẪN SINH TỒN & PHÍM ĐIỀU KHIỂN",
+                    "// SURVIVAL PROTOCOL & KEYBINDINGS"),
                 new Vector2(0, 215), new Vector2(580, 34), 15, FontStyles.Bold, new Color(0.96f, 0.62f, 0.04f, 1f), TextAlignmentOptions.Left);
 
             string survivalContent = TheLastSignal.Core.GameLocalization.Text(
                 "<b>BẢNG PHÍM ĐIỀU KHIỂN:</b>\n" +
-                "• <b>[W / A / S / D]</b>: Di chuyển nhân vật\n" +
-                "• <b>[Shift (Giữ)]</b>: Chạy nước rút (Sprint)\n" +
-                "• <b>[F]</b>: Bật / Tắt Đèn pin (Flashlight)\n" +
-                "• <b>[E]</b>: Tương tác thiết bị / Bảng điều khiển / Mở cửa\n" +
-                "• <b>[ESC] hoặc [E]</b>: Đóng giao diện chỉ huy này\n\n" +
+                "- <b>[W / A / S / D]</b>: Di chuyển nhân vật\n" +
+                "- <b>[Shift (Giữ)]</b>: Chạy nước rút\n" +
+                "- <b>[F]</b>: Bật / Tắt Đèn pin\n" +
+                "- <b>[E]</b>: Tương tác thiết bị / Bảng điều khiển / Mở cửa\n" +
+                "- <b>[ESC] hoặc [E]</b>: Đóng giao diện chỉ huy này\n\n" +
                 "<b>QUY TẮC SỐNG CÒN TRONG BÓNG TỐI:</b>\n" +
-                "• <color=#F87171><b>THỰC THỂ BÓNG TỐI (THE SHADE):</b></color> Sinh vật lạ săn mồi trong bóng tối. Tránh tiếp cận trực diện!\n" +
-                "• <b>ÁNH SÁNG LÀ VŨ KHÍ:</b> Thực thể bị cản trở bởi ánh sáng mạnh. Luôn kiểm tra pin đèn pin trước khi tiến vào hành lang tối.\n" +
-                "• <b>SƠ ĐỒ TRẠM VŨ TRỤ:</b>\n" +
-                "  <color=#67E8F9>Bedroom → Node A → Airlock → Cargo → Node C → Relay → Reactor Core → Quay về Bedroom (Thoát hiểm)</color>",
+                "- <color=#F87171><b>THỰC THỂ BÓNG TỐI (THE SHADE):</b></color> Sinh vật lạ săn mồi trong bóng tối. Tuyệt đối không đối đầu đơn độc nơi tối tăm!\n" +
+                "- <b>ÁNH SÁNG LÀ LÁ CHẮN:</b> Đèn trần an toàn giúp làm lộ diện và làm chậm Thực Thể. Luôn để ý pin đèn pin.\n" +
+                "- <b>LỘ TRÌNH TRẠM VŨ TRỤ:</b>\n" +
+                "  <color=#67E8F9>Phòng Ngủ -> Node A -> Khí Áp -> Kho Hàng -> Node C -> Trạm Phụ -> Lò Phản Ứng -> Rút về Khu An Toàn</color>",
                 "<b>CONTROLS REFERENCE:</b>\n" +
-                "• <b>[W / A / S / D]</b>: Move character\n" +
-                "• <b>[Shift (Hold)]</b>: Sprint\n" +
-                "• <b>[F]</b>: Toggle Flashlight\n" +
-                "• <b>[E]</b>: Interact with consoles / terminals / doors\n" +
-                "• <b>[ESC] or [E]</b>: Close this Command Terminal\n\n" +
+                "- <b>[W / A / S / D]</b>: Move character\n" +
+                "- <b>[Shift (Hold)]</b>: Sprint\n" +
+                "- <b>[F]</b>: Toggle Flashlight\n" +
+                "- <b>[E]</b>: Interact with consoles / terminals / doors\n" +
+                "- <b>[ESC] or [E]</b>: Close this Command Terminal\n\n" +
                 "<b>DARKNESS SURVIVAL RULES:</b>\n" +
-                "• <color=#F87171><b>THE SHADE:</b></color> Stalks prey in total darkness. Never confront it alone in the dark!\n" +
-                "• <b>LIGHT IS WEAPONIZED SAFETY:</b> Bright ceiling Safe Lights expose and slow The Shade. Watch your flashlight battery.\n" +
-                "• <b>STATION ROUTE:</b>\n" +
-                "  <color=#67E8F9>Bedroom → Node A → Airlock → Cargo → Node C → Relay → Reactor Core → Extract back to Safe Room</color>");
+                "- <color=#F87171><b>THE SHADE:</b></color> Stalks prey in total darkness. Never confront it alone in the dark!\n" +
+                "- <b>LIGHT IS WEAPONIZED SAFETY:</b> Bright ceiling Safe Lights expose and slow The Shade. Watch your flashlight battery.\n" +
+                "- <b>STATION ROUTE:</b>\n" +
+                "  <color=#67E8F9>Bedroom -> Node A -> Airlock -> Cargo -> Node C -> Relay -> Reactor Core -> Extract back to Safe Room</color>");
 
             CreateText(rightContainer.transform, "Text_SurvivalBody",
                 survivalContent,
@@ -356,7 +356,7 @@ namespace TheLastSignal.UI
             // 5. Bottom Close Button
             btnClose = CreateButton(panelGo.transform, "Btn_CloseTerminal",
                 TheLastSignal.Core.GameLocalization.Text(
-                    "[ESC] / [E] ĐÓNG BẢN ĐỒ CHỈ HUY & TIẾP TỤC SỨ MỆNH",
+                    "[ESC] / [E] ĐÓNG BẢNG CHỈ HUY & TIẾP TỤC SỨ MỆNH",
                     "[ESC] / [E] CLOSE COMMAND TERMINAL & CONTINUE"),
                 new Vector2(0, -290), new Vector2(560, 45), new Color(0.10f, 0.35f, 0.48f, 1f));
             btnClose.onClick.AddListener(CloseTerminal);

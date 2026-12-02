@@ -664,6 +664,7 @@ namespace TheLastSignal.UI.Tasks
                 exitBtn.onClick.AddListener(ui.TriggerExit);
             }
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             return ui;
         }
 

@@ -159,8 +159,8 @@ namespace TheLastSignal.UI
             if (modeBadgeText != null)
             {
                 modeBadgeText.text = isOnline
-                    ? GameLocalization.Text("TRỰC TUYẾN CO-OP // TRẬN ĐẤU VẪN TIẾP TỤC CHẠY", "ONLINE CO-OP // MATCH CONTINUES LIVE")
-                    : GameLocalization.Text("CHẾ ĐỘ ĐƠN (OFFLINE) // ĐÃ TẠM DỪNG THỜI GIAN", "SOLO (OFFLINE) // TIME PAUSED");
+                    ? GameLocalization.Text("CHƠI ĐỒNG ĐỘI (TRỰC TUYẾN) // TRẬN ĐẤU VẪN TIẾP TỤC CHẠY", "ONLINE CO-OP // MATCH CONTINUES LIVE")
+                    : GameLocalization.Text("CHẾ ĐỘ ĐƠN // ĐÃ TẠM DỪNG THỜI GIAN", "SOLO // TIME PAUSED");
             }
 
             pauseOverlay.SetActive(true);
@@ -313,11 +313,11 @@ namespace TheLastSignal.UI
             hLayout.childForceExpandWidth = true;
 
             CreateText(hintBox.transform, GameLocalization.Text("PHÍM TẮT NHANH", "QUICK CONTROLS"), new Color(0.22f, 0.74f, 0.97f, 1f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển   •   E: Tương tác   •   F: Đèn pin   •   M: Bản đồ", "WASD: Move   •   E: Interact   •   F: Flashlight   •   M: Minimap"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
-            CreateText(hintBox.transform, GameLocalization.Text("Q: Xung EMP (Hậu cần)   •   Enter: Chat chữ   •   V: Voice Radio", "Q: EMP Pulse (Logistics)   •   Enter: Chat   •   V: Voice Radio"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
+            CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  E: Tương tác  |  F: Đèn pin  |  M: Bản đồ", "WASD: Move  |  E: Interact  |  F: Flashlight  |  M: Minimap"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+            CreateText(hintBox.transform, GameLocalization.Text("Q: Xung EMP (Hậu cần)  |  Enter: Nhắn đội  |  V: Bộ đàm", "Q: EMP Pulse (Logistics)  |  Enter: Team Chat  |  V: Voice Radio"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
 
             // Buttons
-            CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT  [SWITCH EN]", "LANGUAGE: ENGLISH  [CHUYỂN VI]"), new Color(0.11f, 0.22f, 0.36f, 1f), OnLanguageToggleClicked);
+            CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT", "LANGUAGE: ENGLISH"), new Color(0.11f, 0.22f, 0.36f, 1f), OnLanguageToggleClicked);
             CreateActionButton(card.transform, GameLocalization.Text("TIẾP TỤC (ESC)", "RESUME (ESC)"), new Color(0.06f, 0.56f, 0.50f, 1f), OnResumeClicked);
             restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI VÁN MỚI", "RESTART MATCH"), new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
             CreateActionButton(card.transform, GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"), new Color(0.28f, 0.14f, 0.17f, 1f), OnMainMenuClicked);
@@ -330,8 +330,15 @@ namespace TheLastSignal.UI
             GameObject go = new GameObject("Text", typeof(RectTransform), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             LayoutElement le = go.GetComponent<LayoutElement>();
-            le.minHeight = height;
-            le.preferredHeight = height;
+            if (height > 0f)
+            {
+                le.minHeight = height;
+                le.preferredHeight = height;
+            }
+            else
+            {
+                le.minHeight = 18f;
+            }
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
             if (runtimeFont != null) tmp.font = runtimeFont;
@@ -340,6 +347,7 @@ namespace TheLastSignal.UI
             tmp.fontStyle = style;
             tmp.color = color;
             tmp.alignment = align;
+            tmp.textWrappingMode = TextWrappingModes.Normal;
             tmp.raycastTarget = false;
             return tmp;
         }

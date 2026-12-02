@@ -364,11 +364,17 @@ namespace TheLastSignal.UI
         private static string ResolveSenderLabel(PlayerController local)
         {
             if (local == null) return string.Empty;
-            if (local.TryGetComponent(out PlayerRole role) && role.Data != null)
+            if (local.TryGetComponent(out PlayerRole role))
             {
-                return role.Data.displayName;
+                return role.Role switch
+                {
+                    SurvivorRole.Engineer => GameLocalization.Text("Kỹ Sư", "Engineer"),
+                    SurvivorRole.DroneOperator => GameLocalization.Text("Điều Khiển Drone", "Drone Operator"),
+                    SurvivorRole.Logistics => GameLocalization.Text("Hậu Cần", "Logistics"),
+                    _ => GameLocalization.Text("Phi Hành Đoàn", "Crew")
+                };
             }
-            return "Survivor";
+            return GameLocalization.Text("Phi Hành Đoàn", "Survivor");
         }
 
         private static Color GetPingColor(TacticalPingType type)
@@ -389,9 +395,9 @@ namespace TheLastSignal.UI
             {
                 TacticalPingType.Threat => "! THE SHADE",
                 TacticalPingType.Revive => GameLocalization.Text("+ CỨU NGƯỜI", "+ REVIVE"),
-                TacticalPingType.Repair => GameLocalization.Text("⚙ SỬA MÁY", "⚙ REPAIR"),
-                TacticalPingType.Exit => GameLocalization.Text("↗ LỐI THOÁT", "↗ EXIT"),
-                _ => GameLocalization.Text("◈ CHÚ Ý", "◈ ALERT")
+                TacticalPingType.Repair => GameLocalization.Text("[*] SỬA MÁY", "[*] REPAIR"),
+                TacticalPingType.Exit => GameLocalization.Text(">> LỐI THOÁT", ">> EXIT"),
+                _ => GameLocalization.Text("[!] CHÚ Ý", "[!] ALERT")
             };
         }
 
@@ -470,7 +476,7 @@ namespace TheLastSignal.UI
                 trt.offsetMin = new Vector2(4f, 2f);
                 trt.offsetMax = new Vector2(-4f, -2f);
                 TextMeshProUGUI label = txtGo.GetComponent<TextMeshProUGUI>();
-                label.fontSize = 11.5f;
+                label.fontSize = 12f;
                 label.fontStyle = FontStyles.Bold;
                 label.alignment = TextAlignmentOptions.Center;
                 label.raycastTarget = false;

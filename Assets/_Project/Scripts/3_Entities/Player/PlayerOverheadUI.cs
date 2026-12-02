@@ -215,7 +215,7 @@ namespace TheLastSignal.Entities.Player
                     break;
 
                 case PlayerLifeState.Dead:
-                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[TỬ NẠN]</color></b>", "<b><color=#888888>[DEAD]</color></b>");
+                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[ĐÃ HY SINH]</color></b>", "<b><color=#888888>[DEAD]</color></b>");
                     if (fillBarImage != null) fillBarImage.fillAmount = 0f;
                     break;
 
@@ -287,8 +287,8 @@ namespace TheLastSignal.Entities.Player
             RectTransform labelRect = labelObj.GetComponent<RectTransform>();
             labelRect.anchorMin = new Vector2(0.5f, 0.5f);
             labelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            labelRect.anchoredPosition = new Vector2(0f, 7f);
-            labelRect.sizeDelta = new Vector2(100f, 14f);
+            labelRect.anchoredPosition = new Vector2(0f, 8f);
+            labelRect.sizeDelta = new Vector2(140f, 18f);
         }
 
         private void OnDestroy()

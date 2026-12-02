@@ -84,6 +84,10 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI objectiveDescLabel;
         private TextMeshProUGUI objectiveTimerLabel;
         private TextMeshProUGUI objectiveHintLabel;
+        private GameObject controlsSheetPanel;
+        private TextMeshProUGUI controlsSheetTitleText;
+        private TextMeshProUGUI controlsSheetBodyText;
+        private bool isControlsSheetOpen;
 
         public static TMP_FontAsset GetSharedVietnameseFont()
         {
@@ -150,7 +154,13 @@ namespace TheLastSignal.UI
         {
             if (objectiveHintLabel != null)
             {
-                objectiveHintLabel.text = GameLocalization.Text("[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [Enter] Chat", "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [Enter] Chat");
+                objectiveHintLabel.text = GameLocalization.Text(
+                    "[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [H] Phím tắt",
+                    "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [H] Controls");
+            }
+            if (isControlsSheetOpen)
+            {
+                RefreshControlsSheet();
             }
             if (GameManager.Instance != null)
             {
@@ -222,6 +232,144 @@ namespace TheLastSignal.UI
             if (toastBanner != null && toastBanner.activeSelf && (RoomLobbyUI.IsLobbyVisible || PauseMenuUI.IsPaused))
             {
                 toastBanner.SetActive(false);
+            }
+
+            bool canUseControlsSheet =
+                !RoomLobbyUI.IsLobbyVisible &&
+                !PauseMenuUI.IsPaused &&
+                !IsEndMatchVisible &&
+                !IsAnyGameplayModalOpen &&
+                (GameManager.Instance == null || GameManager.Instance.IsPlaying);
+
+            if (!canUseControlsSheet)
+            {
+                if (isControlsSheetOpen) SetControlsSheetOpen(false);
+                return;
+            }
+
+            if (!SurvivorChatUI.IsTyping &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.hKey.wasPressedThisFrame)
+            {
+                ToggleControlsSheet();
+            }
+        }
+
+        public void ToggleControlsSheet()
+        {
+            SetControlsSheetOpen(!isControlsSheetOpen);
+        }
+
+        public void SetControlsSheetOpen(bool open)
+        {
+            isControlsSheetOpen = open;
+            if (open)
+            {
+                EnsureControlsSheetPanel();
+                RefreshControlsSheet();
+            }
+            if (controlsSheetPanel != null)
+            {
+                controlsSheetPanel.SetActive(open);
+            }
+        }
+
+        private void EnsureControlsSheetPanel()
+        {
+            if (controlsSheetPanel != null) return;
+
+            Canvas targetCanvas = GetComponentInParent<Canvas>();
+            if (targetCanvas == null) targetCanvas = FindAnyObjectByType<Canvas>();
+            Transform parentTransform = targetCanvas != null ? targetCanvas.transform : transform;
+
+            controlsSheetPanel = new GameObject("QuickControlsCheatSheet", typeof(RectTransform), typeof(Image));
+            controlsSheetPanel.transform.SetParent(parentTransform, false);
+            RectTransform rt = controlsSheetPanel.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(440f, 300f);
+
+            Image bg = controlsSheetPanel.GetComponent<Image>();
+            bg.color = new Color(0.04f, 0.06f, 0.10f, 0.94f);
+            bg.raycastTarget = false;
+
+            GameObject titleGo = new GameObject("Title", typeof(RectTransform), typeof(TextMeshProUGUI));
+            titleGo.transform.SetParent(controlsSheetPanel.transform, false);
+            RectTransform trt = titleGo.GetComponent<RectTransform>();
+            trt.anchorMin = new Vector2(0f, 1f);
+            trt.anchorMax = new Vector2(1f, 1f);
+            trt.pivot = new Vector2(0.5f, 1f);
+            trt.anchoredPosition = new Vector2(0f, -14f);
+            trt.sizeDelta = new Vector2(-32f, 28f);
+            controlsSheetTitleText = titleGo.GetComponent<TextMeshProUGUI>();
+            controlsSheetTitleText.fontSize = 16f;
+            controlsSheetTitleText.fontStyle = FontStyles.Bold;
+            controlsSheetTitleText.alignment = TextAlignmentOptions.Left;
+            controlsSheetTitleText.raycastTarget = false;
+
+            GameObject bodyGo = new GameObject("Body", typeof(RectTransform), typeof(TextMeshProUGUI));
+            bodyGo.transform.SetParent(controlsSheetPanel.transform, false);
+            RectTransform brt = bodyGo.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(0f, 0f);
+            brt.anchorMax = new Vector2(1f, 1f);
+            brt.offsetMin = new Vector2(16f, 14f);
+            brt.offsetMax = new Vector2(-16f, -48f);
+            controlsSheetBodyText = bodyGo.GetComponent<TextMeshProUGUI>();
+            controlsSheetBodyText.fontSize = 13.5f;
+            controlsSheetBodyText.lineSpacing = 5f;
+            controlsSheetBodyText.alignment = TextAlignmentOptions.TopLeft;
+            controlsSheetBodyText.raycastTarget = false;
+
+            VietnameseUiFontUtility.EnsureValidFonts(controlsSheetPanel);
+            controlsSheetPanel.SetActive(false);
+        }
+
+        private void RefreshControlsSheet()
+        {
+            if (controlsSheetTitleText == null || controlsSheetBodyText == null) return;
+
+            bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            if (isMonster)
+            {
+                controlsSheetTitleText.text = GameLocalization.Text(
+                    "<color=#FF4D6D>PHÍM TẮT // THE SHADE</color>  <color=#8899AA>([H] Đóng)</color>",
+                    "<color=#FF4D6D>CONTROLS // THE SHADE</color>  <color=#8899AA>([H] Close)</color>");
+                controlsSheetBodyText.text = GameLocalization.Text(
+                    "• <b>[WASD]</b> Di chuyển  •  <b>[Chuột]</b> Xoay góc nhìn\n" +
+                    "• <b>[M1 / F]</b> Cào xé (50 sát thương / Kết liễu mục tiêu gục)\n" +
+                    "• <b>[M2 / Space]</b> Lướt Bóng Tối (Hồi 6s)\n" +
+                    "• <b>[Enter]</b> Mở bảng câu trêu chọc ([1-5])\n" +
+                    "• <b>[Esc]</b> Tạm dừng / Cài đặt\n\n" +
+                    "<color=#FFAA00>Mẹo:</color> Tránh vùng đèn sáng (-30% tốc độ) và EMP từ Logistics.",
+                    "• <b>[WASD]</b> Move  •  <b>[Mouse]</b> Look\n" +
+                    "• <b>[M1 / F]</b> Claw Slash (50 DMG / Execute downed)\n" +
+                    "• <b>[M2 / Space]</b> Shadow Dash (6s CD)\n" +
+                    "• <b>[Enter]</b> Open Taunt Picker ([1-5])\n" +
+                    "• <b>[Esc]</b> Pause / Settings\n\n" +
+                    "<color=#FFAA00>Tip:</color> Avoid bright light zones (-30% speed) and Logistics EMP.");
+            }
+            else
+            {
+                controlsSheetTitleText.text = GameLocalization.Text(
+                    "<color=#00E5FF>PHÍM TẮT // PHI HÀNH ĐOÀN</color>  <color=#8899AA>([H] Đóng)</color>",
+                    "<color=#00E5FF>CONTROLS // SURVIVOR</color>  <color=#8899AA>([H] Close)</color>");
+                controlsSheetBodyText.text = GameLocalization.Text(
+                    "• <b>[WASD]</b> Di chuyển  •  <b>[Shift]</b> Chạy nhanh\n" +
+                    "• <b>[E]</b> Tương tác trạm / Cứu đồng đội / Lái Drone\n" +
+                    "• <b>[F]</b> Bật / tắt đèn pin\n" +
+                    "• <b>[Q]</b> Kỹ năng vai trò (EMP choáng The Shade)\n" +
+                    "• <b>[M]</b> Mở / thu nhỏ Bản đồ  •  <b>[G / MMB]</b> Ping\n" +
+                    "• <b>[V]</b> Giữ nói bộ đàm  •  <b>[Enter]</b> Chat  •  <b>[Tab]</b> Trêu\n" +
+                    "• <b>[Esc]</b> Thoát máy / Tạm dừng",
+                    "• <b>[WASD]</b> Move  •  <b>[Shift]</b> Sprint\n" +
+                    "• <b>[E]</b> Interact / Revive / Pilot Drone\n" +
+                    "• <b>[F]</b> Toggle Flashlight\n" +
+                    "• <b>[Q]</b> Role Ability (EMP Stun)\n" +
+                    "• <b>[M]</b> Toggle Minimap  •  <b>[G / MMB]</b> Tactical Ping\n" +
+                    "• <b>[V]</b> Hold PTT Voice  •  <b>[Enter]</b> Chat  •  <b>[Tab]</b> Taunt\n" +
+                    "• <b>[Esc]</b> Exit Task / Pause");
             }
         }
 
@@ -348,7 +496,7 @@ namespace TheLastSignal.UI
             objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, new Color(1f, 0.36f, 0.32f, 1f), 16f, FontStyles.Bold, 22f);
             objectiveTimerLabel.gameObject.SetActive(false);
 
-            objectiveHintLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [Enter] Chat", "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [Enter] Chat"),
+            objectiveHintLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [H] Phím tắt", "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [H] Controls"),
                 new Color(0.58f, 0.69f, 0.80f, 0.92f), 11.5f, FontStyles.Normal, 16f);
         }
 

@@ -36,18 +36,34 @@ namespace TheLastSignal.UI
         [SerializeField] private TMP_InputField inputField;
         [SerializeField] private Image voiceMeterFill;
 
+        public enum ChatChannelMode
+        {
+            Team = 0,
+            Taunt = 1
+        }
+
         private PlayerController localPlayer;
         private SurvivorCommsAgent localCommsAgent;
         private TMP_FontAsset runtimeUiFont;
         private Texture2D runtimeWhiteTex;
         private Sprite runtimeWhiteSprite;
         private bool wasTypingLocked = false;
+        private bool isLocalSpeaking = false;
+        private ChatChannelMode currentMode = ChatChannelMode.Team;
+        private bool isTauntPickerOpen = false;
+        private bool lastKnownMonsterState = false;
+        private Button channelModeButton;
+        private TextMeshProUGUI channelModeButtonText;
+        private GameObject tauntPickerRoot;
+        private readonly List<Button> tauntPresetButtons = new List<Button>();
+        private readonly List<TextMeshProUGUI> tauntPresetTexts = new List<TextMeshProUGUI>();
 
         public static bool IsTyping =>
             Instance != null &&
-            Instance.inputField != null &&
-            Instance.inputField.gameObject.activeInHierarchy &&
-            Instance.inputField.isFocused;
+            (Instance.isTauntPickerOpen ||
+             (Instance.inputField != null &&
+              Instance.inputField.gameObject.activeInHierarchy &&
+              Instance.inputField.isFocused));
 
         private readonly List<string> messageHistory = new List<string>();
         private const int MaxMessagesHistory = 60;
@@ -84,6 +100,7 @@ namespace TheLastSignal.UI
         private void OnEnable()
         {
             SurvivorCommsAgent.OnGlobalChatMessageReceived += HandleGlobalChatMessageReceived;
+            SurvivorCommsAgent.OnTauntReceived += HandleTauntReceived;
             SurvivorCommsAgent.OnGlobalVoiceStateChanged += HandleGlobalVoiceStateChanged;
             SurvivorCommsAgent.OnCommsBlocked += HandleCommsBlocked;
             TheLastSignal.Core.GameLocalization.OnLanguageChanged += HandleLanguageChanged;
@@ -108,6 +125,7 @@ namespace TheLastSignal.UI
         private void OnDisable()
         {
             SurvivorCommsAgent.OnGlobalChatMessageReceived -= HandleGlobalChatMessageReceived;
+            SurvivorCommsAgent.OnTauntReceived -= HandleTauntReceived;
             SurvivorCommsAgent.OnGlobalVoiceStateChanged -= HandleGlobalVoiceStateChanged;
             SurvivorCommsAgent.OnCommsBlocked -= HandleCommsBlocked;
             TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
@@ -118,37 +136,36 @@ namespace TheLastSignal.UI
                 localPlayer.IsMovementLocked = false;
             }
             wasTypingLocked = false;
+            isTauntPickerOpen = false;
+        }
+
+        private bool IsLocalMonster()
+        {
+            return (localCommsAgent != null && localCommsAgent.IsMonster) || (localPlayer != null && localPlayer.IsMonster);
         }
 
         private void HandleLanguageChanged(TheLastSignal.Core.GameLanguage _)
         {
-            if (inputField != null && inputField.placeholder is TextMeshProUGUI phTmp)
-            {
-                phTmp.text = TheLastSignal.Core.GameLocalization.Text(
-                    "Nhấn [ENTER] để nhập tin nhắn...",
-                    "Press [ENTER] to type a message...");
-            }
+            RefreshChannelModeUI();
             if (voiceStatusText != null && blockedAlertTimer <= 0f)
             {
-                voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
-                    "<b><color=#00E5FF>BỘ ĐÀM PHI HÀNH ĐOÀN</color></b> <color=#556677>// 142.8 MHz</color>",
-                    "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>");
+                voiceStatusText.text = GetIdleHeaderText(IsLocalMonster());
             }
             if (messageHistory.Count == 1 &&
-                (messageHistory[0].Contains("Tactical radio ready") || messageHistory[0].Contains("Bộ đàm chiến thuật sẵn sàng")))
+                (messageHistory[0].Contains("Radio ready.") || messageHistory[0].Contains("Bộ đàm sẵn sàng.")))
             {
                 messageHistory.Clear();
                 AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
-                    "Bộ đàm chiến thuật sẵn sàng. Nhấn [ENTER] để chat, giữ [V] để nói.",
-                    "Tactical radio ready. Press [ENTER] to chat, hold [V] for voice."));
+                    "Bộ đàm sẵn sàng. [ENTER] chat đội • [TAB] trêu đối thủ • giữ [V] nói.",
+                    "Radio ready. [ENTER] team chat • [TAB] taunt • hold [V] voice."));
             }
         }
 
         private void Start()
         {
             AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
-                "Bộ đàm chiến thuật sẵn sàng. Nhấn [ENTER] để chat, giữ [V] để nói.",
-                "Tactical radio ready. Press [ENTER] to chat, hold [V] for voice."));
+                "Bộ đàm sẵn sàng. [ENTER] chat đội • [TAB] trêu đối thủ • giữ [V] nói.",
+                "Radio ready. [ENTER] team chat • [TAB] taunt • hold [V] voice."));
         }
 
         private void Update()
@@ -168,7 +185,19 @@ namespace TheLastSignal.UI
                 }
             }
 
-            bool isMonster = (localCommsAgent != null && localCommsAgent.IsMonster) || (localPlayer != null && localPlayer.IsMonster);
+            bool isMonster = IsLocalMonster();
+            if (isMonster != lastKnownMonsterState)
+            {
+                lastKnownMonsterState = isMonster;
+                currentMode = isMonster ? ChatChannelMode.Taunt : ChatChannelMode.Team;
+                if (isMonster) CancelChat();
+                RefreshChannelModeUI();
+                if (voiceStatusText != null && blockedAlertTimer <= 0f)
+                {
+                    voiceStatusText.text = GetIdleHeaderText(isMonster);
+                }
+            }
+
             bool hideOverlay =
                 RoomLobbyUI.IsLobbyVisible ||
                 PauseMenuUI.IsPaused ||
@@ -179,19 +208,20 @@ namespace TheLastSignal.UI
 
             if (chatRoot != null)
             {
-                bool shouldBeActive = !isMonster && !hideOverlay;
+                bool shouldBeActive = !hideOverlay;
                 if (chatRoot.activeSelf != shouldBeActive)
                 {
                     chatRoot.SetActive(shouldBeActive);
-                    if (!shouldBeActive && inputField != null && inputField.isFocused)
+                    if (!shouldBeActive)
                     {
-                        CancelChat();
+                        if (inputField != null && inputField.isFocused) CancelChat();
+                        if (isTauntPickerOpen) CloseTauntPicker();
                     }
                 }
             }
 
             // Guarantee movement lock stays strictly synced with focus even if player clicks outside
-            bool isTypingFocused = inputField != null && inputField.isFocused && !isMonster && !hideOverlay;
+            bool isTypingFocused = (isTauntPickerOpen || (inputField != null && inputField.isFocused)) && !hideOverlay;
             if (localPlayer != null)
             {
                 if (isTypingFocused)
@@ -238,16 +268,46 @@ namespace TheLastSignal.UI
             Keyboard kb = Keyboard.current;
             bool enterPressed = kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame);
             bool escPressed = kb != null && kb.escapeKey.wasPressedThisFrame;
+            bool tabPressed = kb != null && kb.tabKey.wasPressedThisFrame;
 
-            bool isMonster = (localCommsAgent != null && localCommsAgent.IsMonster) || (localPlayer != null && localPlayer.IsMonster);
+            bool isMonster = IsLocalMonster();
+
+            if (isTauntPickerOpen)
+            {
+                if (localPlayer != null && !localPlayer.ControlEnabled)
+                {
+                    CloseTauntPicker();
+                    return;
+                }
+                if (localPlayer != null) localPlayer.IsMovementLocked = true;
+
+                if (escPressed || enterPressed)
+                {
+                    CloseTauntPicker();
+                    return;
+                }
+                if (!isMonster && tabPressed)
+                {
+                    SwitchChannelMode(ChatChannelMode.Team, focusAfter: true);
+                    return;
+                }
+
+                if (kb != null)
+                {
+                    if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) { SubmitTaunt(0); return; }
+                    if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) { SubmitTaunt(1); return; }
+                    if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) { SubmitTaunt(2); return; }
+                    if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) { SubmitTaunt(3); return; }
+                    if (kb.digit5Key.wasPressedThisFrame || kb.numpad5Key.wasPressedThisFrame) { SubmitTaunt(4); return; }
+                }
+                return;
+            }
 
             if (isMonster)
             {
-                if (enterPressed)
+                if (enterPressed && (localPlayer == null || localPlayer.ControlEnabled))
                 {
-                    HandleCommsBlocked(TheLastSignal.Core.GameLocalization.Text(
-                        "THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN",
-                        "THE SHADE HAS NO RADIO // CANNOT SEND MESSAGE"));
+                    OpenTauntPicker();
                 }
                 return;
             }
@@ -273,6 +333,10 @@ namespace TheLastSignal.UI
                 {
                     CancelChat();
                 }
+                else if (tabPressed)
+                {
+                    SwitchChannelMode(ChatChannelMode.Taunt, focusAfter: true);
+                }
                 else if (enterPressed)
                 {
                     SubmitChat(inputField.text);
@@ -283,7 +347,14 @@ namespace TheLastSignal.UI
                 // Do not steal [Enter] when player is inside a minigame, intermission, or drone feed
                 if (enterPressed && (localPlayer == null || localPlayer.ControlEnabled))
                 {
-                    OpenChatInput();
+                    if (currentMode == ChatChannelMode.Taunt)
+                    {
+                        OpenTauntPicker();
+                    }
+                    else
+                    {
+                        OpenChatInput();
+                    }
                 }
             }
         }
@@ -367,12 +438,40 @@ namespace TheLastSignal.UI
 
         private void HandleGlobalChatMessageReceived(string senderName, string message, int slotIndex)
         {
+            if (IsLocalMonster()) return;
+
             int colorIdx = Mathf.Clamp(slotIndex, 0, SlotColors.Length - 1);
             string hexColor = ColorUtility.ToHtmlStringRGB(SlotColors[colorIdx]);
             string timestamp = DateTime.Now.ToString("HH:mm");
             string safeMessage = SanitizeForRichText(message);
 
             string formatted = $"<color=#778899>[{timestamp}]</color> <color=#{hexColor}><b><noparse>[{senderName}]</noparse></b></color>: <noparse>{safeMessage}</noparse>";
+            AddMessage(formatted);
+        }
+
+        private void HandleTauntReceived(bool isFromMonster, int slotIndex, byte tauntIndex)
+        {
+            string timestamp = DateTime.Now.ToString("HH:mm");
+            string badge = TheLastSignal.Core.GameLocalization.Text("[TRÊU]", "[TAUNT]");
+            string phrase = SurvivorCommsAgent.GetLocalizedTauntPhrase(isFromMonster, tauntIndex);
+
+            string hexColor;
+            string senderTag;
+            if (isFromMonster)
+            {
+                hexColor = "FF4D6D";
+                senderTag = "[THE SHADE]";
+            }
+            else
+            {
+                int colorIdx = Mathf.Clamp(slotIndex, 0, SlotColors.Length - 1);
+                hexColor = ColorUtility.ToHtmlStringRGB(SlotColors[colorIdx]);
+                senderTag = TheLastSignal.Core.GameLocalization.Text(
+                    $"[PHI HÀNH ĐOÀN P{slotIndex + 1}]",
+                    $"[CREW P{slotIndex + 1}]");
+            }
+
+            string formatted = $"<color=#778899>[{timestamp}]</color> <color=#FFD166><b>{badge}</b></color> <color=#{hexColor}><b>{senderTag}</b></color>: {phrase}";
             AddMessage(formatted);
         }
 
@@ -418,12 +517,20 @@ namespace TheLastSignal.UI
             lastActivityTime = Time.time;
 
             if (voiceStatusText == null) return;
+            if (IsLocalMonster())
+            {
+                isLocalSpeaking = false;
+                voiceStatusText.text = GetIdleHeaderText(true);
+                if (voiceMeterFill != null) voiceMeterFill.fillAmount = 0f;
+                return;
+            }
 
             if (speaking)
             {
                 bool isLocal = (agent == localCommsAgent);
                 if (isLocal)
                 {
+                    isLocalSpeaking = true;
                     int bars = Mathf.Clamp(Mathf.RoundToInt(level * 10f), 1, 10);
                     string meter = new string('|', bars);
                     voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
@@ -434,8 +541,8 @@ namespace TheLastSignal.UI
                 {
                     string name = agent != null ? agent.GetFormattedSenderName() : TheLastSignal.Core.GameLocalization.Text("Đồng đội", "Remote Crew");
                     voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
-                        $"<b><color=#FFAA33>[NHẬN TÍN HIỆU]</color></b> <color=#FFFFFF>{name}</color> <color=#FFAA00>)))</color>",
-                        $"<b><color=#FFAA33>[RADIO RX]</color></b> <color=#FFFFFF>{name}</color> <color=#FFAA00>)))</color>");
+                        $"<b><color=#FFAA33>[NHẬN TÍN HIỆU]</color></b> <color=#FFFFFF>{name}</color>",
+                        $"<b><color=#FFAA33>[RADIO RX]</color></b> <color=#FFFFFF>{name}</color>");
                 }
 
                 if (voiceMeterFill != null)
@@ -446,10 +553,212 @@ namespace TheLastSignal.UI
             }
             else
             {
-                voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
-                    "<b><color=#00E5FF>BỘ ĐÀM PHI HÀNH ĐOÀN</color></b> <color=#556677>// 142.8 MHz</color>",
-                    "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>");
+                if (agent == localCommsAgent) isLocalSpeaking = false;
+                voiceStatusText.text = GetIdleHeaderText(false);
                 if (voiceMeterFill != null) voiceMeterFill.fillAmount = 0f;
+            }
+        }
+
+        private static string GetIdleHeaderText(bool isMonster)
+        {
+            if (isMonster)
+            {
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "<b><color=#FF4D6D>KÊNH THE SHADE</color></b> <color=#775566>// CHỈ TRÊU CHỌC</color>",
+                    "<b><color=#FF4D6D>THE SHADE</color></b> <color=#775566>// TAUNT CHANNEL</color>");
+            }
+
+            return TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#00E5FF>BỘ ĐÀM PHI HÀNH ĐOÀN</color></b> <color=#556677>// 142.8 MHz</color>",
+                "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>");
+        }
+
+        public void OpenTauntPicker()
+        {
+            if (tauntPickerRoot == null) return;
+
+            if (inputField != null && inputField.isFocused)
+            {
+                inputField.DeactivateInputField(true);
+            }
+
+            RefreshChannelModeUI();
+            isTauntPickerOpen = true;
+            tauntPickerRoot.SetActive(true);
+            lastActivityTime = Time.time;
+
+            if (localPlayer != null)
+            {
+                localPlayer.IsMovementLocked = true;
+            }
+        }
+
+        public void CloseTauntPicker()
+        {
+            isTauntPickerOpen = false;
+            if (tauntPickerRoot != null)
+            {
+                tauntPickerRoot.SetActive(false);
+            }
+
+            if (localPlayer != null)
+            {
+                localPlayer.IsMovementLocked = false;
+            }
+            wasTypingLocked = false;
+            submitCooldown = 0.12f;
+            lastActivityTime = Time.time;
+        }
+
+        public void SubmitTaunt(byte tauntIndex)
+        {
+            if (localCommsAgent == null)
+            {
+                CloseTauntPicker();
+                return;
+            }
+
+            if (localCommsAgent.IsPlayerIncapacitated)
+            {
+                AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
+                    "Không thể trêu chọc khi đang bất tỉnh hoặc bị loại.",
+                    "Cannot taunt while incapacitated or eliminated."));
+                CloseTauntPicker();
+                return;
+            }
+
+            float remaining = localCommsAgent.TauntCooldownRemaining;
+            if (remaining > 0.05f)
+            {
+                int sec = Mathf.CeilToInt(remaining);
+                AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
+                    $"CHỜ HỒI TRÊU CHỌC ({sec}s).",
+                    $"TAUNT COOLDOWN ({sec}s)."));
+                CloseTauntPicker();
+                return;
+            }
+
+            localCommsAgent.SendTaunt(tauntIndex);
+            CloseTauntPicker();
+        }
+
+        public void SwitchChannelMode(ChatChannelMode mode, bool focusAfter = false)
+        {
+            if (IsLocalMonster())
+            {
+                mode = ChatChannelMode.Taunt;
+            }
+
+            if (currentMode != mode)
+            {
+                if (inputField != null && inputField.isFocused)
+                {
+                    inputField.text = string.Empty;
+                    inputField.DeactivateInputField(true);
+                }
+                CloseTauntPicker();
+            }
+
+            currentMode = mode;
+            RefreshChannelModeUI();
+            lastActivityTime = Time.time;
+
+            if (focusAfter)
+            {
+                if (currentMode == ChatChannelMode.Taunt)
+                {
+                    OpenTauntPicker();
+                }
+                else
+                {
+                    OpenChatInput();
+                }
+            }
+        }
+
+        public void RefreshChannelModeUI()
+        {
+            bool isMonster = IsLocalMonster();
+            if (isMonster)
+            {
+                currentMode = ChatChannelMode.Taunt;
+            }
+
+            if (chatRoot != null)
+            {
+                RectTransform rootRt = chatRoot.GetComponent<RectTransform>();
+                if (rootRt != null && rootRt.anchorMin == Vector2.zero && rootRt.anchorMax == Vector2.zero)
+                {
+                    rootRt.anchoredPosition = new Vector2(30f, isMonster ? 66f : 152f);
+                }
+            }
+
+            if (voiceStatusText != null && !isLocalSpeaking)
+            {
+                voiceStatusText.text = GetIdleHeaderText(isMonster);
+            }
+
+            if (channelModeButton != null)
+            {
+                channelModeButton.interactable = !isMonster;
+                Image btnImg = channelModeButton.GetComponent<Image>();
+                if (btnImg != null)
+                {
+                    btnImg.color = (currentMode == ChatChannelMode.Taunt)
+                        ? (isMonster ? new Color(0.45f, 0.12f, 0.20f, 0.95f) : new Color(0.42f, 0.30f, 0.08f, 0.95f))
+                        : new Color(0.08f, 0.24f, 0.34f, 0.95f);
+                }
+            }
+
+            if (channelModeButtonText != null)
+            {
+                channelModeButtonText.text = (currentMode == ChatChannelMode.Taunt)
+                    ? TheLastSignal.Core.GameLocalization.Text("[TRÊU]", "[TAUNT]")
+                    : TheLastSignal.Core.GameLocalization.Text("[ĐỘI]", "[TEAM]");
+                channelModeButtonText.color = (currentMode == ChatChannelMode.Taunt)
+                    ? new Color(1f, 0.85f, 0.4f, 1f)
+                    : new Color(0.45f, 0.92f, 1f, 1f);
+            }
+
+            if (inputField != null)
+            {
+                bool allowTyping = (currentMode == ChatChannelMode.Team) && !isMonster;
+                inputField.interactable = allowTyping;
+                if (!allowTyping && inputField.isFocused)
+                {
+                    inputField.text = string.Empty;
+                    inputField.DeactivateInputField(true);
+                }
+
+                if (inputField.placeholder is TextMeshProUGUI phTmp)
+                {
+                    if (currentMode == ChatChannelMode.Taunt)
+                    {
+                        phTmp.text = isMonster
+                            ? TheLastSignal.Core.GameLocalization.Text(
+                                "[ENTER] Chọn câu trêu [1-5]...",
+                                "[ENTER] Pick taunt [1-5]...")
+                            : TheLastSignal.Core.GameLocalization.Text(
+                                "[ENTER] Chọn câu trêu [1-5] | [TAB] Kênh đội",
+                                "[ENTER] Pick taunt [1-5] | [TAB] Team chat");
+                    }
+                    else
+                    {
+                        phTmp.text = TheLastSignal.Core.GameLocalization.Text(
+                            "[ENTER] Nhập tin nhắn đội | [TAB] Trêu",
+                            "[ENTER] Team chat | [TAB] Taunt");
+                    }
+                }
+            }
+
+            if (tauntPresetTexts.Count > 0)
+            {
+                for (int i = 0; i < tauntPresetTexts.Count; i++)
+                {
+                    if (tauntPresetTexts[i] == null) continue;
+                    string phrase = SurvivorCommsAgent.GetLocalizedTauntPhrase(isMonster, (byte)i);
+                    tauntPresetTexts[i].text = $"[{i + 1}] {phrase}";
+                }
             }
         }
 
@@ -658,6 +967,8 @@ namespace TheLastSignal.UI
                     voiceMeterFill.color = new Color(0f, 1f, 0.8f, 1f);
                 }
             }
+
+            EnsureTauntAndModeControls();
         }
 
         private void BuildProceduralUI()
@@ -845,6 +1156,135 @@ namespace TheLastSignal.UI
             inputField.characterLimit = 120;
             inputField.lineType = TMP_InputField.LineType.SingleLine;
             inputGo.SetActive(true);
+
+            EnsureTauntAndModeControls();
+        }
+
+        private void EnsureTauntAndModeControls()
+        {
+            if (chatRoot == null) return;
+            if (!VietnameseUiFontUtility.IsValid(runtimeUiFont))
+            {
+                runtimeUiFont = VietnameseUiFontUtility.GetSharedFont();
+            }
+
+            if (channelModeButton == null)
+            {
+                GameObject modeBtnGo = new GameObject("ChannelModeBtn");
+                modeBtnGo.transform.SetParent(chatRoot.transform, false);
+                RectTransform modeRt = modeBtnGo.AddComponent<RectTransform>();
+                modeRt.anchorMin = new Vector2(0f, 0f);
+                modeRt.anchorMax = new Vector2(0f, 0f);
+                modeRt.pivot = new Vector2(0f, 0f);
+                modeRt.anchoredPosition = new Vector2(8f, 5f);
+                modeRt.sizeDelta = new Vector2(84f, 30f);
+
+                Image modeBg = modeBtnGo.AddComponent<Image>();
+                modeBg.color = new Color(0.08f, 0.24f, 0.34f, 0.95f);
+
+                channelModeButton = modeBtnGo.AddComponent<Button>();
+                channelModeButton.targetGraphic = modeBg;
+                channelModeButton.onClick.AddListener(() =>
+                {
+                    if (IsLocalMonster())
+                    {
+                        if (isTauntPickerOpen) CloseTauntPicker();
+                        else OpenTauntPicker();
+                        return;
+                    }
+
+                    ChatChannelMode next = currentMode == ChatChannelMode.Team ? ChatChannelMode.Taunt : ChatChannelMode.Team;
+                    SwitchChannelMode(next, focusAfter: true);
+                });
+
+                GameObject modeTxtGo = new GameObject("Label");
+                modeTxtGo.transform.SetParent(modeBtnGo.transform, false);
+                RectTransform modeTxtRt = modeTxtGo.AddComponent<RectTransform>();
+                modeTxtRt.anchorMin = Vector2.zero;
+                modeTxtRt.anchorMax = Vector2.one;
+                modeTxtRt.offsetMin = new Vector2(2f, 0f);
+                modeTxtRt.offsetMax = new Vector2(-2f, 0f);
+
+                channelModeButtonText = modeTxtGo.AddComponent<TextMeshProUGUI>();
+                if (runtimeUiFont != null) channelModeButtonText.font = runtimeUiFont;
+                channelModeButtonText.fontSize = 12.5f;
+                channelModeButtonText.fontStyle = FontStyles.Bold;
+                channelModeButtonText.alignment = TextAlignmentOptions.Center;
+            }
+
+            if (inputField != null)
+            {
+                RectTransform inputRt = inputField.GetComponent<RectTransform>();
+                if (inputRt != null)
+                {
+                    inputRt.anchorMin = new Vector2(0f, 0f);
+                    inputRt.anchorMax = new Vector2(1f, 0f);
+                    inputRt.offsetMin = new Vector2(96f, 5f);
+                    inputRt.offsetMax = new Vector2(-8f, 35f);
+                }
+            }
+
+            if (tauntPickerRoot == null)
+            {
+                tauntPickerRoot = new GameObject("TauntPickerPanel");
+                tauntPickerRoot.transform.SetParent(chatRoot.transform, false);
+                RectTransform pickerRt = tauntPickerRoot.AddComponent<RectTransform>();
+                pickerRt.anchorMin = new Vector2(0f, 0f);
+                pickerRt.anchorMax = new Vector2(1f, 0f);
+                pickerRt.offsetMin = new Vector2(8f, 40f);
+                pickerRt.offsetMax = new Vector2(-8f, 200f);
+
+                Image pickerBg = tauntPickerRoot.AddComponent<Image>();
+                pickerBg.color = new Color(0.05f, 0.08f, 0.14f, 0.96f);
+
+                VerticalLayoutGroup vlg = tauntPickerRoot.AddComponent<VerticalLayoutGroup>();
+                vlg.padding = new RectOffset(6, 6, 6, 6);
+                vlg.spacing = 4f;
+                vlg.childControlWidth = true;
+                vlg.childControlHeight = true;
+                vlg.childForceExpandWidth = true;
+                vlg.childForceExpandHeight = true;
+
+                int count = SurvivorCommsAgent.TauntPresetCount;
+                tauntPresetButtons.Clear();
+                tauntPresetTexts.Clear();
+
+                for (int i = 0; i < count; i++)
+                {
+                    byte idx = (byte)i;
+                    GameObject btnGo = new GameObject($"TauntBtn_{i + 1}");
+                    btnGo.transform.SetParent(tauntPickerRoot.transform, false);
+
+                    Image btnImg = btnGo.AddComponent<Image>();
+                    btnImg.color = new Color(0.11f, 0.16f, 0.25f, 0.95f);
+
+                    Button btn = btnGo.AddComponent<Button>();
+                    btn.targetGraphic = btnImg;
+                    btn.onClick.AddListener(() => SubmitTaunt(idx));
+                    tauntPresetButtons.Add(btn);
+
+                    GameObject labelGo = new GameObject("Label");
+                    labelGo.transform.SetParent(btnGo.transform, false);
+                    RectTransform labelRt = labelGo.AddComponent<RectTransform>();
+                    labelRt.anchorMin = Vector2.zero;
+                    labelRt.anchorMax = Vector2.one;
+                    labelRt.offsetMin = new Vector2(8f, 1f);
+                    labelRt.offsetMax = new Vector2(-8f, -1f);
+
+                    TextMeshProUGUI label = labelGo.AddComponent<TextMeshProUGUI>();
+                    if (runtimeUiFont != null) label.font = runtimeUiFont;
+                    label.fontSize = 12f;
+                    label.color = new Color(0.92f, 0.95f, 1f, 1f);
+                    label.alignment = TextAlignmentOptions.MidlineLeft;
+                    label.overflowMode = TextOverflowModes.Ellipsis;
+                    tauntPresetTexts.Add(label);
+                }
+
+                tauntPickerRoot.SetActive(false);
+            }
+
+            VietnameseUiFontUtility.EnsureValidFonts(chatRoot);
+            RefreshChannelModeUI();
         }
 
         private Sprite GetOrCreateWhitePixelSprite()

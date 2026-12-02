@@ -160,6 +160,7 @@ namespace TheLastSignal.UI
                 TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(family, "Regular", 44);
                 if (candidate != null && candidate.TryAddCharacters(probeText, out _))
                 {
+                    AttachFallbackFonts(candidate);
                     PreserveFontResources(candidate);
                     return candidate;
                 }
@@ -180,6 +181,7 @@ namespace TheLastSignal.UI
                         UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
                     if (candidate != null && candidate.TryAddCharacters(probeText, out _))
                     {
+                        AttachFallbackFonts(candidate);
                         PreserveFontResources(candidate);
                         return candidate;
                     }
@@ -188,6 +190,22 @@ namespace TheLastSignal.UI
             }
 
             return null;
+        }
+
+        private static void AttachFallbackFonts(TMP_FontAsset font)
+        {
+            if (font == null) return;
+            TMP_FontAsset defaultFont = TMP_Settings.defaultFontAsset;
+            if (defaultFont == null || defaultFont == font) return;
+
+            if (font.fallbackFontAssetTable == null)
+            {
+                font.fallbackFontAssetTable = new List<TMP_FontAsset>();
+            }
+            if (!font.fallbackFontAssetTable.Contains(defaultFont))
+            {
+                font.fallbackFontAssetTable.Add(defaultFont);
+            }
         }
     }
 }

@@ -166,7 +166,7 @@ namespace TheLastSignal.UI
                 if (ph.text == "Enter code" || ph.text == "Nhập mã phòng")
                     ph.text = GameLocalization.Text("Nhập mã phòng", "Enter code");
             }
-            if (copyButtonText != null && (copyButtonText.text == "Copy" || copyButtonText.text == "Sao chép"))
+            if (copyButtonText != null && (copyButtonText.text == "Copy" || copyButtonText.text == "Chép" || copyButtonText.text == "Sao chép"))
             {
                 copyButtonText.text = GameLocalization.Text("Sao chép", "Copy");
             }
@@ -538,17 +538,17 @@ namespace TheLastSignal.UI
 
             HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
             layout.childForceExpandWidth = false;
-            layout.childControlWidth = false;
+            layout.childControlWidth = true;
             layout.spacing = 12f;
             layout.childAlignment = TextAnchor.MiddleLeft;
 
             string nameLabel = isLocal
-                ? TheLastSignal.Core.GameLocalization.Text($"Máy {data.ClientId} (Bạn)", $"Client {data.ClientId} (You)")
-                : TheLastSignal.Core.GameLocalization.Text($"Máy {data.ClientId}", $"Client {data.ClientId}");
+                ? TheLastSignal.Core.GameLocalization.Text($"Người chơi {data.ClientId} (Bạn)", $"Player {data.ClientId} (You)")
+                : TheLastSignal.Core.GameLocalization.Text($"Người chơi {data.ClientId}", $"Player {data.ClientId}");
             CreateRowLabel(row.transform, nameLabel, 220f, Color.white);
             CreateRowLabel(row.transform,
-                data.IsReady ? TheLastSignal.Core.GameLocalization.Text("Sẵn sàng", "Ready") : TheLastSignal.Core.GameLocalization.Text("Chưa xong", "Not Ready"),
-                110f,
+                data.IsReady ? TheLastSignal.Core.GameLocalization.Text("Sẵn sàng", "Ready") : TheLastSignal.Core.GameLocalization.Text("Chưa sẵn sàng", "Not Ready"),
+                140f,
                 data.IsReady ? new Color(0.3f, 1f, 0.4f) : Color.gray);
 
             // Only the local player's own row gets an interactive control - you can't toggle anyone
@@ -571,7 +571,7 @@ namespace TheLastSignal.UI
             TMP_FontAsset viFont = VietnameseUiFontUtility.GetSharedFont();
             if (viFont != null) tmp.font = viFont;
             tmp.text = text;
-            tmp.fontSize = 24;
+            tmp.fontSize = 18;
             tmp.color = color;
             tmp.raycastTarget = false;
             tmp.alignment = TextAlignmentOptions.MidlineLeft;
@@ -581,19 +581,25 @@ namespace TheLastSignal.UI
         {
             GameObject toggleGo = new GameObject("ReadyToggle", typeof(RectTransform));
             toggleGo.transform.SetParent(parent, false);
-            toggleGo.AddComponent<LayoutElement>().preferredWidth = 150f;
+            toggleGo.AddComponent<LayoutElement>().preferredWidth = 165f;
 
             HorizontalLayoutGroup rowLayout = toggleGo.AddComponent<HorizontalLayoutGroup>();
             rowLayout.spacing = 6f;
             rowLayout.childForceExpandWidth = false;
-            rowLayout.childControlWidth = false;
+            rowLayout.childControlWidth = true;
+            rowLayout.childControlHeight = false;
             rowLayout.childAlignment = TextAnchor.MiddleLeft;
 
             Toggle toggle = toggleGo.AddComponent<Toggle>();
 
-            GameObject background = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            GameObject background = new GameObject("Background", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             background.transform.SetParent(toggleGo.transform, false);
             background.GetComponent<RectTransform>().sizeDelta = new Vector2(24f, 24f);
+            LayoutElement bgLe = background.GetComponent<LayoutElement>();
+            bgLe.minWidth = 24f;
+            bgLe.preferredWidth = 24f;
+            bgLe.minHeight = 24f;
+            bgLe.preferredHeight = 24f;
             Image bgImage = background.GetComponent<Image>();
             bgImage.color = new Color(1f, 1f, 1f, 0.25f);
             toggle.targetGraphic = bgImage;
@@ -605,7 +611,7 @@ namespace TheLastSignal.UI
             checkImage.color = new Color(0.2f, 1f, 0.4f, 1f);
             toggle.graphic = checkImage;
 
-            CreateRowLabel(toggleGo.transform, TheLastSignal.Core.GameLocalization.Text("Sẵn sàng?", "Ready?"), 90f, Color.white);
+            CreateRowLabel(toggleGo.transform, TheLastSignal.Core.GameLocalization.Text("Sẵn sàng?", "Ready?"), 120f, Color.white);
 
             // Set the starting value without notifying so rebuilding rows (triggered by our own
             // toggle click round-tripping through the Host) never fires a spurious extra RPC.
@@ -668,17 +674,17 @@ namespace TheLastSignal.UI
             }
 
             string servicesLine = GameManager.Instance != null
-                ? $"Services: {GameManager.Instance.ServicesState}"
-                : "Services: (no GameManager)";
+                ? GameLocalization.Text($"Dịch vụ mạng: {GameManager.Instance.ServicesState}", $"Services: {GameManager.Instance.ServicesState}")
+                : GameLocalization.Text("Dịch vụ mạng: (chưa khởi tạo)", "Services: (no GameManager)");
 
             string joinLine;
             switch (localJoinStatus)
             {
                 case LocalJoinStatus.Connecting:
-                    joinLine = "<color=#FFFF55>Connecting...</color>";
+                    joinLine = GameLocalization.Text("<color=#FFFF55>Đang kết nối...</color>", "<color=#FFFF55>Connecting...</color>");
                     break;
                 case LocalJoinStatus.Failed:
-                    joinLine = $"<color=#FF5555>Failed: {localJoinMessage}</color>";
+                    joinLine = GameLocalization.Text($"<color=#FF5555>Thất bại: {localJoinMessage}</color>", $"<color=#FF5555>Failed: {localJoinMessage}</color>");
                     break;
                 default:
                     joinLine = string.Empty;
@@ -696,7 +702,9 @@ namespace TheLastSignal.UI
                 relayEx.Reason == RelayExceptionReason.InvalidArgument ||
                 relayEx.Reason == RelayExceptionReason.InvalidRequest)
             {
-                return "Room code does not exist or is invalid. Please check and try again.";
+                return GameLocalization.Text(
+                    "Mã phòng không tồn tại hoặc không hợp lệ. Vui lòng kiểm tra lại.",
+                    "Room code does not exist or is invalid. Please check and try again.");
             }
 
             // Case 2: Expired code
@@ -704,7 +712,9 @@ namespace TheLastSignal.UI
                 relayEx.Reason == RelayExceptionReason.Gone ||
                 relayEx.Reason == RelayExceptionReason.RequestTimeOut)
             {
-                return "Room code has expired or the session has ended.";
+                return GameLocalization.Text(
+                    "Mã phòng đã hết hạn hoặc phiên chơi đã kết thúc.",
+                    "Room code has expired or the session has ended.");
             }
 
             // Case 3: Room full (4 players)
@@ -712,24 +722,26 @@ namespace TheLastSignal.UI
                 relayEx.Reason == RelayExceptionReason.PreconditionFailed ||
                 relayEx.Reason == RelayExceptionReason.NoSuitableRelay)
             {
-                return "Room is full (maximum 4 players).";
+                return GameLocalization.Text(
+                    "Phòng đã đầy (tối đa 4 người).",
+                    "Room is full (maximum 4 players).");
             }
 
             string msg = relayEx.Message != null ? relayEx.Message.ToLowerInvariant() : string.Empty;
             if (msg.Contains("full") || msg.Contains("capacity") || msg.Contains("limit") || msg.Contains("exceeded"))
             {
-                return "Room is full (maximum 4 players).";
+                return GameLocalization.Text("Phòng đã đầy (tối đa 4 người).", "Room is full (maximum 4 players).");
             }
             if (msg.Contains("not found") || msg.Contains("invalid") || msg.Contains("bad"))
             {
-                return "Room code does not exist or is invalid. Please check and try again.";
+                return GameLocalization.Text("Mã phòng không tồn tại hoặc không hợp lệ. Vui lòng kiểm tra lại.", "Room code does not exist or is invalid. Please check and try again.");
             }
             if (msg.Contains("expire") || msg.Contains("timeout"))
             {
-                return "Room code has expired or the session has ended.";
+                return GameLocalization.Text("Mã phòng đã hết hạn hoặc phiên chơi đã kết thúc.", "Room code has expired or the session has ended.");
             }
 
-            return $"Relay error ({relayEx.Reason}): {relayEx.Message}";
+            return GameLocalization.Text($"Lỗi Relay ({relayEx.Reason}): {relayEx.Message}", $"Relay error ({relayEx.Reason}): {relayEx.Message}");
         }
 
         private string ParseGenericException(Exception ex)
@@ -737,18 +749,18 @@ namespace TheLastSignal.UI
             string msg = ex.Message != null ? ex.Message.ToLowerInvariant() : string.Empty;
             if (msg.Contains("full") || msg.Contains("capacity") || msg.Contains("limit") || msg.Contains("exceeded"))
             {
-                return "Room is full (maximum 4 players).";
+                return GameLocalization.Text("Phòng đã đầy (tối đa 4 người).", "Room is full (maximum 4 players).");
             }
             if (msg.Contains("not found") || msg.Contains("invalid") || msg.Contains("empty"))
             {
-                return "Room code does not exist or is invalid. Please check and try again.";
+                return GameLocalization.Text("Mã phòng không tồn tại hoặc không hợp lệ. Vui lòng kiểm tra lại.", "Room code does not exist or is invalid. Please check and try again.");
             }
             if (msg.Contains("expire") || msg.Contains("timeout"))
             {
-                return "Room code has expired or the session has ended.";
+                return GameLocalization.Text("Mã phòng đã hết hạn hoặc phiên chơi đã kết thúc.", "Room code has expired or the session has ended.");
             }
 
-            return $"Join failed: {ex.Message}";
+            return GameLocalization.Text($"Vào phòng thất bại: {ex.Message}", $"Join failed: {ex.Message}");
         }
 
         private void OnJoinCodeInputChanged(string val)
@@ -803,7 +815,7 @@ namespace TheLastSignal.UI
 
             Vector2 fieldPos = fieldRect.anchoredPosition;
             Vector2 fieldSize = fieldRect.sizeDelta;
-            fieldRect.sizeDelta = new Vector2(Mathf.Max(120f, fieldSize.x - 70f), fieldSize.y);
+            fieldRect.sizeDelta = new Vector2(Mathf.Max(120f, fieldSize.x - 104f), fieldSize.y);
 
             GameObject buttonGo = new GameObject("Btn_CopyCode", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             buttonGo.transform.SetParent(parent, false);
@@ -813,7 +825,7 @@ namespace TheLastSignal.UI
             btnRect.anchorMax = fieldRect.anchorMax;
             btnRect.pivot = fieldRect.pivot;
             btnRect.anchoredPosition = new Vector2(fieldPos.x + fieldRect.sizeDelta.x + 8f, fieldPos.y);
-            btnRect.sizeDelta = new Vector2(62f, fieldSize.y);
+            btnRect.sizeDelta = new Vector2(96f, fieldSize.y);
 
             Image img = buttonGo.GetComponent<Image>();
             img.color = new Color(0.2f, 0.4f, 0.8f, 1f);
@@ -832,7 +844,7 @@ namespace TheLastSignal.UI
             copyButtonText = textGo.AddComponent<TextMeshProUGUI>();
             TMP_FontAsset viFont = VietnameseUiFontUtility.GetSharedFont();
             if (viFont != null) copyButtonText.font = viFont;
-            copyButtonText.text = TheLastSignal.Core.GameLocalization.Text("Chép", "Copy");
+            copyButtonText.text = TheLastSignal.Core.GameLocalization.Text("Sao chép", "Copy");
             copyButtonText.fontSize = 15;
             copyButtonText.fontStyle = FontStyles.Bold;
             copyButtonText.alignment = TextAlignmentOptions.Center;

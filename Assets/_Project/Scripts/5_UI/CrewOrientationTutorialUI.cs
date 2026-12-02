@@ -1063,14 +1063,14 @@ namespace TheLastSignal.UI
             keyD_Img = dGo.GetComponent<Image>(); keyD_Txt = dGo.GetComponentInChildren<TextMeshProUGUI>();
 
             // Sprint Keycap (Wide: 184 x 46)
-            var shiftGo = CreateKeycap(hero.transform, "Key_Shift", "LEFT SHIFT", new Vector2(64, -182), new Vector2(184, 46), 13.5f);
+            var shiftGo = CreateKeycap(hero.transform, "Key_Shift", GameLocalization.Text("SHIFT TRÁI", "LEFT SHIFT"), new Vector2(64, -182), new Vector2(184, 46), 13.5f);
             keyShift_Img = shiftGo.GetComponent<Image>();
 
             CreateText(hero.transform, "Shift_Label", GameLocalization.Text("<color=#F59E0B>GIỮ ĐỂ CHẠY NHANH</color>  (Tốn Thể Lực)", "<color=#F59E0B>HOLD TO SPRINT</color>  (Uses Stamina)"),
-                new Vector2(264, -186), new Vector2(200, 38), 12f, FontStyles.Normal, ColorSlate,
+                new Vector2(264, -205), new Vector2(200, 38), 12f, FontStyles.Normal, ColorSlate,
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
 
-            CreateText(hero.transform, "Secondary_Arrows", GameLocalization.Text("Phím phụ:  [ ^ ][ < ][ v ][ > ] Phím Mũi Tên", "Secondary Controls:  [ ^ ][ < ][ v ][ > ] Arrow Keys"),
+            CreateText(hero.transform, "Secondary_Arrows", GameLocalization.Text("Phím phụ:  Các phím Mũi Tên", "Secondary:  Arrow Keys"),
                 new Vector2(64, -244), new Vector2(380, 22), 12f, FontStyles.Normal, ColorSlate,
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
 
@@ -1110,20 +1110,21 @@ namespace TheLastSignal.UI
                 new Vector2(0, -390), new Vector2(0, 85), isFullWidth: true);
 
             float colW = 310f;
+            Vector2 midLeftAnchor = new Vector2(0, 0.5f);
             CreateText(summaryBar.transform, "Col1",
                 GameLocalization.Text("<color=#38BDF8><b>WASD / MŨI TÊN</b></color>\n<size=92%><color=#94A3B8>Di chuyển 8 hướng xuyên suốt các khoang tàu.</color></size>", "<color=#38BDF8><b>WASD / ARROWS</b></color>\n<size=92%><color=#94A3B8>Cardinal 8-directional locomotion across compartments.</color></size>"),
                 new Vector2(24, 0), new Vector2(colW, 60), 12.5f, FontStyles.Normal, ColorTextLight,
-                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
+                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f), midLeftAnchor, midLeftAnchor);
 
             CreateText(summaryBar.transform, "Col2",
-                GameLocalization.Text("<color=#F59E0B><b>GIỮ LEFT SHIFT</b></color>\n<size=92%><color=#94A3B8>Tăng tốc chạy nước rút. Giữ thể lực để chạy thoát phục kích.</color></size>", "<color=#F59E0B><b>HOLD LEFT SHIFT</b></color>\n<size=92%><color=#94A3B8>Sprint acceleration. Preserve stamina to flee ambushes.</color></size>"),
+                GameLocalization.Text("<color=#F59E0B><b>GIỮ SHIFT TRÁI</b></color>\n<size=92%><color=#94A3B8>Tăng tốc chạy nước rút. Giữ thể lực để chạy thoát phục kích.</color></size>", "<color=#F59E0B><b>HOLD LEFT SHIFT</b></color>\n<size=92%><color=#94A3B8>Sprint acceleration. Preserve stamina to flee ambushes.</color></size>"),
                 new Vector2(348, 0), new Vector2(colW, 60), 12.5f, FontStyles.Normal, ColorTextLight,
-                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
+                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f), midLeftAnchor, midLeftAnchor);
 
             CreateText(summaryBar.transform, "Col3",
                 GameLocalization.Text("<color=#22C55E><b>CHUỘT + PHÍM E</b></color>\n<size=92%><color=#94A3B8>Soi đèn theo hướng ngắm và giữ E để sửa chữa trạm.</color></size>", "<color=#22C55E><b>MOUSE + E KEY</b></color>\n<size=92%><color=#94A3B8>Aim directional beam and hold E to channel repairs.</color></size>"),
                 new Vector2(672, 0), new Vector2(colW, 60), 12.5f, FontStyles.Normal, ColorTextLight,
-                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
+                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f), midLeftAnchor, midLeftAnchor);
 
             return view;
         }
@@ -1149,7 +1150,7 @@ namespace TheLastSignal.UI
             // Card 1: ENGINEER
             BuildToweringRoleCard(view.transform, new Vector2(0, 0), cardW, 375f,
                 "Icon_Role_Engineer",
-                GameLocalization.Text("KỸ SƯ (ENGINEER)", "ENGINEER"),
+                GameLocalization.Text("KỸ SƯ", "ENGINEER"),
                 GameLocalization.Text("ĐẠI TU LƯỚI ĐIỆN", "ELECTRICAL OVERHAUL"),
                 ColorCyan,
                 GameLocalization.Text("<color=#38BDF8>Thể lực: 140</color>  (Cải thiện)\n<color=#22C55E>Sửa trạm: +40% Tốc độ (1.4x)</color>", "<color=#38BDF8>Stamina: 140</color>  (Enhanced)\n<color=#22C55E>Repair: +40% Speed (1.4x)</color>"),
@@ -1167,7 +1168,7 @@ namespace TheLastSignal.UI
             // Card 3: LOGISTICS
             BuildToweringRoleCard(view.transform, new Vector2(spacing * 2, 0), cardW, 375f,
                 "Icon_Role_Logistics",
-                GameLocalization.Text("HẬU CẦN (LOGISTICS)", "LOGISTICS"),
+                GameLocalization.Text("HẬU CẦN", "LOGISTICS"),
                 GameLocalization.Text("HỘ TỐNG PHÒNG THỦ", "DEFENSIVE ESCORT"),
                 ColorAmber,
                 GameLocalization.Text("<color=#38BDF8>Thể lực: 100</color>  (Tiêu chuẩn)\n<color=#F59E0B>Xung EMP: Tầm 4.0m</color>", "<color=#38BDF8>Stamina: 100</color>  (Standard)\n<color=#F59E0B>EMP Pulse: 4.0m Range</color>"),
@@ -1236,9 +1237,10 @@ namespace TheLastSignal.UI
             GameObject statsBox = CreateCardPanel(card.transform, "Stats_Box",
                 new Vector2(14, -156), new Vector2(width - 28, 60), isFullWidth: false,
                 customBg: new Color(0.04f, 0.06f, 0.09f, 0.90f));
+            Vector2 statsAnchor = new Vector2(0, 0.5f);
             CreateText(statsBox.transform, "Stats_Text", stats,
                 new Vector2(10, 0), new Vector2(width - 48, 50), 12.5f, FontStyles.Normal, ColorTextLight,
-                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
+                TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f), statsAnchor, statsAnchor);
 
             // Duty Description
             CreateText(card.transform, "Role_Duty", duty,
@@ -1280,7 +1282,7 @@ namespace TheLastSignal.UI
             BuildSystemStepCard(view.transform, new Vector2(stepSpacing, 0), cardW, 250f,
                 GameLocalization.Text("02. SỬA TRẠM BIẾN ÁP", "02. REPAIR SUBSTATION"), "Icon_System_Substation",
                 GameLocalization.Text(
-                    "Lại gần trạm hỏng và <color=#22C55E><b>BẤM E</b></color>.\n\n<color=#F8FAFC>Thực hiện quy trình sửa điện vào lưới năng lượng.</color>",
+                    "Lại gần trạm hỏng và <color=#22C55E><b>GIỮ E</b></color>.\n\n<color=#F8FAFC>Thực hiện quy trình sửa điện vào lưới năng lượng.</color>",
                     "Approach damaged substation and <color=#22C55E><b>HOLD E</b></color>.\n\n<color=#F8FAFC>Channels electrical repairs into the ship grid.</color>"));
 
             // Connector Arrow 2
@@ -1477,11 +1479,11 @@ namespace TheLastSignal.UI
             tsImg.color = accentColor;
 
             CreateText(box.transform, "Title", title,
-                new Vector2(6, -8), new Vector2(width - 12, 18), 12f, FontStyles.Bold, accentColor,
+                new Vector2(6, -13), new Vector2(width - 12, 18), 12f, FontStyles.Bold, accentColor,
                 TextAlignmentOptions.Center, new Vector2(0, 0.5f));
 
             CreateText(box.transform, "Sub", sub,
-                new Vector2(6, -26), new Vector2(width - 12, 20), 11f, FontStyles.Normal, ColorTextMuted,
+                new Vector2(6, -34), new Vector2(width - 12, 20), 11f, FontStyles.Normal, ColorTextMuted,
                 TextAlignmentOptions.Center, new Vector2(0, 0.5f));
         }
 
@@ -1538,19 +1540,19 @@ namespace TheLastSignal.UI
             // 3 Horizontal Phase Banners (Height: 90px each, Spacing: 104px)
             BuildPhaseTimelineCard(view.transform, new Vector2(0, 0),
                 GameLocalization.Text("GIAI ĐOẠN 01  —  TẬP HỢP & QUÉT HÀNH LANG", "PHASE 01  —  CREW MUSTER & CORRIDOR SWEEP"), "Icon_Control_Interact",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Khoang ngủ  >>  Trạm Chỉ Huy  >>  Hành lang Đông</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Bedroom Pods  >>  Orientation Terminal  >>  East Passage</color>"),
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Khoang ngủ -> Trạm Chỉ Huy -> Hành lang Đông</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Bedroom Pods -> Orientation Terminal -> East Passage</color>"),
                 GameLocalization.Text("Thức dậy từ khoang ngủ. Xem vai trò tại trạm, kiểm tra trang bị và tiến ra hành lang.", "Awaken in cryo-pods. Assign crew roles at Terminal, grab gear, and clear corridor sweep routes."),
                 ColorCyan);
 
             BuildPhaseTimelineCard(view.transform, new Vector2(0, -104),
                 GameLocalization.Text("GIAI ĐOẠN 02  —  SỬA TRẠM & KÍCH HOẠT LÒ PHẢN ỨNG", "PHASE 02  —  POWER RELAYS & REACTOR OVERRIDE"), "Icon_System_Substation",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Các Trạm Biến Áp  >>  Buồng Lò  >>  Bảng Điều Khiển</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Substations  >>  Reactor Chamber  >>  Core Console</color>"),
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Các Trạm Biến Áp -> Buồng Lò -> Bảng Điều Khiển</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Substations -> Reactor Chamber -> Core Console</color>"),
                 GameLocalization.Text("Khôi phục các trạm điện, tiến xuống buồng Lò Phản Ứng và bấm [E] kích hoạt quá tải.", "Restore power relays, advance to the Reactor Chamber, and press [E] to engage reactor core override."),
                 ColorAmber);
 
             BuildPhaseTimelineCard(view.transform, new Vector2(0, -208),
                 GameLocalization.Text("GIAI ĐOẠN 03  —  RÚT LUI KHẨN CẤP VỀ LỐI THOÁT", "PHASE 03  —  EMERGENCY AIRLOCK EXTRACTION"), "Icon_Evacuation_Airlock",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Reactor Core  >>  Hành lang chính  >>  Vùng Thoát Hiểm</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Reactor Core  >>  South Corridor  >>  Emergency Airlock</color>"),
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Lò Phản Ứng -> Hành lang chính -> Vùng Thoát Hiểm</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Reactor Core -> South Corridor -> Emergency Airlock</color>"),
                 GameLocalization.Text("Chạy về vùng thoát hiểm cùng đồng đội trước khi đồng hồ nổ Lò Phản Ứng về 0!", "Run back to the extraction zone before the reactor meltdown timer expires!"),
                 ColorGreen);
 

@@ -812,16 +812,22 @@ namespace TheLastSignal.UI.Tasks
                     ch1.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFA026>[~] CH-1: SÓNG MANG ĐÍCH</color>", "<color=#FFA026>[~] CH-1: TARGET CARRIER</color>");
                 if (scope.Find("Ch2Label")?.TryGetComponent(out TextMeshProUGUI ch2) == true)
                     ch2.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>[~] CH-2: MÁY DÒ CỤC BỘ</color>", "<color=#00E5FF>[~] CH-2: LOCAL TUNER</color>");
+                if (scope.Find("ScopeDivLabel")?.TryGetComponent(out TextMeshProUGUI sdiv) == true)
+                    sdiv.text = TheLastSignal.Core.GameLocalization.Text("100 mV / Ô  --  1.0 ms / Ô  --  TẢI 50 OHM", "100 mV / DIV  --  1.0 ms / DIV  --  50 OHM LOAD");
             }
-            Transform bay = box.Find("ControlBay");
+            Transform bay = box.Find("ControlsBay");
             if (bay != null)
             {
                 if (bay.Find("FrequencyPod/PodHeader")?.TryGetComponent(out TextMeshProUGUI fp) == true)
                     fp.text = TheLastSignal.Core.GameLocalization.Text("CHỈNH TẦN SỐ [A / D]", "FREQUENCY TUNING [A / D]");
+                if (bay.Find("FrequencyPod/SubHint")?.TryGetComponent(out TextMeshProUGUI fsh) == true)
+                    fsh.text = TheLastSignal.Core.GameLocalization.Text("DẢI: 0.50 - 4.00 kHz", "RANGE: 0.50 - 4.00 kHz");
                 if (bay.Find("SignalLockPod/PodHeader")?.TryGetComponent(out TextMeshProUGUI lp) == true)
                     lp.text = TheLastSignal.Core.GameLocalization.Text("KHÓA ĐỒNG BỘ SÓNG", "CARRIER SYNC LOCK");
                 if (bay.Find("AmplitudePod/PodHeader")?.TryGetComponent(out TextMeshProUGUI ap) == true)
                     ap.text = TheLastSignal.Core.GameLocalization.Text("CHỈNH BIÊN ĐỘ [W / S]", "AMPLITUDE TUNING [W / S]");
+                if (bay.Find("AmplitudePod/SubHint")?.TryGetComponent(out TextMeshProUGUI ash) == true)
+                    ash.text = TheLastSignal.Core.GameLocalization.Text("DẢI: 0.10 - 1.00 V", "RANGE: 0.10 - 1.00 V");
             }
         }
 
@@ -989,8 +995,8 @@ namespace TheLastSignal.UI.Tasks
             sdivRect.anchoredPosition = new Vector2(0, -122);
             sdivRect.sizeDelta = new Vector2(400, 20);
             TextMeshProUGUI sdivTxt = scopeDivGo.GetComponent<TextMeshProUGUI>();
-            sdivTxt.text = "100 mV / DIV  --  1.0 ms / DIV  --  50 OHM LOAD";
-            sdivTxt.fontSize = 11;
+            sdivTxt.text = TheLastSignal.Core.GameLocalization.Text("100 mV / Ô  --  1.0 ms / Ô  --  TẢI 50 OHM", "100 mV / DIV  --  1.0 ms / DIV  --  50 OHM LOAD");
+            sdivTxt.fontSize = 11.5f;
             sdivTxt.alignment = TextAlignmentOptions.Center;
             sdivTxt.color = new Color(0f, 0.9f, 1f, 0.35f);
 
@@ -1095,10 +1101,10 @@ namespace TheLastSignal.UI.Tasks
             statGo.transform.SetParent(lockPod.transform, false);
             RectTransform statRect = statGo.GetComponent<RectTransform>();
             statRect.anchoredPosition = new Vector2(0, -48);
-            statRect.sizeDelta = new Vector2(250, 24);
+            statRect.sizeDelta = new Vector2(260, 36);
             TextMeshProUGUI statTxt = statGo.GetComponent<TextMeshProUGUI>();
             statTxt.text = TheLastSignal.Core.GameLocalization.Text("ĐANG DÒ SÓNG RF...", "SEEKING RF CARRIER...");
-            statTxt.fontSize = 11;
+            statTxt.fontSize = 11.5f;
             statTxt.fontStyle = FontStyles.Bold;
             statTxt.alignment = TextAlignmentOptions.Center;
             statTxt.color = new Color(0.65f, 0.75f, 0.85f, 1f);
@@ -1119,6 +1125,7 @@ namespace TheLastSignal.UI.Tasks
                              ampSlider, ampReadout, ampMinus, ampPlus,
                              gfillImg, pctTxt, statTxt, leds);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             return taskUI;
         }
 
@@ -1190,10 +1197,10 @@ namespace TheLastSignal.UI.Tasks
             hGo.transform.SetParent(parent, false);
             RectTransform hr = hGo.GetComponent<RectTransform>();
             hr.anchoredPosition = pos;
-            hr.sizeDelta = new Vector2(200, 16);
+            hr.sizeDelta = new Vector2(220, 20);
             TextMeshProUGUI ht = hGo.GetComponent<TextMeshProUGUI>();
             ht.text = hint;
-            ht.fontSize = 10;
+            ht.fontSize = 11.5f;
             ht.alignment = TextAlignmentOptions.Center;
             ht.color = new Color(0.45f, 0.55f, 0.65f, 1f);
         }

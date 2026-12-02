@@ -180,7 +180,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 int sec = Mathf.CeilToInt(currentPowerTimer);
                 return TheLastSignal.Core.GameLocalization.Text(
-                    $"[E] Lưới điện đang bật ({sec}s) | Quái vật [E]: Đập phá",
+                    $"[E] Lưới điện đang bật ({sec}s) | Thực Thể [E]: Phá hủy",
                     $"[E] Grid Powered ({sec}s) | Shade [E]: Sabotage");
             }
         }
