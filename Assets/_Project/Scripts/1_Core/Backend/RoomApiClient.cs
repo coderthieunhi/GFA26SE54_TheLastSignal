@@ -61,17 +61,15 @@ namespace TheLastSignal.Core.Backend
         }
 
         /// <summary>
-        /// Lấy chi tiết thông tin phòng: GET /api/rooms/{roomCode}?playerId=...
-        /// TLS-E03-S05: playerId is required to get this caller's own yourJoinToken back once the match
-        /// has started - the backend never returns it without a recognized playerId (see RoomDto.yourJoinToken).
+        /// Lấy chi tiết thông tin phòng: GET /api/rooms/{roomCode}
+        /// WF-01 F-01 RF-01: the caller's own identity (and so their own yourJoinToken once the match
+        /// has started) is now resolved server-side from the JWT (Authorization header), not a
+        /// client-supplied playerId query param - that param used to let anyone read anyone else's
+        /// join token by just passing a different id.
         /// </summary>
-        public async Task<RoomDto> GetRoomAsync(string roomCode, string playerId = null)
+        public async Task<RoomDto> GetRoomAsync(string roomCode)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}";
-            if (!string.IsNullOrEmpty(playerId))
-            {
-                url += $"?playerId={Uri.EscapeDataString(playerId)}";
-            }
             RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "GET", null);
             return response.data;
         }
@@ -79,33 +77,40 @@ namespace TheLastSignal.Core.Backend
         /// <summary>
         /// Bật/Tắt trạng thái Sẵn sàng: PUT /api/rooms/{roomCode}/ready?ready=true/false
         /// </summary>
-        public async Task<RoomDto> ToggleReadyAsync(string roomCode, string playerId, bool ready)
+        public async Task<RoomDto> ToggleReadyAsync(string roomCode, bool ready)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/ready?ready={(ready ? "true" : "false")}";
-            string body = JsonUtility.ToJson(new PlayerActionRequest { playerId = playerId });
-            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "PUT", body);
+            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "PUT", null);
             return response.data;
         }
 
         /// <summary>
         /// Rời khỏi phòng: POST /api/rooms/{roomCode}/leave
         /// </summary>
-        public async Task<RoomDto> LeaveRoomAsync(string roomCode, string playerId)
+        public async Task<RoomDto> LeaveRoomAsync(string roomCode)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/leave";
-            string body = JsonUtility.ToJson(new PlayerActionRequest { playerId = playerId });
-            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "POST", body);
+            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "POST", null);
             return response.data;
         }
 
         /// <summary>
         /// Bắt đầu trận đấu (Chỉ Host): POST /api/rooms/{roomCode}/start
         /// </summary>
-        public async Task<GameSessionDto> StartRoomAsync(string roomCode, string playerId)
+        public async Task<GameSessionDto> StartRoomAsync(string roomCode)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/start";
-            string body = JsonUtility.ToJson(new PlayerActionRequest { playerId = playerId });
-            SessionApiResponse response = await SendRequestAsync<SessionApiResponse>(url, "POST", body);
+            SessionApiResponse response = await SendRequestAsync<SessionApiResponse>(url, "POST", null);
+            return response.data;
+        }
+
+        /// <summary>
+        /// Kick một người chơi khỏi phòng (Chỉ Host): POST /api/rooms/{roomCode}/kick/{targetPlayerId}
+        /// </summary>
+        public async Task<RoomDto> KickPlayerAsync(string roomCode, string targetPlayerId)
+        {
+            string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/kick/{Uri.EscapeDataString(targetPlayerId)}";
+            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "POST", null);
             return response.data;
         }
 
@@ -119,6 +124,10 @@ namespace TheLastSignal.Core.Backend
             }
             request.downloadHandler = new DownloadHandlerBuffer();
             request.SetRequestHeader("Content-Type", "application/json");
+            if (!string.IsNullOrEmpty(AuthSession.Token))
+            {
+                request.SetRequestHeader("Authorization", "Bearer " + AuthSession.Token);
+            }
             request.timeout = timeoutSeconds;
 
             UnityWebRequestAsyncOperation operation = request.SendWebRequest();
@@ -188,6 +197,8 @@ namespace TheLastSignal.Core.Backend
 
             switch (statusCode)
             {
+                case 401:
+                    return "Vui lòng đăng nhập trước khi thực hiện thao tác này.";
                 case 404:
                     return "Mã phòng không tồn tại hoặc phòng đã bị đóng.";
                 case 409:

@@ -103,11 +103,22 @@ namespace TheLastSignal.Core.Backend
 
         private void OnApplicationQuit()
         {
-            if (IsInRoom && !string.IsNullOrEmpty(LocalPlayerId))
+            if (IsInRoom)
             {
                 // Đồng bộ hủy phòng nhanh khi tắt game
-                _ = apiClient.LeaveRoomAsync(CurrentRoomCode, LocalPlayerId);
+                _ = apiClient.LeaveRoomAsync(CurrentRoomCode);
             }
+        }
+
+        /// <summary>
+        /// WF-01 F-01 RF-01: must be logged in (AuthSession.IsLoggedIn) before any room call - every
+        /// /api/rooms/** endpoint now requires a JWT (see RoomApiClient's Authorization header).
+        /// </summary>
+        private bool RequireLoggedIn()
+        {
+            if (AuthSession.IsLoggedIn) return true;
+            OnError?.Invoke("Vui lòng đăng nhập trước khi tạo hoặc vào phòng.");
+            return false;
         }
 
         /// <summary>
@@ -115,6 +126,8 @@ namespace TheLastSignal.Core.Backend
         /// </summary>
         public async Task<bool> CreateRoomAsync(string displayName)
         {
+            if (!RequireLoggedIn()) return false;
+
             if (string.IsNullOrWhiteSpace(displayName))
             {
                 OnError?.Invoke("Vui lòng nhập tên người chơi.");
@@ -127,7 +140,7 @@ namespace TheLastSignal.Core.Backend
                 RoomDto room = await apiClient.CreateRoomAsync(LocalDisplayName);
 
                 CurrentRoom = room;
-                LocalPlayerId = !string.IsNullOrEmpty(room.assignedPlayerId) ? room.assignedPlayerId : room.hostPlayerId;
+                LocalPlayerId = AuthSession.PlayerId;
                 isStartingMatch = false;
 
                 Debug.Log($"[RoomManager] Tạo phòng thành công! Mã phòng: {CurrentRoomCode}, HostPlayerId: {LocalPlayerId}");
@@ -155,6 +168,8 @@ namespace TheLastSignal.Core.Backend
         /// </summary>
         public async Task<bool> JoinRoomAsync(string roomCode, string displayName)
         {
+            if (!RequireLoggedIn()) return false;
+
             if (string.IsNullOrWhiteSpace(displayName))
             {
                 OnError?.Invoke("Vui lòng nhập tên người chơi.");
@@ -175,14 +190,7 @@ namespace TheLastSignal.Core.Backend
                 RoomDto room = await apiClient.JoinRoomAsync(cleanCode, LocalDisplayName);
 
                 CurrentRoom = room;
-                LocalPlayerId = room.assignedPlayerId;
-
-                // Nếu backend không trả assignedPlayerId, tìm trong danh sách theo tên
-                if (string.IsNullOrEmpty(LocalPlayerId) && room.players != null)
-                {
-                    PlayerDto found = room.players.Find(p => string.Equals(p.displayName, LocalDisplayName, StringComparison.OrdinalIgnoreCase));
-                    if (found != null) LocalPlayerId = found.playerId;
-                }
+                LocalPlayerId = AuthSession.PlayerId;
 
                 isStartingMatch = false;
                 Debug.Log($"[RoomManager] Tham gia phòng {cleanCode} thành công! PlayerId: {LocalPlayerId}");
@@ -206,11 +214,49 @@ namespace TheLastSignal.Core.Backend
         }
 
         /// <summary>
+        /// WF-01 F-03: matchmaking auto-forms a room server-side (all 4 players already joined) and
+        /// just hands the client a roomCode - this attaches the EXISTING room-lobby flow (same polling,
+        /// same RoomLobbyUI room panel, same ready/start) to that room, since the player is already a
+        /// member and doesn't call CreateRoom/JoinRoom at all.
+        /// </summary>
+        public async Task<bool> AttachToMatchedRoomAsync(string roomCode)
+        {
+            if (!RequireLoggedIn()) return false;
+
+            try
+            {
+                LocalPlayerId = AuthSession.PlayerId;
+                RoomDto room = await apiClient.GetRoomAsync(roomCode);
+
+                CurrentRoom = room;
+                isStartingMatch = false;
+
+                Debug.Log($"[RoomManager] Đã vào phòng ghép trận {roomCode} thành công!");
+                OnRoomJoined?.Invoke(CurrentRoom);
+
+                StartPolling();
+                return true;
+            }
+            catch (RoomApiException ex)
+            {
+                Debug.LogWarning($"[RoomManager] Không thể vào phòng ghép trận: {ex.Message}");
+                OnError?.Invoke(ex.Message);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[RoomManager] Lỗi hệ thống khi vào phòng ghép trận: {ex.Message}");
+                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Bật/Tắt trạng thái Sẵn sàng của người chơi cục bộ.
         /// </summary>
         public async Task<bool> ToggleReadyAsync()
         {
-            if (!IsInRoom || string.IsNullOrEmpty(LocalPlayerId))
+            if (!IsInRoom)
             {
                 OnError?.Invoke("Bạn hiện chưa ở trong phòng.");
                 return false;
@@ -220,7 +266,7 @@ namespace TheLastSignal.Core.Backend
 
             try
             {
-                RoomDto updated = await apiClient.ToggleReadyAsync(CurrentRoomCode, LocalPlayerId, newReadyState);
+                RoomDto updated = await apiClient.ToggleReadyAsync(CurrentRoomCode, newReadyState);
                 CurrentRoom = updated;
                 OnRoomUpdated?.Invoke(CurrentRoom);
                 return true;
@@ -241,7 +287,6 @@ namespace TheLastSignal.Core.Backend
 
             StopPolling();
             string codeToLeave = CurrentRoomCode;
-            string idToLeave = LocalPlayerId;
 
             CurrentRoom = null;
             LocalPlayerId = null;
@@ -249,15 +294,40 @@ namespace TheLastSignal.Core.Backend
 
             try
             {
-                if (!string.IsNullOrEmpty(codeToLeave) && !string.IsNullOrEmpty(idToLeave))
+                if (!string.IsNullOrEmpty(codeToLeave))
                 {
-                    await apiClient.LeaveRoomAsync(codeToLeave, idToLeave);
+                    await apiClient.LeaveRoomAsync(codeToLeave);
                 }
                 return true;
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[RoomManager] Lỗi khi rời phòng: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Kick một người chơi khác khỏi phòng (Chỉ dành cho Host).
+        /// </summary>
+        public async Task<bool> KickPlayerAsync(string targetPlayerId)
+        {
+            if (!IsInRoom || !IsHost)
+            {
+                OnError?.Invoke("Chỉ có Chủ phòng mới có quyền Kick người chơi.");
+                return false;
+            }
+
+            try
+            {
+                RoomDto updated = await apiClient.KickPlayerAsync(CurrentRoomCode, targetPlayerId);
+                CurrentRoom = updated;
+                OnRoomUpdated?.Invoke(CurrentRoom);
+                return true;
+            }
+            catch (RoomApiException ex)
+            {
+                OnError?.Invoke(ex.Message);
                 return false;
             }
         }
@@ -276,7 +346,7 @@ namespace TheLastSignal.Core.Backend
             try
             {
                 isStartingMatch = true;
-                GameSessionDto session = await apiClient.StartRoomAsync(CurrentRoomCode, LocalPlayerId);
+                GameSessionDto session = await apiClient.StartRoomAsync(CurrentRoomCode);
 
                 if (CurrentRoom != null)
                 {
@@ -332,7 +402,7 @@ namespace TheLastSignal.Core.Backend
 
                 if (!IsInRoom || isStartingMatch) break;
 
-                Task<RoomDto> task = apiClient.GetRoomAsync(CurrentRoomCode, LocalPlayerId);
+                Task<RoomDto> task = apiClient.GetRoomAsync(CurrentRoomCode);
                 while (!task.IsCompleted)
                 {
                     yield return null;
@@ -376,6 +446,21 @@ namespace TheLastSignal.Core.Backend
                     isStartingMatch = true;
                     StopPolling();
                     OnMatchStarting?.Invoke(freshRoom);
+                    yield break;
+                }
+
+                // WF-01 F-01: nếu mình không còn trong danh sách người chơi của phòng (còn WAITING,
+                // nên không phải do trận đấu kết thúc) - Host đã kick mình.
+                bool stillInRoom = freshRoom.players != null &&
+                    freshRoom.players.Exists(p => string.Equals(p.playerId, LocalPlayerId, StringComparison.OrdinalIgnoreCase));
+                if (!stillInRoom)
+                {
+                    Debug.LogWarning("[RoomManager] Bạn đã bị kick khỏi phòng.");
+                    StopPolling();
+                    CurrentRoom = null;
+                    LocalPlayerId = null;
+                    OnError?.Invoke("Bạn đã bị kick khỏi phòng bởi Chủ phòng.");
+                    OnRoomLeft?.Invoke();
                     yield break;
                 }
 
