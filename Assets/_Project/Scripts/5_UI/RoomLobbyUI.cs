@@ -568,12 +568,12 @@ namespace TheLastSignal.UI
             string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
             if (string.IsNullOrEmpty(displayName))
             {
-                ShowErrorMessage("Vui lòng nhập tên người chơi trước khi tạo phòng.");
+                ShowErrorMessage(L("Vui lòng nhập tên người chơi trước khi tạo phòng.", "Please enter a display name before creating a room."));
                 return;
             }
 
             SaveDisplayName(displayName);
-            SetBusy(true, "Đang khởi tạo phòng mới...");
+            SetBusy(true, L("Đang khởi tạo phòng mới...", "Creating room..."));
 
             bool success = await roomManager.CreateRoomAsync(displayName);
             if (!success)
@@ -596,18 +596,18 @@ namespace TheLastSignal.UI
 
             if (string.IsNullOrEmpty(displayName))
             {
-                ShowErrorMessage("Vui lòng nhập tên người chơi trước khi vào phòng.");
+                ShowErrorMessage(L("Vui lòng nhập tên người chơi trước khi vào phòng.", "Please enter a display name before joining."));
                 return;
             }
 
             if (string.IsNullOrEmpty(roomCode) || roomCode.Length != 6)
             {
-                ShowErrorMessage("Mã phòng phải gồm đúng 6 ký tự.");
+                ShowErrorMessage(L("Mã phòng phải gồm đúng 6 ký tự.", "Room code must be exactly 6 characters."));
                 return;
             }
 
             SaveDisplayName(displayName);
-            SetBusy(true, $"Đang tham gia phòng {roomCode}...");
+            SetBusy(true, L($"Đang tham gia phòng {roomCode}...", $"Joining room {roomCode}..."));
 
             bool success = await roomManager.JoinRoomAsync(roomCode, displayName);
             if (!success)
@@ -620,7 +620,7 @@ namespace TheLastSignal.UI
         {
             if (isBusy || !roomManager.IsInRoom) return;
 
-            SetBusy(true, "Đang cập nhật trạng thái...");
+            SetBusy(true, L("Đang cập nhật trạng thái...", "Updating ready status..."));
             await roomManager.ToggleReadyAsync();
             SetBusy(false);
         }
@@ -629,7 +629,7 @@ namespace TheLastSignal.UI
         {
             if (isBusy || !roomManager.IsInRoom || !roomManager.IsHost) return;
 
-            SetBusy(true, "Đang khởi động trận đấu...");
+            SetBusy(true, L("Đang khởi động trận đấu...", "Starting match..."));
             bool success = await roomManager.StartRoomAsync();
             if (!success)
             {
@@ -641,7 +641,7 @@ namespace TheLastSignal.UI
         {
             if (isBusy) return;
 
-            SetBusy(true, "Đang rời phòng...");
+            SetBusy(true, L("Đang rời phòng...", "Leaving room..."));
             await roomManager.LeaveRoomAsync();
             SetBusy(false);
         }
@@ -663,7 +663,7 @@ namespace TheLastSignal.UI
             if (copyButtonText != null)
             {
                 string original = copyButtonText.text;
-                copyButtonText.text = "Đã chép!";
+                copyButtonText.text = L("Đã chép!", "Copied!");
                 yield return new WaitForSeconds(2f);
                 copyButtonText.text = original;
             }
@@ -685,7 +685,7 @@ namespace TheLastSignal.UI
 
         private void HandleMatchStarting(RoomDto room)
         {
-            SetBusy(true, "Trận đấu đang bắt đầu! Đang kết nối vào máy chủ...");
+            SetBusy(true, L("Trận đấu đang bắt đầu! Đang kết nối vào máy chủ...", "Match starting! Connecting to game server..."));
 
             string host = !string.IsNullOrEmpty(room.serverHost) ? room.serverHost : "127.0.0.1";
             ushort port = (ushort)(room.serverPort > 0 ? room.serverPort : 7777);
@@ -695,7 +695,7 @@ namespace TheLastSignal.UI
             if (string.IsNullOrEmpty(room.yourJoinToken))
             {
                 Debug.LogError("[RoomLobbyUI] yourJoinToken is missing - cannot connect without a real join token.");
-                ShowErrorMessage("Không nhận được mã kết nối (join token) từ máy chủ. Vui lòng thử lại.");
+                ShowErrorMessage(L("Không nhận được mã kết nối (join token) từ máy chủ. Vui lòng thử lại.", "Did not receive join token from server. Please try again."));
                 SetBusy(false);
                 return;
             }
@@ -707,7 +707,7 @@ namespace TheLastSignal.UI
                 bool started = networkManagerExt.ConnectDirect(host, port, tokenBytes);
                 if (!started)
                 {
-                    ShowErrorMessage($"Không thể kích hoạt kết nối tới {host}:{port}.");
+                    ShowErrorMessage(L($"Không thể kích hoạt kết nối tới {host}:{port}.", $"Failed to start connection to {host}:{port}."));
                     SetBusy(false);
                 }
             }
@@ -748,7 +748,7 @@ namespace TheLastSignal.UI
 
             Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId}");
             gameObject.SetActive(true);
-            ShowErrorMessage("Đã mất kết nối tới máy chủ trận đấu.");
+            ShowErrorMessage(L("Đã mất kết nối tới máy chủ trận đấu.", "Disconnected from game server."));
             SetBusy(false);
         }
 
@@ -950,18 +950,18 @@ namespace TheLastSignal.UI
             {
                 string roleName = selectedSoloRole switch
                 {
-                    SurvivorRole.Engineer => "Kỹ Sư",
+                    SurvivorRole.Engineer => L("Kỹ Sư", "Engineer"),
                     SurvivorRole.DroneOperator => "Drone",
-                    SurvivorRole.Logistics => "Hậu Cần (EMP)",
-                    _ => "Ngẫu nhiên"
+                    SurvivorRole.Logistics => L("Hậu Cần (EMP)", "Logistics (EMP)"),
+                    _ => L("Ngẫu nhiên", "Random")
                 };
                 string diffName = selectedSoloDifficulty switch
                 {
-                    SoloDifficulty.Easy => "Dễ",
-                    SoloDifficulty.Hard => "Khó",
-                    _ => "Vừa"
+                    SoloDifficulty.Easy => L("Dễ", "Easy"),
+                    SoloDifficulty.Hard => L("Khó", "Hard"),
+                    _ => L("Vừa", "Normal")
                 };
-                soloBtnSubtitleText.text = $"Thiết lập: {roleName} • {diffName}  //  Xuất kích";
+                soloBtnSubtitleText.text = L($"Thiết lập: {roleName} • {diffName}  //  Xuất kích", $"Setup: {roleName} • {diffName}  //  Deploy");
             }
 
             RefreshQuickMuteUi();
@@ -972,7 +972,9 @@ namespace TheLastSignal.UI
             bool isMuted = backdropAudio != null && backdropAudio.IsMuted;
             if (quickMuteBtnText != null)
             {
-                quickMuteBtnText.text = isMuted ? "ÂM THANH: TẮT" : "ÂM THANH: BẬT";
+                quickMuteBtnText.text = isMuted
+                    ? L("ÂM THANH: TẮT", "AUDIO: OFF")
+                    : L("ÂM THANH: BẬT", "AUDIO: ON");
                 quickMuteBtnText.color = isMuted
                     ? new Color(0.94f, 0.44f, 0.46f, 0.96f)
                     : new Color(0.86f, 0.91f, 0.96f, 0.96f);
@@ -1047,7 +1049,7 @@ namespace TheLastSignal.UI
             int count = room.players != null ? room.players.Count : 0;
             if (playerCountText != null)
             {
-                playerCountText.text = $"Thành viên trong phòng: {count}/{room.maxPlayers}";
+                playerCountText.text = L($"Thành viên trong phòng: {count}/{room.maxPlayers}", $"Crew in Room: {count}/{room.maxPlayers}");
             }
 
             // Cập nhật danh sách người chơi
@@ -1068,7 +1070,7 @@ namespace TheLastSignal.UI
             if (readyButtonText != null)
             {
                 bool isReady = roomManager.LocalPlayerIsReady;
-                readyButtonText.text = isReady ? "HỦY SẴN SÀNG" : "SẴN SÀNG";
+                readyButtonText.text = isReady ? L("HỦY SẴN SÀNG", "CANCEL READY") : L("SẴN SÀNG", "READY");
                 if (readyButton != null && readyButtonBg != null)
                 {
                     ApplyButtonTint(readyButton, readyButtonBg, isReady
@@ -1090,7 +1092,7 @@ namespace TheLastSignal.UI
 
                     if (startButtonText != null)
                     {
-                        startButtonText.text = allReady ? "BẮT ĐẦU TRẬN" : "CHỜ SẴN SÀNG...";
+                        startButtonText.text = allReady ? L("BẮT ĐẦU TRẬN", "START MATCH") : L("CHỜ SẴN SÀNG...", "WAITING...");
                     }
                 }
             }
@@ -1148,19 +1150,19 @@ namespace TheLastSignal.UI
                 : new Color(0.42f, 0.49f, 0.58f, 1f);
 
             // Tên người chơi
-            string nameStr = isLocal ? $"{p.displayName} (Bạn)" : p.displayName;
+            string nameStr = isLocal ? L($"{p.displayName} (Bạn)", $"{p.displayName} (You)") : p.displayName;
             TextMeshProUGUI nameLbl = CreateLabel(row.transform, nameStr, 0f,
                 isLocal ? new Color(0.98f, 0.68f, 0.70f, 1f) : new Color(0.92f, 0.95f, 0.98f, 1f),
                 15f, isLocal ? FontStyles.Bold : FontStyles.Normal);
             SetFlexibleWidth(nameLbl.gameObject, 1f);
 
             // Badge Host
-            string hostBadge = p.isHost ? "[CHỦ PHÒNG]" : string.Empty;
+            string hostBadge = p.isHost ? L("[CHỦ PHÒNG]", "[HOST]") : string.Empty;
             CreateLabel(row.transform, hostBadge, 108f, new Color(0.98f, 0.76f, 0.22f, 1f),
                 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
 
             // Trạng thái Ready
-            string readyStr = p.isReady ? "SẴN SÀNG" : "CHỜ...";
+            string readyStr = p.isReady ? L("SẴN SÀNG", "READY") : L("CHỜ...", "WAIT...");
             Color readyColor = p.isReady
                 ? new Color(0.25f, 0.88f, 0.50f, 1f)
                 : new Color(0.56f, 0.64f, 0.73f, 1f);
@@ -1283,7 +1285,7 @@ namespace TheLastSignal.UI
 
             if (serverSummaryText != null)
             {
-                serverSummaryText.text = $"Máy chủ: {currentUrl}";
+                serverSummaryText.text = L($"Máy chủ: {currentUrl}", $"Server: {currentUrl}");
             }
 
             if (mainFooterText != null)
@@ -1303,7 +1305,7 @@ namespace TheLastSignal.UI
             {
                 hostLabel = parsed.Authority;
             }
-            return $"BUILD v0.1   |   MÁY CHỦ [{modeTag}]: {hostLabel}";
+            return L($"BUILD v0.1   |   MÁY CHỦ [{modeTag}]: {hostLabel}", $"BUILD v0.1   |   SERVER [{modeTag}]: {hostLabel}");
         }
 
         private void ToggleServerSettingsDrawer()
@@ -1315,7 +1317,7 @@ namespace TheLastSignal.UI
 
             if (serverToggleBtnText != null)
             {
-                serverToggleBtnText.text = nextState ? "Thu gọn" : "Đổi Server";
+                serverToggleBtnText.text = nextState ? L("Thu gọn", "Collapse") : L("Đổi Server", "Change Server");
             }
 
             if (menuPanel != null)
@@ -1445,7 +1447,7 @@ namespace TheLastSignal.UI
             });
             joinCodeInputField.onSubmit.AddListener(_ => OnJoinRoomClicked());
 
-            joinRoomButton = CreateStyledButton(joinRow.transform, "VÀO PHÒNG",
+            joinRoomButton = CreateStyledButton(joinRow.transform, L("VÀO PHÒNG", "JOIN ROOM"),
                 new Color(0.14f, 0.36f, 0.28f, 1f), 175f, 42f, 15f);
             joinRoomButton.onClick.AddListener(OnJoinRoomClicked);
 
@@ -1464,11 +1466,11 @@ namespace TheLastSignal.UI
             summaryLayout.childForceExpandHeight = false;
             summaryLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            serverSummaryText = CreateLabel(serverSummaryRow.transform, "Máy chủ: http://localhost:8080", 0f,
+            serverSummaryText = CreateLabel(serverSummaryRow.transform, L("Máy chủ: http://localhost:8080", "Server: http://localhost:8080"), 0f,
                 textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 24f);
             SetFlexibleWidth(serverSummaryText.gameObject, 1f);
 
-            Button toggleServerBtn = CreateStyledButton(serverSummaryRow.transform, "Đổi Server",
+            Button toggleServerBtn = CreateStyledButton(serverSummaryRow.transform, L("Đổi Server", "Change Server"),
                 new Color(0.10f, 0.13f, 0.19f, 1f), 115f, 28f, 12f);
             serverToggleBtnText = toggleServerBtn.GetComponentInChildren<TextMeshProUGUI>();
             toggleServerBtn.onClick.AddListener(ToggleServerSettingsDrawer);
@@ -1477,7 +1479,7 @@ namespace TheLastSignal.UI
             serverSettingsDrawer = CreateSubCard("ServerSettingsDrawer", menuPanel.transform,
                 new Color(0.025f, 0.030f, 0.044f, 0.96f), borderSubtle, new RectOffset(14, 14, 10, 10), 8f);
 
-            CreateLabel(serverSettingsDrawer.transform, "Địa chỉ Máy chủ Backend (Spring Boot):", 0f,
+            CreateLabel(serverSettingsDrawer.transform, L("Địa chỉ Máy chủ Backend (Spring Boot):", "Backend Server URL (Spring Boot):"), 0f,
                 textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
 
             serverUrlInputField = CreateInputField(serverSettingsDrawer.transform, "http://localhost:8080", 64, 36f);
@@ -1524,7 +1526,7 @@ namespace TheLastSignal.UI
 
             if (legacyLobbyPanel != null)
             {
-                Button switchBtn = CreateStyledButton(menuPanel.transform, "Chuyển sang Direct / Relay Lobby",
+                Button switchBtn = CreateStyledButton(menuPanel.transform, L("Chuyển sang Direct / Relay Lobby", "Switch to Direct / Relay Lobby"),
                     new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 34f, 13f);
                 switchBtn.onClick.AddListener(() =>
                 {
@@ -1532,7 +1534,7 @@ namespace TheLastSignal.UI
                     legacyLobbyPanel.SetActive(true);
                 });
 
-                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, "Mở Phòng Chờ Backend (API Room)",
+                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, L("Mở Phòng Chờ Backend (API Room)", "Open Backend Room Lobby (API)"),
                     new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 34f, 13f);
                 backBtn.onClick.AddListener(() =>
                 {
@@ -1544,7 +1546,7 @@ namespace TheLastSignal.UI
             statusText = CreateLabel(menuPanel.transform, string.Empty, 0f,
                 new Color(1f, 0.82f, 0.32f, 1f), 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
 
-            Button backToMainBtn = CreateStyledButton(menuPanel.transform, "← QUAY LẠI MENU CHÍNH",
+            Button backToMainBtn = CreateStyledButton(menuPanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             backToMainBtn.onClick.AddListener(ShowMainMenuView);
 
@@ -1553,9 +1555,9 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(roomPanel, new RectOffset(28, 28, 24, 22), 12f);
 
             GameObject roomHeader = CreateVerticalBlock("RoomHeader", roomPanel.transform, 4f);
-            CreateLabel(roomHeader.transform, "USS AETHELWULF  //  PHÒNG CHỜ PHI HÀNH ĐOÀN", 0f,
+            CreateLabel(roomHeader.transform, L("USS AETHELWULF  //  PHÒNG CHỜ PHI HÀNH ĐOÀN", "USS AETHELWULF  //  CREW READY ROOM"), 0f,
                 accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(roomHeader.transform, "CHUẨN BỊ XUẤT KÍCH", 0f,
+            CreateLabel(roomHeader.transform, L("CHUẨN BỊ XUẤT KÍCH", "PREPARE FOR DEPLOYMENT"), 0f,
                 textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 28f);
 
             // Thẻ mã phòng nổi bật + nút SAO CHÉP
@@ -1576,16 +1578,16 @@ namespace TheLastSignal.UI
             headerLayout.childForceExpandHeight = false;
             headerLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            CreateLabel(codeCard.transform, "MÃ PHÒNG:", 95f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
+            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 95f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
             roomCodeDisplay = CreateLabel(codeCard.transform, "------", 0f, new Color(0.98f, 0.84f, 0.84f, 1f), 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 34f);
             SetFlexibleWidth(roomCodeDisplay.gameObject, 1f);
 
-            copyCodeButton = CreateStyledButton(codeCard.transform, "SAO CHÉP",
+            copyCodeButton = CreateStyledButton(codeCard.transform, L("SAO CHÉP", "COPY"),
                 new Color(0.11f, 0.14f, 0.20f, 1f), 115f, 36f, 13f);
             copyButtonText = copyCodeButton.GetComponentInChildren<TextMeshProUGUI>();
             copyCodeButton.onClick.AddListener(OnCopyCodeClicked);
 
-            playerCountText = CreateLabel(roomPanel.transform, "Thành viên trong phòng: 1/4", 0f,
+            playerCountText = CreateLabel(roomPanel.transform, L("Thành viên trong phòng: 1/4", "Squad Members: 1/4"), 0f,
                 textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
             // Khung danh sách người chơi
@@ -1620,18 +1622,18 @@ namespace TheLastSignal.UI
             actionsLayout.childForceExpandWidth = true;
             actionsLayout.childForceExpandHeight = false;
 
-            readyButton = CreateStyledButton(actionsRow.transform, "SẴN SÀNG",
+            readyButton = CreateStyledButton(actionsRow.transform, L("SẴN SÀNG", "READY"),
                 new Color(0.14f, 0.36f, 0.28f, 1f), 0f, 44f, 15f);
             readyButtonBg = readyButton.GetComponent<Image>();
             readyButtonText = readyButton.GetComponentInChildren<TextMeshProUGUI>();
             readyButton.onClick.AddListener(OnReadyToggleClicked);
 
-            startMatchButton = CreateStyledButton(actionsRow.transform, "BẮT ĐẦU TRẬN",
+            startMatchButton = CreateStyledButton(actionsRow.transform, L("BẮT ĐẦU TRẬN", "START MATCH"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 44f, 15f);
             startButtonText = startMatchButton.GetComponentInChildren<TextMeshProUGUI>();
             startMatchButton.onClick.AddListener(OnStartMatchClicked);
 
-            leaveButton = CreateStyledButton(roomPanel.transform, "RỜI PHÒNG",
+            leaveButton = CreateStyledButton(roomPanel.transform, L("RỜI PHÒNG", "LEAVE ROOM"),
                 new Color(0.28f, 0.08f, 0.10f, 1f), 0f, 38f, 14f);
             leaveButton.onClick.AddListener(OnLeaveRoomClicked);
 
@@ -2073,7 +2075,7 @@ namespace TheLastSignal.UI
             signalPulseDot.color = crimsonAlert;
             signalPulseDot.raycastTarget = false;
 
-            TextMeshProUGUI beaconLbl = CreateLabel(beaconRow.transform, "USS AETHELWULF  //  TÍN HIỆU KHẨN 142.8 MHz", 0f,
+            TextMeshProUGUI beaconLbl = CreateLabel(beaconRow.transform, L("USS AETHELWULF  //  TÍN HIỆU KHẨN 142.8 MHz", "USS AETHELWULF  //  DISTRESS SIGNAL 142.8 MHz"), 0f,
                 new Color(0.88f, 0.34f, 0.36f, 0.92f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
             beaconLbl.characterSpacing = 1.4f;
             SetFlexibleWidth(beaconLbl.gameObject, 1f);
@@ -2297,7 +2299,8 @@ namespace TheLastSignal.UI
             mainMenuNavButtons.Add(btnQuit);
             WireVerticalNavigation(mainMenuNavButtons);
 
-            // Top-right quick mute/unmute utility toggle
+            // Top-right quick language & mute/unmute utility toggles
+            BuildQuickLanguageControl(mainMenuPanel.transform);
             BuildQuickMuteControl(mainMenuPanel.transform);
 
             // Diegetic Telemetry Footer aligned to 106px grid margins: prominent gameplay controls left, subdued metadata right
@@ -2337,7 +2340,7 @@ namespace TheLastSignal.UI
             fLayout.childForceExpandHeight = false;
 
             TextMeshProUGUI leftFooter = CreateLabel(footerRow.transform,
-                "[↑/↓] Di chuyển   •   [Enter] Chọn   •   [Esc] Thoát", 0f,
+                L("[↑/↓] Di chuyển   •   [Enter] Chọn   •   [Esc] Thoát", "[↑/↓] Navigate   •   [Enter] Select   •   [Esc] Quit"), 0f,
                 new Color(0.84f, 0.89f, 0.94f, 0.95f), 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 26f);
             SetFlexibleWidth(leftFooter.gameObject, 1f);
 
@@ -2490,6 +2493,141 @@ namespace TheLastSignal.UI
             hudStatusPulseDots = new[] { secDot, coreDot };
         }
 
+        private void BuildQuickLanguageControl(Transform parent)
+        {
+            GameObject go = new GameObject("QuickLanguageToggle", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(1f, 1f);
+            rt.anchoredPosition = new Vector2(-304f, -44f);
+            rt.sizeDelta = new Vector2(158f, 38f);
+
+            Color plateIdle = new Color(0.028f, 0.035f, 0.048f, 0.74f);
+            Color plateHover = new Color(0.052f, 0.066f, 0.088f, 0.84f);
+            Color barIdle = new Color(0.24f, 0.72f, 0.88f, 0.85f);
+            Color barHover = new Color(0.40f, 0.82f, 0.94f, 0.96f);
+            Color borderIdle = new Color(0.38f, 0.48f, 0.58f, 0.24f);
+            Color borderHover = new Color(0.42f, 0.74f, 0.88f, 0.62f);
+
+            Image basePlate = go.GetComponent<Image>();
+            basePlate.sprite = EnsureHorrorButtonPlateSprite();
+            basePlate.type = Image.Type.Simple;
+            basePlate.color = plateIdle;
+
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = basePlate;
+            btn.transition = Selectable.Transition.None;
+            Navigation nav = btn.navigation;
+            nav.mode = Navigation.Mode.None;
+            btn.navigation = nav;
+
+            GameObject sweepGo = new GameObject("HoverSweep", typeof(RectTransform), typeof(Image));
+            sweepGo.transform.SetParent(go.transform, false);
+            RectTransform swRt = sweepGo.GetComponent<RectTransform>();
+            swRt.anchorMin = Vector2.zero;
+            swRt.anchorMax = Vector2.one;
+            swRt.offsetMin = Vector2.zero;
+            swRt.offsetMax = Vector2.zero;
+            Image sweepImg = sweepGo.GetComponent<Image>();
+            sweepImg.sprite = EnsureHorrorHoverSweepSprite();
+            sweepImg.type = Image.Type.Simple;
+            sweepImg.color = new Color(barHover.r * 0.28f, barHover.g * 0.36f, barHover.b * 0.44f, 0f);
+            sweepImg.raycastTarget = false;
+
+            GameObject barGo = new GameObject("LangAccent", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(go.transform, false);
+            RectTransform barRt = barGo.GetComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0f, 0f);
+            barRt.anchorMax = new Vector2(0f, 1f);
+            barRt.pivot = new Vector2(0f, 0.5f);
+            barRt.sizeDelta = new Vector2(3.5f, 0f);
+            Image barImg = barGo.GetComponent<Image>();
+            barImg.color = barIdle;
+            barImg.raycastTarget = false;
+
+            Image topHairline = CreateEdgeHairline(go.transform, "TopHairline", isTop: true, borderIdle);
+            Image bottomHairline = CreateEdgeHairline(go.transform, "BottomHairline", isTop: false, borderIdle);
+            Image rightHairline = CreateRightHairline(go.transform, borderIdle);
+
+            Color bracketIdle = new Color(0.55f, 0.62f, 0.70f, 0.34f);
+            Color bracketSelected = new Color(barHover.r, barHover.g, barHover.b, 0.90f);
+            Image[] brackets = CreateCornerBrackets(go.transform, bracketIdle, omitLeftVerticalLegs: true);
+
+            GameObject slideGo = new GameObject("SlideContainer", typeof(RectTransform));
+            slideGo.transform.SetParent(go.transform, false);
+            RectTransform slideRt = slideGo.GetComponent<RectTransform>();
+            slideRt.anchorMin = Vector2.zero;
+            slideRt.anchorMax = Vector2.one;
+            slideRt.offsetMin = new Vector2(12f, 0f);
+            slideRt.offsetMax = new Vector2(-10f, 0f);
+
+            GameObject lblGo = new GameObject("LangLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+            lblGo.transform.SetParent(slideGo.transform, false);
+            RectTransform lblRt = lblGo.GetComponent<RectTransform>();
+            lblRt.anchorMin = Vector2.zero;
+            lblRt.anchorMax = Vector2.one;
+            lblRt.offsetMin = Vector2.zero;
+            lblRt.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) lblTxt.font = runtimeUiFont;
+            lblTxt.text = GameLocalization.IsEnglish ? "LANG: EN  [VI]" : "NGÔN NGỮ: VI  [EN]";
+            lblTxt.fontSize = 13f;
+            lblTxt.fontStyle = FontStyles.Bold;
+            lblTxt.color = new Color(0.88f, 0.92f, 0.97f, 0.96f);
+            lblTxt.alignment = TextAlignmentOptions.Center;
+            lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            lblTxt.raycastTarget = false;
+
+            HorrorMenuButtonVisual langVisual = go.AddComponent<HorrorMenuButtonVisual>();
+            langVisual.Configure(
+                btn,
+                basePlate,
+                sweepImg,
+                barImg,
+                topHairline,
+                bottomHairline,
+                rightHairline,
+                null,
+                brackets,
+                slideRt,
+                lblTxt,
+                null,
+                null,
+                null,
+                plateIdle,
+                plateIdle,
+                plateHover,
+                barIdle,
+                barHover,
+                barHover,
+                borderIdle,
+                borderHover,
+                borderHover,
+                bracketIdle,
+                bracketSelected,
+                lblTxt.color,
+                Color.white,
+                Color.white,
+                Color.white,
+                secondaryRow: true,
+                barIdleWidth: 3.5f,
+                barActiveWidth: 5.5f,
+                barIdleHeight: 0f,
+                barActiveHeight: 0f,
+                contentSlideDistance: 4f);
+
+            backdropAudio?.AttachButtonSfx(btn, includeSelectSfx: false, MainMenuBackdropAudio.MenuSfxKind.Standard);
+
+            btn.onClick.AddListener(() =>
+            {
+                GameLanguage next = GameLocalization.IsEnglish ? GameLanguage.Vietnamese : GameLanguage.English;
+                GameLocalization.SetLanguage(next);
+            });
+        }
+
         private void BuildQuickMuteControl(Transform parent)
         {
             GameObject go = new GameObject("QuickAudioToggle", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -2597,7 +2735,7 @@ namespace TheLastSignal.UI
 
             quickMuteBtnText = lblGo.GetComponent<TextMeshProUGUI>();
             if (runtimeUiFont != null) quickMuteBtnText.font = runtimeUiFont;
-            quickMuteBtnText.text = "ÂM THANH: BẬT";
+            quickMuteBtnText.text = L("ÂM THANH: BẬT", "AUDIO: ON");
             quickMuteBtnText.fontSize = 13f;
             quickMuteBtnText.fontStyle = FontStyles.Bold;
             quickMuteBtnText.color = new Color(0.88f, 0.92f, 0.97f, 0.96f);
@@ -3078,12 +3216,15 @@ namespace TheLastSignal.UI
 
         private void BuildGuidePanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
         {
-            guidePanel = CreateModalCard("GuideModalPanel", transform, 780f, cardSurface, borderCyan);
+            guidePanel = CreateModalCard("GuideModalPanel", transform, 860f, cardSurface, borderCyan);
             ConfigureVerticalGroup(guidePanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("GuideHeader", guidePanel.transform, 4f);
-            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  //  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(hdr.transform, L("HƯỚNG DẪN & VAI TRÒ PHI HÀNH ĐOÀN", "GUIDE & CREW ROLES"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  //  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            TextMeshProUGUI guideHdrTxt = CreateLabel(hdr.transform, L("HƯỚNG DẪN & VAI TRÒ PHI HÀNH ĐOÀN", "GUIDE & CREW ROLES"), 0f, textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 38f);
+            guideHdrTxt.enableAutoSizing = true;
+            guideHdrTxt.fontSizeMin = 15f;
+            guideHdrTxt.fontSizeMax = 22f;
 
             GameObject missionBox = CreateSubCard("MissionBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
             CreateLabel(missionBox.transform, L("1. MỤC TIÊU SINH TỒN (2 GIAI ĐOẠN)", "1. SURVIVAL OBJECTIVES (2 PHASES)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
@@ -3104,16 +3245,20 @@ namespace TheLastSignal.UI
             Button closeBtn = CreateStyledButton(guidePanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             closeBtn.onClick.AddListener(ShowMainMenuView);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(guidePanel.GetComponent<RectTransform>());
         }
 
         private void BuildSettingsPanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
         {
-            settingsPanel = CreateModalCard("SettingsModalPanel", transform, 560f, cardSurface, borderCyan);
+            settingsPanel = CreateModalCard("SettingsModalPanel", transform, 600f, cardSurface, borderCyan);
             ConfigureVerticalGroup(settingsPanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("SettingsHeader", settingsPanel.transform, 4f);
-            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  //  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(hdr.transform, L("CÀI ĐẶT TRÒ CHƠI", "GAME SETTINGS"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  //  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            TextMeshProUGUI setHdrTxt = CreateLabel(hdr.transform, L("CÀI ĐẶT TRÒ CHƠI", "GAME SETTINGS"), 0f, textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 38f);
+            setHdrTxt.enableAutoSizing = true;
+            setHdrTxt.fontSizeMin = 15f;
+            setHdrTxt.fontSizeMax = 22f;
 
             GameObject avCard = CreateSubCard("AudioVideoCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 10f);
 

@@ -146,31 +146,55 @@ namespace TheLastSignal.UI.Tasks
             }
 
             // Determine role name
-            string roleName = "LOGISTICS";
+            string roleName = GameLocalization.Text("HẬU CẦN", "LOGISTICS");
             if (activePlayer != null && activePlayer.TryGetComponent(out PlayerRole r))
             {
-                roleName = r.Role.ToString().ToUpper();
+                roleName = r.Role switch
+                {
+                    TheLastSignal.Core.SurvivorRole.Engineer => GameLocalization.Text("KỸ SƯ", "ENGINEER"),
+                    TheLastSignal.Core.SurvivorRole.DroneOperator => GameLocalization.Text("ĐIỀU KHIỂN DRONE", "DRONE OPERATOR"),
+                    _ => GameLocalization.Text("HẬU CẦN", "LOGISTICS")
+                };
+            }
+
+            if (rootPanel != null)
+            {
+                VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+                Transform hT = rootPanel.transform.Find("TerminalBox/HeaderTitle");
+                if (hT != null && hT.TryGetComponent(out TextMeshProUGUI hTmp))
+                    hTmp.text = GameLocalization.Text("TIẾN TRÌNH SỬA TRẠM // HOÀN THÀNH BƯỚC", "STATION REPAIR PIPELINE // SUB-TASK COMPLETED");
+                Transform sT = rootPanel.transform.Find("TerminalBox/SubHeader");
+                if (sT != null && sT.TryGetComponent(out TextMeshProUGUI sTmp))
+                    sTmp.text = GameLocalization.Text("ĐÃ LƯU BƯỚC VÀO BỘ ĐỆM — ĐANG ĐỒNG BỘ LƯỚI ĐIỆN", "SUB-SYSTEM LOGGED TO BUFFER — GRID INTEGRITY SYNCHRONIZING");
             }
 
             if (stationTitleText != null)
             {
-                stationTitleText.text = $"STATION: <color=#00E5FF>{taskLocation.StationDisplayName.ToUpper()}</color>";
+                stationTitleText.text = GameLocalization.Text(
+                    $"TRẠM: <color=#00E5FF>{taskLocation.StationDisplayName.ToUpper()}</color>",
+                    $"STATION: <color=#00E5FF>{taskLocation.StationDisplayName.ToUpper()}</color>");
             }
 
             if (operatorRoleText != null)
             {
-                operatorRoleText.text = $"OPERATOR ROLE: <color=#FFA026><b>{roleName}</b></color> (QUOTA: {targetSteps} SUB-TASKS)";
+                operatorRoleText.text = GameLocalization.Text(
+                    $"VAI TRÒ: <color=#FFA026><b>{roleName}</b></color> (CHỈ TIÊU: {targetSteps} BƯỚC)",
+                    $"OPERATOR ROLE: <color=#FFA026><b>{roleName}</b></color> (QUOTA: {targetSteps} SUB-TASKS)");
             }
 
             if (progressSummaryText != null)
             {
                 int percent = Mathf.RoundToInt(((float)currentSteps / targetSteps) * 100f);
-                progressSummaryText.text = $"PROGRESS: <color=#00FF7F><b>{currentSteps} / {targetSteps}</b></color> ({percent}%)";
+                progressSummaryText.text = GameLocalization.Text(
+                    $"TIẾN ĐỘ: <color=#00FF7F><b>{currentSteps} / {targetSteps}</b></color> ({percent}%)",
+                    $"PROGRESS: <color=#00FF7F><b>{currentSteps} / {targetSteps}</b></color> ({percent}%)");
             }
 
             if (nextSubTaskText != null)
             {
-                nextSubTaskText.text = $"NEXT SUB-TASK: <color=#00E5FF><b>{nextTaskName}</b></color>";
+                nextSubTaskText.text = GameLocalization.Text(
+                    $"BƯỚC TIẾP THEO: <color=#00E5FF><b>{nextTaskName}</b></color>",
+                    $"NEXT SUB-TASK: <color=#00E5FF><b>{nextTaskName}</b></color>");
             }
 
             // Update 5-stage pipeline indicator
@@ -184,13 +208,13 @@ namespace TheLastSignal.UI.Tasks
                     {
                         pipelineLeds[i].color = LedCompleted;
                         if (pipelineLedLabels != null && i < pipelineLedLabels.Length && pipelineLedLabels[i] != null)
-                            pipelineLedLabels[i].text = "DONE";
+                            pipelineLedLabels[i].text = GameLocalization.Text("XONG", "DONE");
                     }
                     else if (i == currentSteps)
                     {
                         pipelineLeds[i].color = LedCurrent;
                         if (pipelineLedLabels != null && i < pipelineLedLabels.Length && pipelineLedLabels[i] != null)
-                            pipelineLedLabels[i].text = "NEXT";
+                            pipelineLedLabels[i].text = GameLocalization.Text("TIẾP", "NEXT");
                     }
                     else
                     {
@@ -205,12 +229,16 @@ namespace TheLastSignal.UI.Tasks
             {
                 continueButton.onClick.RemoveAllListeners();
                 continueButton.onClick.AddListener(TriggerContinue);
+                TextMeshProUGUI cTmp = continueButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (cTmp != null) cTmp.text = GameLocalization.Text("[ TIẾP TỤC // SPACE ]", "[ CONTINUE // SPACE ]");
             }
 
             if (exitButton != null)
             {
                 exitButton.onClick.RemoveAllListeners();
                 exitButton.onClick.AddListener(TriggerExit);
+                TextMeshProUGUI eTmp = exitButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (eTmp != null) eTmp.text = GameLocalization.Text("[ TẠM NGƯNG & LƯU // ESC ]", "[ DISENGAGE & SAVE // ESC ]");
             }
 
             if (rootPanel != null)
@@ -433,7 +461,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, 195);
             headerRect.sizeDelta = new Vector2(760, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = "STATION REPAIR PIPELINE // SUB-TASK COMPLETED";
+            headerTxt.text = GameLocalization.Text("TIẾN TRÌNH SỬA TRẠM // HOÀN THÀNH BƯỚC", "STATION REPAIR PIPELINE // SUB-TASK COMPLETED");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
@@ -446,7 +474,7 @@ namespace TheLastSignal.UI.Tasks
             shr.anchoredPosition = new Vector2(0, 160);
             shr.sizeDelta = new Vector2(760, 24);
             TextMeshProUGUI sht = subHeadGo.GetComponent<TextMeshProUGUI>();
-            sht.text = "SUB-SYSTEM LOGGED TO BUFFER — GRID INTEGRITY SYNCHRONIZING";
+            sht.text = GameLocalization.Text("ĐÃ LƯU BƯỚC VÀO BỘ ĐỆM — ĐANG ĐỒNG BỘ LƯỚI ĐIỆN", "SUB-SYSTEM LOGGED TO BUFFER — GRID INTEGRITY SYNCHRONIZING");
             sht.fontSize = 12;
             sht.alignment = TextAlignmentOptions.Center;
             sht.color = new Color(0.4f, 0.7f, 0.95f, 1f);
@@ -475,6 +503,10 @@ namespace TheLastSignal.UI.Tasks
             stnt.fontSize = 17;
             stnt.fontStyle = FontStyles.Bold;
             stnt.alignment = TextAlignmentOptions.Center;
+            stnt.textWrappingMode = TextWrappingModes.NoWrap;
+            stnt.enableAutoSizing = true;
+            stnt.fontSizeMin = 11f;
+            stnt.fontSizeMax = 17f;
             stnt.color = Color.white;
 
             // Operator Role Text
@@ -573,7 +605,7 @@ namespace TheLastSignal.UI.Tasks
             ctr.offsetMin = Vector2.zero;
             ctr.offsetMax = Vector2.zero;
             TextMeshProUGUI ctt = contTxtGo.GetComponent<TextMeshProUGUI>();
-            ctt.text = "[ CONTINUE // SPACE ]";
+            ctt.text = GameLocalization.Text("[ TIẾP TỤC // SPACE ]", "[ CONTINUE // SPACE ]");
             ctt.fontSize = 15;
             ctt.fontStyle = FontStyles.Bold;
             ctt.alignment = TextAlignmentOptions.Center;
@@ -602,7 +634,7 @@ namespace TheLastSignal.UI.Tasks
             etr.offsetMin = Vector2.zero;
             etr.offsetMax = Vector2.zero;
             TextMeshProUGUI ett = exitTxtGo.GetComponent<TextMeshProUGUI>();
-            ett.text = "[ DISENGAGE & SAVE // ESC ]";
+            ett.text = GameLocalization.Text("[ TẠM NGƯNG & LƯU // ESC ]", "[ DISENGAGE & SAVE // ESC ]");
             ett.fontSize = 15;
             ett.fontStyle = FontStyles.Bold;
             ett.alignment = TextAlignmentOptions.Center;

@@ -180,11 +180,15 @@ namespace TheLastSignal.Systems.Comms
             {
                 if (IsMonster)
                 {
-                    TriggerCommsBlockedFeedback("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ PHÁT VOICE");
+                    TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                        "THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ PHÁT VOICE",
+                        "THE SHADE HAS NO RADIO // VOICE TRANSMISSION UNAVAILABLE"));
                 }
                 else if (IsPlayerIncapacitated)
                 {
-                    TriggerCommsBlockedFeedback("TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ NÓI KHI ĐÃ NGÃ GỤC");
+                    TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                        "TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ NÓI KHI ĐÃ NGÃ GỤC",
+                        "SIGNAL LOST // CANNOT SPEAK WHILE DOWNED"));
                 }
             }
             wasPttPressedLastFrame = pttKeyPressed;
@@ -229,13 +233,17 @@ namespace TheLastSignal.Systems.Comms
 
             if (IsMonster)
             {
-                TriggerCommsBlockedFeedback("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN");
+                TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                    "THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN",
+                    "THE SHADE HAS NO RADIO // TEXT CHAT UNAVAILABLE"));
                 return;
             }
 
             if (IsPlayerIncapacitated)
             {
-                TriggerCommsBlockedFeedback("TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ CHAT KHI ĐÃ NGÃ GỤC");
+                TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                    "TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ CHAT KHI ĐÃ NGÃ GỤC",
+                    "SIGNAL LOST // CANNOT CHAT WHILE DOWNED"));
                 return;
             }
 

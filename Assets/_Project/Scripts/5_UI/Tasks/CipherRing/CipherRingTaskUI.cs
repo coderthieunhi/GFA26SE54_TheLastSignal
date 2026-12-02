@@ -117,6 +117,7 @@ namespace TheLastSignal.UI.Tasks
         // Gear Ratchet Sound Accumulator
         private float accumulatedRatchetAngle = 0f;
         private const float AnglePerRatchetClick = 8f;
+        private TheLastSignal.Core.GameLanguage builtLanguage = TheLastSignal.Core.GameLanguage.English;
 
         private float fluxJitterTimer = 0f;
         private float displayedFlux = 640.0f;
@@ -446,8 +447,8 @@ namespace TheLastSignal.UI.Tasks
                 {
                     float matchPct = Mathf.Clamp01(1f - (angleDiff / 90f)) * 100f;
                     ring.telemetryStatusText.text = ring.isAligned 
-                        ? "<color=#00FF7F>LOCKED [OK]</color>" 
-                        : $"<color=#88AABB>{matchPct:F0}% DRIFT</color>";
+                        ? TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>KHỚP [OK]</color>", "<color=#00FF7F>LOCKED [OK]</color>")
+                        : TheLastSignal.Core.GameLocalization.Text($"<color=#88AABB>LỆCH {matchPct:F0}%</color>", $"<color=#88AABB>{matchPct:F0}% DRIFT</color>");
                 }
             }
 
@@ -466,7 +467,9 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (stabilizationPercentText != null)
                 {
-                    stabilizationPercentText.text = $"STABILIZING OPTICAL LOCK: {(int)(progress * 100)}%";
+                    stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"ĐANG ỔN ĐỊNH KHÓA QUANG HỌC: {(int)(progress * 100)}%",
+                        $"STABILIZING OPTICAL LOCK: {(int)(progress * 100)}%");
                 }
                 if (laserBeamImage != null)
                 {
@@ -474,7 +477,7 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (lockStateText != null)
                 {
-                    lockStateText.text = "<color=#00FF7F>BEAM CONDUCTING // ENGAGING</color>";
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>TIA ĐANG DẪN // ĐANG KHÓA</color>", "<color=#00FF7F>BEAM CONDUCTING // ENGAGING</color>");
                 }
 
                 if (holdTimer >= RequiredHoldDuration)
@@ -496,8 +499,8 @@ namespace TheLastSignal.UI.Tasks
                 if (stabilizationPercentText != null)
                 {
                     stabilizationPercentText.text = alignedCount > 0 
-                        ? $"BEAM PARTIAL: {alignedCount} / 3 NOTCHES" 
-                        : "AWAITING BEAM ALIGNMENT (0%)";
+                        ? TheLastSignal.Core.GameLocalization.Text($"KHỚP MỘT PHẦN: {alignedCount} / 3 KHỚP", $"BEAM PARTIAL: {alignedCount} / 3 NOTCHES")
+                        : TheLastSignal.Core.GameLocalization.Text("CHỜ CĂN CHỈNH TIA LASER (0%)", "AWAITING BEAM ALIGNMENT (0%)");
                 }
                 if (laserBeamImage != null)
                 {
@@ -505,7 +508,7 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (lockStateText != null)
                 {
-                    lockStateText.text = "<color=#00F0FF>OPTIC BEAM DISENGAGED</color>";
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>TIA QUANG HỌC NGẮT KẾT NỐI</color>", "<color=#00F0FF>OPTIC BEAM DISENGAGED</color>");
                 }
             }
         }
@@ -518,11 +521,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (lockStateText != null)
             {
-                lockStateText.text = "<color=#00FF7F>DEADBOLT LOCKED // 100% NOMINAL</color>";
+                lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>CHỐT ĐÃ KHÓA // 100% ỔN ĐỊNH</color>", "<color=#00FF7F>DEADBOLT LOCKED // 100% NOMINAL</color>");
             }
             if (stabilizationPercentText != null)
             {
-                stabilizationPercentText.text = "PNEUMATIC DEADBOLT SECURED";
+                stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text("CHỐT KHÍ NÉN ĐÃ ĐƯỢC CỐ ĐỊNH", "PNEUMATIC DEADBOLT SECURED");
             }
 
             StartCoroutine(VictoryRoutine());
@@ -585,7 +588,9 @@ namespace TheLastSignal.UI.Tasks
                     currentStep = repair.CompletedSteps + 1;
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
-                headerText.text = $"CONCENTRIC CIPHER TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]";
+                headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"CĂN CHỈNH VÒNG MẬT MÃ // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
+                    $"CONCENTRIC CIPHER TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Scramble initial angles with non-aligned offsets
@@ -798,7 +803,17 @@ namespace TheLastSignal.UI.Tasks
 
         public static CipherRingTaskUI GetOrCreateInstance()
         {
-            if (Instance != null) return Instance;
+            if (Instance != null)
+            {
+                if (Instance.builtLanguage == TheLastSignal.Core.GameLocalization.CurrentLanguage)
+                {
+                    return Instance;
+                }
+
+                Instance.gameObject.SetActive(false);
+                Destroy(Instance.gameObject);
+                _instance = null;
+            }
 
             Canvas canvas = null;
             GameObject hudCanvas = GameObject.Find("HUD_Canvas");
@@ -818,6 +833,10 @@ namespace TheLastSignal.UI.Tasks
             }
 
             _instance = CreateCipherRingUIHierarchy(canvas);
+            if (_instance != null)
+            {
+                _instance.builtLanguage = TheLastSignal.Core.GameLocalization.CurrentLanguage;
+            }
             return _instance;
         }
 
@@ -887,10 +906,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = "CONCENTRIC CIPHER TERMINAL // ROTARY COUPLER";
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ // KHỚP XOAY", "CONCENTRIC CIPHER TERMINAL // ROTARY COUPLER");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
+            headerText.textWrappingMode = TextWrappingModes.NoWrap;
+            headerText.enableAutoSizing = true;
+            headerText.fontSizeMin = 12f;
+            headerText.fontSizeMax = 20f;
             headerText.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtext
@@ -903,7 +926,9 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instText = instGo.GetComponent<TextMeshProUGUI>();
-            instText.text = "Rotate coupled mechanical rings to align optical notches along the <color=#00FF7F>CENTRAL LASER BASELINE</color>.";
+            instText.text = TheLastSignal.Core.GameLocalization.Text(
+                "Xoay các vòng cơ khí đồng tâm để căn khít khe hở theo <color=#00FF7F>ĐƯỜNG LASER TRUNG TÂM</color>.",
+                "Rotate coupled mechanical rings to align optical notches along the <color=#00FF7F>CENTRAL LASER BASELINE</color>.");
             instText.fontSize = 14;
             instText.alignment = TextAlignmentOptions.Center;
             instText.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -972,7 +997,7 @@ namespace TheLastSignal.UI.Tasks
             cbtRect.anchoredPosition = new Vector2(0, -12);
             cbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI cbtText = cBayTitleGo.GetComponent<TextMeshProUGUI>();
-            cbtText.text = "[ OPTICAL ALIGNMENT CHAMBER // 3-TIER GEAR LINKAGE ]";
+            cbtText.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC // BÁNH RĂNG 3 TẦNG ]", "[ OPTICAL ALIGNMENT CHAMBER // 3-TIER GEAR LINKAGE ]");
             cbtText.fontSize = 13;
             cbtText.fontStyle = FontStyles.Bold;
             cbtText.alignment = TextAlignmentOptions.Center;
@@ -1053,7 +1078,7 @@ namespace TheLastSignal.UI.Tasks
             tbtRect.anchoredPosition = new Vector2(0, -12);
             tbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI tbtText = tBayTitleGo.GetComponent<TextMeshProUGUI>();
-            tbtText.text = "[ ALIGNMENT TELEMETRY & OPTICS ]";
+            tbtText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐO LƯỜNG CĂN CHỈNH & QUANG HỌC ]", "[ ALIGNMENT TELEMETRY & OPTICS ]");
             tbtText.fontSize = 13;
             tbtText.fontStyle = FontStyles.Bold;
             tbtText.alignment = TextAlignmentOptions.Center;
@@ -1071,10 +1096,10 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, "[1] OUTER RING:", "0.0° // DRIFT");
-            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, "[2] MID RING:", "0.0° // DRIFT");
-            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, "[3] INNER RING:", "0.0° // DRIFT");
-            TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, "BEAM FREQUENCY:", "640.0 THz // 468nm");
+            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // LỆCH", "0.0° // DRIFT"));
+            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // LỆCH", "0.0° // DRIFT"));
+            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // LỆCH", "0.0° // DRIFT"));
+            TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("TẦN SỐ TIA:", "BEAM FREQUENCY:"), "640.0 THz // 468nm");
 
             // Pneumatic Deadbolt Lock Progress Section
             GameObject lockCardGo = new GameObject("LockCard", typeof(RectTransform), typeof(Image));
@@ -1088,7 +1113,7 @@ namespace TheLastSignal.UI.Tasks
             Image lcImg = lockCardGo.GetComponent<Image>();
             lcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI lockStateTxt = CreateTelemetryRow(lockCardGo, 0, "DEADBOLT STATE:", "<color=#00F0FF>DISENGAGED</color>");
+            TextMeshProUGUI lockStateTxt = CreateTelemetryRow(lockCardGo, 0, TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI CHỐT:", "DEADBOLT STATE:"), TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>ĐANG NHẢ</color>", "<color=#00F0FF>DISENGAGED</color>"));
 
             // Progress Bar Frame for Stabilization Lock
             GameObject barFrameGo = new GameObject("LockBarFrame", typeof(RectTransform), typeof(Image));
@@ -1125,7 +1150,7 @@ namespace TheLastSignal.UI.Tasks
             btRect.offsetMin = Vector2.zero;
             btRect.offsetMax = Vector2.zero;
             TextMeshProUGUI barTxt = barTextGo.GetComponent<TextMeshProUGUI>();
-            barTxt.text = "AWAITING BEAM ALIGNMENT (0%)";
+            barTxt.text = TheLastSignal.Core.GameLocalization.Text("CHỜ CĂN CHỈNH TIA LASER (0%)", "AWAITING BEAM ALIGNMENT (0%)");
             barTxt.fontSize = 10;
             barTxt.fontStyle = FontStyles.Bold;
             barTxt.alignment = TextAlignmentOptions.Center;
@@ -1151,10 +1176,15 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMin = new Vector2(10, 6);
             ltRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
-            legTxt.text = "<b>FULL 3-WAY GEAR RATIO LINKAGE:</b>\n" +
+            legTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                          "<b>LIÊN KẾT BÁNH RĂNG 3 CHIỀU:</b>\n" +
+                          "<color=#00F0FF>- [1] NGOÀI</color> : Kéo Giữa (+0.65x) & Trong (-0.35x)\n" +
+                          "<color=#00F0FF>- [2] GIỮA</color>  : Kéo Ngoài (-0.50x) & Trong (+0.60x)\n" +
+                          "<color=#00F0FF>- [3] TRONG</color> : Kéo Giữa (-0.45x) & Ngoài (+0.30x)",
+                          "<b>FULL 3-WAY GEAR RATIO LINKAGE:</b>\n" +
                           "<color=#00F0FF>- [1] OUTER</color> : Drives Mid (+0.65x) & Inner (-0.35x)\n" +
                           "<color=#00F0FF>- [2] MID</color>   : Drives Outer (-0.50x) & Inner (+0.60x)\n" +
-                          "<color=#00F0FF>- [3] INNER</color> : Drives Mid (-0.45x) & Outer (+0.30x)";
+                          "<color=#00F0FF>- [3] INNER</color> : Drives Mid (-0.45x) & Outer (+0.30x)");
             legTxt.fontSize = 11.5f;
             legTxt.lineSpacing = 12f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
@@ -1179,11 +1209,17 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMin = new Vector2(10, 6);
             ctRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
-            ctrlTxt.text = "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
+            ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                           "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
+                           "- <b>[1 / 2 / 3]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
+                           "- <b>[A / D] hoặc [MŨI TÊN]</b>: Xoay vòng đang chọn\n" +
+                           "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
+                           "- <b>[ESC]</b>: Ngắt khẩn cấp & Đóng bảng",
+                           "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
                            "- <b>[1 / 2 / 3]</b>: Select Outer / Mid / Inner Ring\n" +
                            "- <b>[A / D] or [ARROWS]</b>: Rotate Selected Ring\n" +
                            "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
-                           "- <b>[ESC]</b>: Emergency Disengage & Close";
+                           "- <b>[ESC]</b>: Emergency Disengage & Close");
             ctrlTxt.fontSize = 11.5f;
             ctrlTxt.lineSpacing = 10f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
@@ -1213,7 +1249,12 @@ namespace TheLastSignal.UI.Tasks
             // Generate Ring 0 (Outer: dia 370), Ring 1 (Mid: dia 270), Ring 2 (Inner: dia 170)
             float[] ringDiameters = { 370f, 270f, 170f };
             float[] ringNotchRadii = { 185f, 135f, 85f };
-            string[] ringNames = { "OUTER RING", "MID RING", "INNER RING" };
+            string[] ringNames =
+            {
+                TheLastSignal.Core.GameLocalization.Text("VÒNG NGOÀI", "OUTER RING"),
+                TheLastSignal.Core.GameLocalization.Text("VÒNG GIỮA", "MID RING"),
+                TheLastSignal.Core.GameLocalization.Text("VÒNG TRONG", "INNER RING")
+            };
             TextMeshProUGUI[] statusTexts = { outerStatusTxt, midStatusTxt, innerStatusTxt };
 
             for (int i = 0; i < NumRings; i++)
@@ -1292,12 +1333,16 @@ namespace TheLastSignal.UI.Tasks
             lblTxt.fontSize = 11;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
+            lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            lblTxt.enableAutoSizing = true;
+            lblTxt.fontSizeMin = 8f;
+            lblTxt.fontSizeMax = 11f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
             GameObject valGo = new GameObject("Value", typeof(RectTransform), typeof(TextMeshProUGUI));
             valGo.transform.SetParent(rowGo.transform, false);
             RectTransform valRect = valGo.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.48f, 0f);
+            valRect.anchorMin = new Vector2(0.45f, 0f);
             valRect.anchorMax = new Vector2(1f, 1f);
             valRect.offsetMin = Vector2.zero;
             valRect.offsetMax = Vector2.zero;
@@ -1306,6 +1351,10 @@ namespace TheLastSignal.UI.Tasks
             valTxt.fontSize = 11.5f;
             valTxt.fontStyle = FontStyles.Bold;
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
+            valTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            valTxt.enableAutoSizing = true;
+            valTxt.fontSizeMin = 8f;
+            valTxt.fontSizeMax = 11.5f;
             valTxt.color = Color.white;
 
             return valTxt;

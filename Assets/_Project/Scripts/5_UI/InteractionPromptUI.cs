@@ -108,7 +108,9 @@ namespace TheLastSignal.UI
                             ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor;
                         if (reactor != null && !reactor.IsActivated && GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
                         {
-                            prompt = $"Lò Phản Ứng Đang Khóa (Cần sửa {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} trạm)";
+                            prompt = TheLastSignal.Core.GameLocalization.Text(
+                                $"Lò Phản Ứng Đang Khóa (Cần sửa {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} trạm)",
+                                $"Reactor Core Locked (Repair {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} stations)");
                         }
                     }
                 }

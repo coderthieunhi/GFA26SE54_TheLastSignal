@@ -42,6 +42,28 @@ namespace TheLastSignal.UI
         private PlayerController localPlayer;
         private ShadeCombatController combatController;
         private static Sprite cachedSolidWhite;
+        private GameLanguage? builtLanguage = null;
+
+        private void OnEnable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void OnDisable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            bool wasVisible = overlayRoot != null && overlayRoot.activeSelf;
+            EnsureCanvasAndHierarchy();
+            if (overlayRoot != null)
+            {
+                overlayRoot.SetActive(wasVisible);
+            }
+        }
 
         private void Awake()
         {
@@ -113,15 +135,21 @@ namespace TheLastSignal.UI
             {
                 if (combatController.IsStunned)
                 {
-                    statusText.text = $"<b><color=#00D4FF>[EMP STUN] DISRUPTED // {combatController.StunRemaining:0.0}s - CANNOT MOVE OR ATTACK</color></b>";
+                    statusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b><color=#00D4FF>[CHOÁNG EMP] NHIỄU LOẠN // {combatController.StunRemaining:0.0}s - KHÔNG THỂ DI CHUYỂN/TẤN CÔNG</color></b>",
+                        $"<b><color=#00D4FF>[EMP STUN] DISRUPTED // {combatController.StunRemaining:0.0}s - CANNOT MOVE OR ATTACK</color></b>");
                 }
                 else if (combatController.IsExposedToLight)
                 {
-                    statusText.text = "<b><color=#FFAA00>[EXPOSED] LIGHT HAZARD // -30% SPEED DEBUFF</color></b>";
+                    statusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b><color=#FFAA00>[LỘ DIỆN] ÁNH SÁNG NGUY HIỂM // GIẢM 30% TỐC ĐỘ</color></b>",
+                        "<b><color=#FFAA00>[EXPOSED] LIGHT HAZARD // -30% SPEED DEBUFF</color></b>");
                 }
                 else
                 {
-                    statusText.text = "<b><color=#FF2244>[SHADOWS] APEX PREDATOR // +25% SPEED BOOST</color></b>";
+                    statusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b><color=#FF2244>[BÓNG TỐI] SĂN MỒI ĐỈNH CAO // TĂNG 25% TỐC ĐỘ</color></b>",
+                        "<b><color=#FF2244>[SHADOWS] APEX PREDATOR // +25% SPEED BOOST</color></b>");
                 }
             }
 
@@ -130,27 +158,37 @@ namespace TheLastSignal.UI
             {
                 if (combatController.IsStunned)
                 {
-                    slashSkillText.text = $"<b>[M1 / F] CLAW SLASH</b>  <color=#00D4FF>[EMP LOCKED {combatController.StunRemaining:0.0}s]</color>";
+                    slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b>[M1 / F] CÀO XÉ</b>  <color=#00D4FF>[KHÓA EMP {combatController.StunRemaining:0.0}s]</color>",
+                        $"<b>[M1 / F] CLAW SLASH</b>  <color=#00D4FF>[EMP LOCKED {combatController.StunRemaining:0.0}s]</color>");
                 }
                 else if (combatController.SlashCooldownRemaining > 0f)
                 {
-                    slashSkillText.text = $"<b>[M1 / F] CLAW SLASH</b>  <color=#FFAA00>[{combatController.SlashCooldownRemaining:0.0}s]</color>";
+                    slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b>[M1 / F] CÀO XÉ</b>  <color=#FFAA00>[{combatController.SlashCooldownRemaining:0.0}s]</color>",
+                        $"<b>[M1 / F] CLAW SLASH</b>  <color=#FFAA00>[{combatController.SlashCooldownRemaining:0.0}s]</color>");
                 }
                 else if (inStrikeRange)
                 {
                     var target = combatController.NearestSurvivorInRange;
                     if (target != null && target.IsDowned)
                     {
-                        slashSkillText.text = "<b>[M1 / F] CLAW SLASH</b>  <color=#FF0044>[STRIKE - EXECUTE DOWNED TARGET]</color>";
+                        slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                            "<b>[M1 / F] CÀO XÉ</b>  <color=#FF0044>[KẾT LIỄU MỤC TIÊU GỤC NGÃ]</color>",
+                            "<b>[M1 / F] CLAW SLASH</b>  <color=#FF0044>[STRIKE - EXECUTE DOWNED TARGET]</color>");
                     }
                     else
                     {
-                        slashSkillText.text = "<b>[M1 / F] CLAW SLASH</b>  <color=#FF2233>[IN STRIKE RANGE - 50 DMG]</color>";
+                        slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                            "<b>[M1 / F] CÀO XÉ</b>  <color=#FF2233>[TRONG TẦM ĐÁNH - 50 ST]</color>",
+                            "<b>[M1 / F] CLAW SLASH</b>  <color=#FF2233>[IN STRIKE RANGE - 50 DMG]</color>");
                     }
                 }
                 else
                 {
-                    slashSkillText.text = "<b>[M1 / F] CLAW SLASH</b>  <color=#FF2233>[READY - 50 DMG]</color>";
+                    slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>[M1 / F] CÀO XÉ</b>  <color=#FF2233>[SẴN SÀNG - 50 ST]</color>",
+                        "<b>[M1 / F] CLAW SLASH</b>  <color=#FF2233>[READY - 50 DMG]</color>");
                 }
             }
 
@@ -159,15 +197,21 @@ namespace TheLastSignal.UI
             {
                 if (combatController.IsStunned)
                 {
-                    dashSkillText.text = $"<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00D4FF>[EMP LOCKED {combatController.StunRemaining:0.0}s]</color>";
+                    dashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b>[M2 / SPACE] LƯỚT BÓNG TỐI</b>  <color=#00D4FF>[KHÓA EMP {combatController.StunRemaining:0.0}s]</color>",
+                        $"<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00D4FF>[EMP LOCKED {combatController.StunRemaining:0.0}s]</color>");
                 }
                 else if (combatController.DashCooldownRemaining > 0f)
                 {
-                    dashSkillText.text = $"<b>[M2 / SPACE] SHADOW DASH</b>  <color=#FFAA00>[{combatController.DashCooldownRemaining:0.0}s]</color>";
+                    dashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b>[M2 / SPACE] LƯỚT BÓNG TỐI</b>  <color=#FFAA00>[{combatController.DashCooldownRemaining:0.0}s]</color>",
+                        $"<b>[M2 / SPACE] SHADOW DASH</b>  <color=#FFAA00>[{combatController.DashCooldownRemaining:0.0}s]</color>");
                 }
                 else
                 {
-                    dashSkillText.text = "<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00FFCC>[READY - 4.5m]</color>";
+                    dashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>[M2 / SPACE] LƯỚT BÓNG TỐI</b>  <color=#00FFCC>[SẴN SÀNG - 4.5m]</color>",
+                        "<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00FFCC>[READY - 4.5m]</color>");
                 }
             }
 
@@ -205,8 +249,11 @@ namespace TheLastSignal.UI
 
             // NOTE: Do not touch root RectTransform offsets/anchors. CanvasScaler manages it.
 
-            // If overlayRoot already exists and has children, preserve it
-            if (overlayRoot != null && overlayRoot.transform.childCount > 0)
+            // If overlayRoot already exists for the active language, preserve it
+            if (overlayRoot != null &&
+                overlayRoot.transform.childCount > 0 &&
+                builtLanguage.HasValue &&
+                builtLanguage.Value == GameLocalization.CurrentLanguage)
             {
                 RectTransform rootRt = overlayRoot.GetComponent<RectTransform>();
                 if (rootRt != null)
@@ -250,13 +297,27 @@ namespace TheLastSignal.UI
                 return;
             }
 
-            // Clear old children if any
+            if (overlayRoot != null)
+            {
+                overlayRoot.SetActive(false);
+                overlayRoot = null;
+            }
+            headerTitleText = null;
+            statusText = null;
+            shadeHealthFill = null;
+            shadeHpText = null;
+            slashSkillText = null;
+            dashSkillText = null;
+            dashCooldownFill = null;
+
+            // Clear old or pre-baked children before building in current language
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
                 DestroyImmediate(transform.GetChild(i).gameObject);
             }
 
             BuildProceduralShadeHUD();
+            builtLanguage = GameLocalization.CurrentLanguage;
             VietnameseUiFontUtility.EnsureValidFonts(gameObject);
             Canvas.ForceUpdateCanvases();
         }
@@ -298,7 +359,9 @@ namespace TheLastSignal.UI
             GameObject titleGo = new GameObject("HeaderTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
             titleGo.transform.SetParent(topBar.transform, false);
             headerTitleText = titleGo.GetComponent<TextMeshProUGUI>();
-            headerTitleText.text = "<b><color=#FF2233>THE SHADE</color></b>  <color=#888888>[APEX PREDATOR]</color>";
+            headerTitleText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#FF2233>THE SHADE</color></b>  <color=#888888>[SĂN MỒI ĐỈNH CAO]</color>",
+                "<b><color=#FF2233>THE SHADE</color></b>  <color=#888888>[APEX PREDATOR]</color>");
             headerTitleText.fontSize = 15;
             headerTitleText.alignment = TextAlignmentOptions.Left;
             RectTransform titleRt = titleGo.GetComponent<RectTransform>();
@@ -370,7 +433,9 @@ namespace TheLastSignal.UI
             GameObject hintGo = new GameObject("DebugHint", typeof(RectTransform), typeof(TextMeshProUGUI));
             hintGo.transform.SetParent(topBar.transform, false);
             TextMeshProUGUI hintText = hintGo.GetComponent<TextMeshProUGUI>();
-            hintText.text = "<b><color=#FFAA00>[F7 / F8]</color></b>: Toggle Survivor / Shade Mode";
+            hintText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#FFAA00>[F7 / F8]</color></b>: Đổi Người sống sót / The Shade",
+                "<b><color=#FFAA00>[F7 / F8]</color></b>: Toggle Survivor / Shade Mode");
             hintText.fontSize = 12;
             hintText.alignment = TextAlignmentOptions.Right;
             hintText.color = new Color(0.7f, 0.8f, 0.9f, 0.8f);
@@ -406,7 +471,9 @@ namespace TheLastSignal.UI
             GameObject statGo = new GameObject("StatusText", typeof(RectTransform), typeof(TextMeshProUGUI));
             statGo.transform.SetParent(bottomBar.transform, false);
             statusText = statGo.GetComponent<TextMeshProUGUI>();
-            statusText.text = "<b><color=#FF2244>[SHADOWS] APEX PREDATOR // +25% SPEED BOOST</color></b>";
+            statusText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#FF2244>[BÓNG TỐI] SĂN MỒI ĐỈNH CAO // TĂNG 25% TỐC ĐỘ</color></b>",
+                "<b><color=#FF2244>[SHADOWS] APEX PREDATOR // +25% SPEED BOOST</color></b>");
             statusText.fontSize = 13;
             statusText.alignment = TextAlignmentOptions.Left;
             RectTransform statRt = statGo.GetComponent<RectTransform>();
@@ -435,7 +502,9 @@ namespace TheLastSignal.UI
             GameObject slashGo = new GameObject("SlashSkillText", typeof(RectTransform), typeof(TextMeshProUGUI));
             slashGo.transform.SetParent(bottomBar.transform, false);
             slashSkillText = slashGo.GetComponent<TextMeshProUGUI>();
-            slashSkillText.text = "<b>[M1 / F] CLAW SLASH</b>  <color=#FF2233>[50 DMG]</color>";
+            slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b>[M1 / F] CÀO XÉ</b>  <color=#FF2233>[50 ST]</color>",
+                "<b>[M1 / F] CLAW SLASH</b>  <color=#FF2233>[50 DMG]</color>");
             slashSkillText.fontSize = 12;
             slashSkillText.alignment = TextAlignmentOptions.Left;
             slashSkillText.color = Color.white;
@@ -477,7 +546,9 @@ namespace TheLastSignal.UI
             GameObject dashGo = new GameObject("DashSkillText", typeof(RectTransform), typeof(TextMeshProUGUI));
             dashGo.transform.SetParent(bottomBar.transform, false);
             dashSkillText = dashGo.GetComponent<TextMeshProUGUI>();
-            dashSkillText.text = "<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00FFCC>[4.5m]</color>";
+            dashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b>[M2 / SPACE] LƯỚT BÓNG TỐI</b>  <color=#00FFCC>[4.5m]</color>",
+                "<b>[M2 / SPACE] SHADOW DASH</b>  <color=#00FFCC>[4.5m]</color>");
             dashSkillText.fontSize = 12;
             dashSkillText.alignment = TextAlignmentOptions.Left;
             dashSkillText.color = Color.white;
@@ -487,6 +558,8 @@ namespace TheLastSignal.UI
             dashRt.pivot = new Vector2(1f, 0.5f);
             dashRt.anchoredPosition = new Vector2(-30f, 0f);
             dashRt.sizeDelta = new Vector2(200f, 30f);
+
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
 
             // Default to inactive so it never obstructs scene view in editor or survivor gameplay
             if (overlayRoot != null)

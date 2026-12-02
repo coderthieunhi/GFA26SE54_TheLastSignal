@@ -388,10 +388,10 @@ namespace TheLastSignal.UI
             return type switch
             {
                 TacticalPingType.Threat => "! THE SHADE",
-                TacticalPingType.Revive => "+ CỨU NGƯỜI",
-                TacticalPingType.Repair => "⚙ SỬA MÁY",
-                TacticalPingType.Exit => "↗ LỐI THOÁT",
-                _ => "◈ CHÚ Ý"
+                TacticalPingType.Revive => GameLocalization.Text("+ CỨU NGƯỜI", "+ REVIVE"),
+                TacticalPingType.Repair => GameLocalization.Text("⚙ SỬA MÁY", "⚙ REPAIR"),
+                TacticalPingType.Exit => GameLocalization.Text("↗ LỐI THOÁT", "↗ EXIT"),
+                _ => GameLocalization.Text("◈ CHÚ Ý", "◈ ALERT")
             };
         }
 

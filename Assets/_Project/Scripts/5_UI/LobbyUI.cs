@@ -120,8 +120,56 @@ namespace TheLastSignal.UI
             }
 
             SubscribeToRoster();
+            RefreshStaticLabels();
             RefreshPlayerList();
             RefreshStatusText();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
+        }
+
+        private void OnEnable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+            HandleLanguageChanged(GameLocalization.CurrentLanguage);
+        }
+
+        private void OnDisable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            RefreshStaticLabels();
+            RefreshPlayerList();
+            RefreshAllReadyText();
+            RefreshStatusText();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
+        }
+
+        private void RefreshStaticLabels()
+        {
+            if (hostButton != null)
+            {
+                TextMeshProUGUI txt = hostButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (txt != null && (txt.text == "Host" || txt.text == "Tạo Phòng" || txt.text == "Mở Phòng"))
+                    txt.text = GameLocalization.Text("Tạo Phòng", "Host");
+            }
+            if (joinButton != null)
+            {
+                TextMeshProUGUI txt = joinButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (txt != null && (txt.text == "Join" || txt.text == "Vào Phòng"))
+                    txt.text = GameLocalization.Text("Vào Phòng", "Join");
+            }
+            if (joinCodeInputField != null && joinCodeInputField.placeholder is TextMeshProUGUI ph)
+            {
+                if (ph.text == "Enter code" || ph.text == "Nhập mã phòng")
+                    ph.text = GameLocalization.Text("Nhập mã phòng", "Enter code");
+            }
+            if (copyButtonText != null && (copyButtonText.text == "Copy" || copyButtonText.text == "Sao chép"))
+            {
+                copyButtonText.text = GameLocalization.Text("Sao chép", "Copy");
+            }
         }
 
         private void Start()
@@ -195,7 +243,7 @@ namespace TheLastSignal.UI
                 return;
             }
 
-            SetLocalStatus(LocalJoinStatus.Connecting, "Allocating Relay...");
+            SetLocalStatus(LocalJoinStatus.Connecting, TheLastSignal.Core.GameLocalization.Text("Đang khởi tạo Relay...", "Allocating Relay..."));
             SetControlsInteractable(false);
 
             try
@@ -204,7 +252,7 @@ namespace TheLastSignal.UI
 
                 if (!networkManagerExt.StartHost())
                 {
-                    SetLocalStatus(LocalJoinStatus.Failed, "Could not start Host.");
+                    SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text("Không thể khởi động Host.", "Could not start Host."));
                     SetControlsInteractable(true);
                     return;
                 }
@@ -224,12 +272,12 @@ namespace TheLastSignal.UI
             }
             catch (RelayServiceException relayEx)
             {
-                SetLocalStatus(LocalJoinStatus.Failed, $"Relay error ({relayEx.Reason}): {relayEx.Message}");
+                SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text($"Lỗi Relay ({relayEx.Reason}): {relayEx.Message}", $"Relay error ({relayEx.Reason}): {relayEx.Message}"));
                 SetControlsInteractable(true);
             }
             catch (Exception ex)
             {
-                SetLocalStatus(LocalJoinStatus.Failed, $"Host failed: {ex.Message}");
+                SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text($"Tạo phòng thất bại: {ex.Message}", $"Host failed: {ex.Message}"));
                 SetControlsInteractable(true);
             }
         }
@@ -247,11 +295,11 @@ namespace TheLastSignal.UI
             string code = joinCodeInputField.text?.Trim().ToUpperInvariant();
             if (string.IsNullOrEmpty(code))
             {
-                SetLocalStatus(LocalJoinStatus.Failed, "Please enter a room code.");
+                SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text("Vui lòng nhập mã phòng.", "Please enter a room code."));
                 return;
             }
 
-            SetLocalStatus(LocalJoinStatus.Connecting, "Connecting...");
+            SetLocalStatus(LocalJoinStatus.Connecting, TheLastSignal.Core.GameLocalization.Text("Đang kết nối...", "Connecting..."));
             SetControlsInteractable(false);
 
             try
@@ -272,7 +320,7 @@ namespace TheLastSignal.UI
                         connectionTimeoutCoroutine = null;
                     }
 
-                    SetLocalStatus(LocalJoinStatus.Failed, "Could not start Client.");
+                    SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text("Không thể khởi động Client.", "Could not start Client."));
                     SetControlsInteractable(true);
                     return;
                 }
@@ -332,7 +380,7 @@ namespace TheLastSignal.UI
                 {
                     if (reason.Contains("disconnected by server") || reason.IndexOf("full", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        SetLocalStatus(LocalJoinStatus.Failed, "Room is full (maximum 4 players).");
+                        SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text("Phòng đã đầy (tối đa 4 người).", "Room is full (maximum 4 players)."));
                     }
                     else
                     {
@@ -341,7 +389,7 @@ namespace TheLastSignal.UI
                 }
                 else
                 {
-                    SetLocalStatus(LocalJoinStatus.Failed, "Room is full (maximum 4 players).");
+                    SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text("Phòng đã đầy (tối đa 4 người).", "Room is full (maximum 4 players)."));
                 }
 
                 networkManagerExt?.Shutdown();
@@ -354,7 +402,9 @@ namespace TheLastSignal.UI
                 // disconnecting (closed the window, crashed, lost network, etc.) — treat every such
                 // loss identically, whether it looked "clean" or not, per the story's requirement.
                 GameManager.Instance?.HandleHostDisconnected();
-                SetLocalStatus(LocalJoinStatus.Failed, "Host disconnected — session ended. You can host or join a new game.");
+                SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text(
+                    "Chủ phòng đã ngắt kết nối — phiên chơi kết thúc. Bạn có thể tạo hoặc vào phòng mới.",
+                    "Host disconnected — session ended. You can host or join a new game."));
                 networkManagerExt?.Shutdown();
             }
 
@@ -387,7 +437,9 @@ namespace TheLastSignal.UI
             {
                 Debug.LogWarning("[LobbyUI] Connection attempt timed out after 10 seconds.");
                 networkManagerExt?.Shutdown();
-                SetLocalStatus(LocalJoinStatus.Failed, "Connection timed out. Please check room code or network.");
+                SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text(
+                    "Hết thời gian kết nối. Vui lòng kiểm tra mã phòng hoặc mạng.",
+                    "Connection timed out. Please check room code or network."));
                 SetControlsInteractable(true);
             }
             connectionTimeoutCoroutine = null;
@@ -490,9 +542,13 @@ namespace TheLastSignal.UI
             layout.spacing = 12f;
             layout.childAlignment = TextAnchor.MiddleLeft;
 
-            string nameLabel = isLocal ? $"Client {data.ClientId} (You)" : $"Client {data.ClientId}";
+            string nameLabel = isLocal
+                ? TheLastSignal.Core.GameLocalization.Text($"Máy {data.ClientId} (Bạn)", $"Client {data.ClientId} (You)")
+                : TheLastSignal.Core.GameLocalization.Text($"Máy {data.ClientId}", $"Client {data.ClientId}");
             CreateRowLabel(row.transform, nameLabel, 220f, Color.white);
-            CreateRowLabel(row.transform, data.IsReady ? "Ready" : "Not Ready", 110f,
+            CreateRowLabel(row.transform,
+                data.IsReady ? TheLastSignal.Core.GameLocalization.Text("Sẵn sàng", "Ready") : TheLastSignal.Core.GameLocalization.Text("Chưa xong", "Not Ready"),
+                110f,
                 data.IsReady ? new Color(0.3f, 1f, 0.4f) : Color.gray);
 
             // Only the local player's own row gets an interactive control - you can't toggle anyone
@@ -512,6 +568,8 @@ namespace TheLastSignal.UI
             go.AddComponent<LayoutElement>().preferredWidth = width;
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset viFont = VietnameseUiFontUtility.GetSharedFont();
+            if (viFont != null) tmp.font = viFont;
             tmp.text = text;
             tmp.fontSize = 24;
             tmp.color = color;
@@ -547,7 +605,7 @@ namespace TheLastSignal.UI
             checkImage.color = new Color(0.2f, 1f, 0.4f, 1f);
             toggle.graphic = checkImage;
 
-            CreateRowLabel(toggleGo.transform, "Ready?", 90f, Color.white);
+            CreateRowLabel(toggleGo.transform, TheLastSignal.Core.GameLocalization.Text("Sẵn sàng?", "Ready?"), 90f, Color.white);
 
             // Set the starting value without notifying so rebuilding rows (triggered by our own
             // toggle click round-tripping through the Host) never fires a spurious extra RPC.
@@ -574,7 +632,9 @@ namespace TheLastSignal.UI
 
             // Informational only - Story 3.2 explicitly does not act on AllPlayersReady.
             allReadyText.text = isHost
-                ? $"All Players Ready: {(sessionManager.AllPlayersReady ? "Yes" : "No")}"
+                ? GameLocalization.Text(
+                    $"Tất cả sẵn sàng: {(sessionManager.AllPlayersReady ? "Có" : "Chưa")}",
+                    $"All Players Ready: {(sessionManager.AllPlayersReady ? "Yes" : "No")}")
                 : string.Empty;
         }
 
@@ -725,7 +785,7 @@ namespace TheLastSignal.UI
             {
                 string original = copyButtonText.text;
                 Color originalColor = copyButtonText.color;
-                copyButtonText.text = "Copied!";
+                copyButtonText.text = TheLastSignal.Core.GameLocalization.Text("Đã chép!", "Copied!");
                 copyButtonText.color = new Color(0.3f, 1f, 0.4f);
                 yield return new WaitForSeconds(2f);
                 copyButtonText.text = original;
@@ -770,7 +830,9 @@ namespace TheLastSignal.UI
             textRect.sizeDelta = Vector2.zero;
 
             copyButtonText = textGo.AddComponent<TextMeshProUGUI>();
-            copyButtonText.text = "Copy";
+            TMP_FontAsset viFont = VietnameseUiFontUtility.GetSharedFont();
+            if (viFont != null) copyButtonText.font = viFont;
+            copyButtonText.text = TheLastSignal.Core.GameLocalization.Text("Chép", "Copy");
             copyButtonText.fontSize = 15;
             copyButtonText.fontStyle = FontStyles.Bold;
             copyButtonText.alignment = TextAlignmentOptions.Center;

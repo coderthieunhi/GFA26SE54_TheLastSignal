@@ -117,7 +117,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (string.IsNullOrWhiteSpace(displayName))
             {
-                OnError?.Invoke("Vui lòng nhập tên người chơi.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên người chơi.", "Please enter a player name."));
                 return false;
             }
 
@@ -145,7 +145,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[RoomManager] Lỗi hệ thống khi tạo phòng: {ex.Message}");
-                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text($"Lỗi bất ngờ: {ex.Message}", $"Unexpected error: {ex.Message}"));
                 return false;
             }
         }
@@ -157,13 +157,13 @@ namespace TheLastSignal.Core.Backend
         {
             if (string.IsNullOrWhiteSpace(displayName))
             {
-                OnError?.Invoke("Vui lòng nhập tên người chơi.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên người chơi.", "Please enter a player name."));
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(roomCode) || roomCode.Trim().Length != 6)
             {
-                OnError?.Invoke("Mã phòng phải gồm 6 ký tự.");
+                OnError?.Invoke(GameLocalization.Text("Mã phòng phải gồm 6 ký tự.", "Room code must be 6 characters."));
                 return false;
             }
 
@@ -200,7 +200,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[RoomManager] Lỗi khi tham gia phòng: {ex.Message}");
-                OnError?.Invoke($"Lỗi kết nối: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text($"Lỗi kết nối: {ex.Message}", $"Connection error: {ex.Message}"));
                 return false;
             }
         }
@@ -212,7 +212,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!IsInRoom || string.IsNullOrEmpty(LocalPlayerId))
             {
-                OnError?.Invoke("Bạn hiện chưa ở trong phòng.");
+                OnError?.Invoke(GameLocalization.Text("Bạn hiện chưa ở trong phòng.", "You are not currently in a room."));
                 return false;
             }
 
@@ -269,7 +269,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!IsInRoom || !IsHost)
             {
-                OnError?.Invoke("Chỉ có Chủ phòng mới có quyền Bắt đầu trận đấu.");
+                OnError?.Invoke(GameLocalization.Text("Chỉ có Chủ phòng mới có quyền Bắt đầu trận đấu.", "Only the Room Host can start the match."));
                 return false;
             }
 
@@ -301,7 +301,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 isStartingMatch = false;
-                OnError?.Invoke($"Không thể khởi động trận đấu: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text($"Không thể khởi động trận đấu: {ex.Message}", $"Could not start match: {ex.Message}"));
                 return false;
             }
         }
@@ -345,7 +345,7 @@ namespace TheLastSignal.Core.Backend
 
                     if (consecutiveErrors >= 4)
                     {
-                        OnError?.Invoke("Mất kết nối với máy chủ phòng chờ sau nhiều lần thử.");
+                        OnError?.Invoke(GameLocalization.Text("Mất kết nối với máy chủ phòng chờ sau nhiều lần thử.", "Lost connection to lobby server after multiple retries."));
                         yield return new WaitForSeconds(3f);
                     }
                     continue;
@@ -364,7 +364,7 @@ namespace TheLastSignal.Core.Backend
                     Debug.LogWarning("[RoomManager] Phòng đã bị đóng bởi máy chủ.");
                     StopPolling();
                     CurrentRoom = null;
-                    OnError?.Invoke("Phòng đã bị đóng hoặc Host đã giải tán phòng.");
+                    OnError?.Invoke(GameLocalization.Text("Phòng đã bị đóng hoặc Host đã giải tán phòng.", "Room was closed or disbanded by the Host."));
                     OnRoomLeft?.Invoke();
                     yield break;
                 }

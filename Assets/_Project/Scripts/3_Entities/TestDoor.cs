@@ -11,7 +11,12 @@ namespace TheLastSignal.Entities
     {
         private void Awake()
         {
-            promptMessage = "[E] Mở cửa";
+            promptMessage = "[E] Open Door";
+        }
+
+        public override string GetInteractionPrompt()
+        {
+            return TheLastSignal.Core.GameLocalization.Text("[E] Mở cửa", "[E] Open Door");
         }
 
         protected override void ProcessInteraction(PlayerController player)

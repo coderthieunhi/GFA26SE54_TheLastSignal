@@ -244,22 +244,40 @@ namespace TheLastSignal.Entities.Environment.Interactables
         {
             if (CurrentState == SafeLightJunctionState.Inactive)
             {
+                if (string.IsNullOrEmpty(interactionPromptText) || interactionPromptText == "[E] Activate Safe-Light Junction")
+                {
+                    return TheLastSignal.Core.GameLocalization.Text(
+                        "[E] Kích Hoạt Đèn An Toàn",
+                        "[E] Activate Safe-Light Junction");
+                }
+                if (interactionPromptText == "[E] Bật Đèn Khẩn Cấp (5s)")
+                {
+                    return TheLastSignal.Core.GameLocalization.Text(
+                        "[E] Bật Đèn Khẩn Cấp (5s)",
+                        "[E] Activate Emergency Light (5s)");
+                }
                 return interactionPromptText;
             }
             else if (CurrentState == SafeLightJunctionState.Active && activeDuration > 0)
             {
                 int sec = Mathf.CeilToInt(RemainingTime);
-                return $"Safe-Light Active ({sec}s)";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"Đèn An Toàn Đang Bật ({sec}s)",
+                    $"Safe-Light Active ({sec}s)");
             }
             else if (CurrentState == SafeLightJunctionState.Brownout && activeDuration > 0)
             {
                 int sec = Mathf.CeilToInt(RemainingTime);
-                return $"WARNING: Power Failure in {sec}s!";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"CẢNH BÁO: Sập Nguồn sau {sec}s!",
+                    $"WARNING: Power Failure in {sec}s!");
             }
             else if (CurrentState == SafeLightJunctionState.Cooldown)
             {
                 int sec = Mathf.CeilToInt(RemainingTime);
-                return $"Recharging Power... ({sec}s)";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"Đang Nạp Năng Lượng... ({sec}s)",
+                    $"Recharging Power... ({sec}s)");
             }
             return "";
         }

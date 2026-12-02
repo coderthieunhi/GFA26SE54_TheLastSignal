@@ -88,9 +88,26 @@ namespace TheLastSignal.UI
             EnsureCanvasAndHierarchy();
         }
 
+        private void OnEnable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
         private void OnDisable()
         {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
             UnbindEvents();
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            bool isMonster = localPlayer != null && localPlayer.IsMonster;
+            RefreshRepairProgressDisplay(isMonster);
+            if (localRole != null)
+            {
+                RefreshRoleDisplay();
+            }
         }
 
         private void OnDestroy()
@@ -196,17 +213,23 @@ namespace TheLastSignal.UI
                 {
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
                     string hex = pulse > 0.5f ? "#22C55E" : "#86EFAC";
-                    repairCounterText.text = $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO AIRLOCK!</color></b>";
+                    repairCounterText.text = GameLocalization.Text(
+                        $"<b><color={hex}>CỬA THOÁT HIỂM ĐÃ MỞ ({repaired} / {required}) — CHẠY VỀ AIRLOCK!</color></b>",
+                        $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO AIRLOCK!</color></b>");
                 }
                 else if (allRepairsComplete)
                 {
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
                     string hex = pulse > 0.5f ? "#F59E0B" : "#FDE68A";
-                    repairCounterText.text = $"<b><color={hex}>ALL MACHINES REPAIRED ({repaired} / {required}) — ACTIVATE REACTOR CORE!</color></b>";
+                    repairCounterText.text = GameLocalization.Text(
+                        $"<b><color={hex}>ĐÃ SỬA ĐỦ TRẠM ({repaired} / {required}) — KÍCH HOẠT LÒ PHẢN ỨNG!</color></b>",
+                        $"<b><color={hex}>ALL MACHINES REPAIRED ({repaired} / {required}) — ACTIVATE REACTOR CORE!</color></b>");
                 }
                 else
                 {
-                    repairCounterText.text = $"<b><color=#E2E8F0>MACHINES REPAIRED:</color> <color=#00E5FF>{repaired} / {required}</color></b>";
+                    repairCounterText.text = GameLocalization.Text(
+                        $"<b><color=#E2E8F0>ĐÃ SỬA CHỮA:</color> <color=#00E5FF>{repaired} / {required}</color></b>",
+                        $"<b><color=#E2E8F0>MACHINES REPAIRED:</color> <color=#00E5FF>{repaired} / {required}</color></b>");
                 }
             }
 
@@ -219,7 +242,9 @@ namespace TheLastSignal.UI
                 else if (allRepairsComplete)
                 {
                     repairTargetsListText.gameObject.SetActive(true);
-                    repairTargetsListText.text = "<color=#FBBF24>NEXT STEP:</color> <color=#FDE68A>Activate Reactor Core switch in SubLevel to unlock Exits</color>";
+                    repairTargetsListText.text = GameLocalization.Text(
+                        "<color=#FBBF24>BƯỚC TIẾP THEO:</color> <color=#FDE68A>Gạt công tắc Lò Phản Ứng tại khu SubLevel để mở Lối Thoát</color>",
+                        "<color=#FBBF24>NEXT STEP:</color> <color=#FDE68A>Activate Reactor Core switch in SubLevel to unlock Exits</color>");
                 }
                 else
                 {
@@ -236,7 +261,9 @@ namespace TheLastSignal.UI
                     }
 
                     repairTargetsListText.text = remainingNames.Count > 0
-                        ? $"<color=#FBBF24>NEED REPAIR:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>"
+                        ? GameLocalization.Text(
+                            $"<color=#FBBF24>CẦN SỬA:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>",
+                            $"<color=#FBBF24>NEED REPAIR:</color> <color=#CBD5E1>{string.Join("  •  ", remainingNames)}</color>")
                         : string.Empty;
                 }
             }
@@ -354,7 +381,7 @@ namespace TheLastSignal.UI
             {
                 marker.iconImage.sprite = TaskLocation.GetCheckIconSprite();
                 marker.iconImage.color = ColorGreen;
-                marker.distanceText.text = $"EXIT\n{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.text = $"{TheLastSignal.Core.GameLocalization.Text("LỐI RA", "EXIT")}\n{Vector2.Distance(playerPos, worldPos):0}m";
                 marker.distanceText.color = new Color(0.55f, 1.0f, 0.70f, 1f);
             }
             else if (isReactor)
@@ -362,7 +389,7 @@ namespace TheLastSignal.UI
                 marker.iconImage.sprite = TaskLocation.GetWrenchIconSprite();
                 float pulse = 0.80f + 0.20f * Mathf.Sin(Time.time * 6f);
                 marker.iconImage.color = new Color(1.0f, 0.58f, 0.12f, pulse);
-                marker.distanceText.text = $"REACTOR\n{Vector2.Distance(playerPos, worldPos):0}m";
+                marker.distanceText.text = $"{TheLastSignal.Core.GameLocalization.Text("LÒ P.Ứ", "REACTOR")}\n{Vector2.Distance(playerPos, worldPos):0}m";
                 marker.distanceText.color = new Color(1.0f, 0.72f, 0.25f, 1f);
             }
             else
@@ -403,8 +430,10 @@ namespace TheLastSignal.UI
                 dRt.anchorMax = new Vector2(0.5f, 0f);
                 dRt.pivot = new Vector2(0.5f, 0f);
                 dRt.anchoredPosition = Vector2.zero;
-                dRt.sizeDelta = new Vector2(54f, 18f);
+                dRt.sizeDelta = new Vector2(68f, 26f);
                 TextMeshProUGUI txt = distGo.GetComponent<TextMeshProUGUI>();
+                TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
+                if (sharedFont != null) txt.font = sharedFont;
                 txt.fontSize = 10.5f;
                 txt.fontStyle = FontStyles.Bold;
                 txt.alignment = TextAlignmentOptions.Center;
@@ -461,9 +490,29 @@ namespace TheLastSignal.UI
 
         private void HandleAbilityFeedback(string message, bool success)
         {
-            feedbackMessage = message;
+            feedbackMessage = LocalizeEmpFeedback(message);
             feedbackSuccess = success;
             feedbackTimer = 2.2f;
+        }
+
+        private static string LocalizeEmpFeedback(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return message;
+            if (message == "LOGISTICS ROLE REQUIRED")
+                return GameLocalization.Text("CẦN VAI TRÒ HẬU CẦN", "LOGISTICS ROLE REQUIRED");
+            if (message == "DISABLED WHILE DOWNED")
+                return GameLocalization.Text("VÔ HIỆU KHI ĐANG GỤC NGÃ", "DISABLED WHILE DOWNED");
+            if (message == "NO SHADE DETECTED")
+                return GameLocalization.Text("CHƯA PHÁT HIỆN THE SHADE", "NO SHADE DETECTED");
+            if (message == "BLOCKED BY OBSTACLE")
+                return GameLocalization.Text("BỊ VẬT CẢN CHE KHUẤT", "BLOCKED BY OBSTACLE");
+            if (message.StartsWith("RECHARGING ("))
+                return message.Replace("RECHARGING", GameLocalization.Text("ĐANG NẠP TỤ", "RECHARGING"));
+            if (message.StartsWith("OUT OF RANGE ("))
+                return message.Replace("OUT OF RANGE", GameLocalization.Text("NGOÀI TẦM XUNG", "OUT OF RANGE"));
+            if (message.StartsWith("EMP HIT! SHADE STUNNED ("))
+                return message.Replace("EMP HIT! SHADE STUNNED", GameLocalization.Text("TRÚNG EMP! SHADE BỊ CHOÁNG", "EMP HIT! SHADE STUNNED"));
+            return message;
         }
 
         private void RefreshRoleDisplay()
@@ -476,7 +525,7 @@ namespace TheLastSignal.UI
                 UpdateLogisticsView(data);
                 if (roleTitleText != null)
                 {
-                    roleTitleText.text = "<color=#38BDF8>SOLO ALL-ROLES</color>";
+                    roleTitleText.text = GameLocalization.Text("<color=#38BDF8>ĐƠN ĐỘC (ĐỦ VAI TRÒ)</color>", "<color=#38BDF8>SOLO ALL-ROLES</color>");
                 }
                 return;
             }
@@ -500,15 +549,15 @@ namespace TheLastSignal.UI
             if (leftAccentBar != null) leftAccentBar.color = ColorAmber;
             if (roleTitleText != null)
             {
-                roleTitleText.text = "<color=#F59E0B>LOGISTICS</color>";
+                roleTitleText.text = GameLocalization.Text("<color=#F59E0B>HẬU CẦN (LOGISTICS)</color>", "<color=#F59E0B>LOGISTICS</color>");
             }
 
             if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
 
             if (localStunAbility == null)
             {
-                if (abilityTitleText != null) abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>";
-                if (statusDetailText != null) statusDetailText.text = "<color=#94A3B8>INITIALIZING...</color>";
+                if (abilityTitleText != null) abilityTitleText.text = GameLocalization.Text("<b>[Q] XUNG EMP</b>", "<b>[Q] EMP SHOCKWAVE</b>");
+                if (statusDetailText != null) statusDetailText.text = GameLocalization.Text("<color=#94A3B8>ĐANG KHỞI TẠO...</color>", "<color=#94A3B8>INITIALIZING...</color>");
                 return;
             }
 
@@ -542,15 +591,15 @@ namespace TheLastSignal.UI
             {
                 if (isDowned)
                 {
-                    abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>  <color=#EF4444>[LOCKED]</color>";
+                    abilityTitleText.text = GameLocalization.Text("<b>[Q] XUNG EMP</b>  <color=#EF4444>[BỊ KHÓA]</color>", "<b>[Q] EMP SHOCKWAVE</b>  <color=#EF4444>[LOCKED]</color>");
                 }
                 else if (cooldown > 0f)
                 {
-                    abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>";
+                    abilityTitleText.text = GameLocalization.Text("<b>[Q] XUNG EMP</b>", "<b>[Q] EMP SHOCKWAVE</b>");
                 }
                 else
                 {
-                    abilityTitleText.text = "<b>[Q] EMP SHOCKWAVE</b>  <color=#22C55E>[READY]</color>";
+                    abilityTitleText.text = GameLocalization.Text("<b>[Q] XUNG EMP</b>  <color=#22C55E>[SẴN SÀNG]</color>", "<b>[Q] EMP SHOCKWAVE</b>  <color=#22C55E>[READY]</color>");
                 }
             }
 
@@ -563,21 +612,25 @@ namespace TheLastSignal.UI
                 }
                 else if (isDowned)
                 {
-                    statusDetailText.text = "<color=#EF4444>DISABLED WHILE DOWNED</color>";
+                    statusDetailText.text = GameLocalization.Text("<color=#EF4444>VÔ HIỆU KHI ĐANG GỤC NGÃ</color>", "<color=#EF4444>DISABLED WHILE DOWNED</color>");
                 }
                 else if (cooldown > 0f)
                 {
-                    statusDetailText.text = $"<color=#94A3B8>CAPACITOR RECHARGING ({cooldown:0.0}s)</color>";
+                    statusDetailText.text = GameLocalization.Text($"<color=#94A3B8>ĐANG NẠP TỤ ({cooldown:0.0}s)</color>", $"<color=#94A3B8>CAPACITOR RECHARGING ({cooldown:0.0}s)</color>");
                 }
                 else if (localStunAbility.HasShadeInRangeAndSight(out float dist))
                 {
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 10f);
                     string col = pulse > 0.5f ? "#00E5FF" : "#FDE047";
-                    statusDetailText.text = $"<b><color={col}>SHADE IN RANGE ({dist:0.1}m) — PRESS [Q]!</color></b>";
+                    statusDetailText.text = GameLocalization.Text(
+                        $"<b><color={col}>SHADE TRONG TẦM ({dist:0.1}m) — BẤM [Q]!</color></b>",
+                        $"<b><color={col}>SHADE IN RANGE ({dist:0.1}m) — PRESS [Q]!</color></b>");
                 }
                 else
                 {
-                    statusDetailText.text = $"<color=#CBD5E1>Range: {range:0.0}m  |  Stun: {duration:0.0}s  |  +25% Revive</color>";
+                    statusDetailText.text = GameLocalization.Text(
+                        $"<color=#CBD5E1>Tầm: {range:0.0}m  |  Choáng: {duration:0.0}s  |  +25% Cứu</color>",
+                        $"<color=#CBD5E1>Range: {range:0.0}m  |  Stun: {duration:0.0}s  |  +25% Revive</color>");
                 }
             }
         }
@@ -585,15 +638,17 @@ namespace TheLastSignal.UI
         private void UpdateEngineerView(RoleData data)
         {
             if (leftAccentBar != null) leftAccentBar.color = ColorCyan;
-            if (roleTitleText != null) roleTitleText.text = "<color=#38BDF8>ENGINEER</color>";
+            if (roleTitleText != null) roleTitleText.text = GameLocalization.Text("<color=#38BDF8>KỸ SƯ (ENGINEER)</color>", "<color=#38BDF8>ENGINEER</color>");
 
             float maxStamina = localStamina != null ? localStamina.MaxStamina : (data != null ? data.staminaCapacity : 140f);
             float curStamina = localStamina != null ? localStamina.CurrentStamina : maxStamina;
             float repairMult = data != null ? data.repairSpeedMultiplier : 1.4f;
             int bonusPct = Mathf.RoundToInt((repairMult - 1f) * 100f);
 
-            if (abilityTitleText != null) abilityTitleText.text = "<b>OVERHAUL // +SANITY AURA</b>";
-            if (statusDetailText != null) statusDetailText.text = $"<color=#CBD5E1>Repair: +{bonusPct}%  |  [Shift] Stamina: {curStamina:0}/{maxStamina:0}</color>";
+            if (abilityTitleText != null) abilityTitleText.text = GameLocalization.Text("<b>ĐẠI TU // +HÀO QUANG LÝ TRÍ</b>", "<b>OVERHAUL // +SANITY AURA</b>");
+            if (statusDetailText != null) statusDetailText.text = GameLocalization.Text(
+                $"<color=#CBD5E1>Sửa: +{bonusPct}%  |  [Shift] Thể lực: {curStamina:0}/{maxStamina:0}</color>",
+                $"<color=#CBD5E1>Repair: +{bonusPct}%  |  [Shift] Stamina: {curStamina:0}/{maxStamina:0}</color>");
             if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(true);
             if (cooldownBarFill != null)
             {
@@ -606,8 +661,8 @@ namespace TheLastSignal.UI
         private void UpdateDroneOperatorView(RoleData data)
         {
             if (leftAccentBar != null) leftAccentBar.color = ColorGreen;
-            if (roleTitleText != null) roleTitleText.text = "<color=#22C55E>DRONE OPERATOR</color>";
-            if (abilityTitleText != null) abilityTitleText.text = "<b>RECON DRONE</b>";
+            if (roleTitleText != null) roleTitleText.text = GameLocalization.Text("<color=#22C55E>ĐIỀU KHIỂN DRONE</color>", "<color=#22C55E>DRONE OPERATOR</color>");
+            if (abilityTitleText != null) abilityTitleText.text = GameLocalization.Text("<b>DRONE TRINH SÁT</b>", "<b>RECON DRONE</b>");
 
             // Lazy-resolve DroneController
             if (droneController == null)
@@ -622,11 +677,11 @@ namespace TheLastSignal.UI
                 if (statusDetailText != null)
                 {
                     if (isFlying)
-                        statusDetailText.text = $"<color=#22C55E>DRONE AIRBORNE // BATTERY: {battery * 100f:F0}%</color>";
+                        statusDetailText.text = GameLocalization.Text($"<color=#22C55E>DRONE ĐANG BAY // PIN: {battery * 100f:F0}%</color>", $"<color=#22C55E>DRONE AIRBORNE // BATTERY: {battery * 100f:F0}%</color>");
                     else if (isRecharging)
-                        statusDetailText.text = $"<color=#F59E0B>RECHARGING // {battery * 100f:F0}%</color>";
+                        statusDetailText.text = GameLocalization.Text($"<color=#F59E0B>ĐANG SẠC // {battery * 100f:F0}%</color>", $"<color=#F59E0B>RECHARGING // {battery * 100f:F0}%</color>");
                     else
-                        statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
+                        statusDetailText.text = GameLocalization.Text("<color=#CBD5E1>Trạm Airlock [E]: Triển khai Drone</color>", "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>");
                 }
 
                 // Show battery bar
@@ -645,7 +700,7 @@ namespace TheLastSignal.UI
             else
             {
                 if (statusDetailText != null)
-                    statusDetailText.text = "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>";
+                    statusDetailText.text = GameLocalization.Text("<color=#CBD5E1>Trạm Airlock [E]: Triển khai Drone</color>", "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>");
                 if (cooldownBarTrack != null) cooldownBarTrack.gameObject.SetActive(false);
             }
         }
@@ -687,6 +742,7 @@ namespace TheLastSignal.UI
 
             BuildRepairProgressPanel();
             BuildRolePanel();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
         }
 
         private void BuildRepairProgressPanel()
@@ -727,7 +783,7 @@ namespace TheLastSignal.UI
             repairCounterText.fontSize = 13;
             repairCounterText.alignment = TextAlignmentOptions.Center;
             repairCounterText.raycastTarget = false;
-            repairCounterText.text = "<b>MACHINES REPAIRED: 0 / 6</b>";
+            repairCounterText.text = GameLocalization.Text("<b>ĐÃ SỬA CHỮA: 0 / 6</b>", "<b>MACHINES REPAIRED: 0 / 6</b>");
             RectTransform txtRt = textObj.GetComponent<RectTransform>();
             txtRt.anchorMin = new Vector2(0f, 1f);
             txtRt.anchorMax = new Vector2(1f, 1f);

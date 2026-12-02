@@ -253,7 +253,9 @@ namespace TheLastSignal.UI.Tasks
             if (pressureReadoutText != null)
             {
                 string statusColor = inSafeZone ? "#00FF7F" : (currentPressure > maxSafePressure ? "#FF3B30" : "#FFA500");
-                pressureReadoutText.text = $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=10><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>";
+                pressureReadoutText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=10><color=#7A96B0>CHUẨN: 50.0 — 88.0 PSI</color></size>",
+                    $"<color={statusColor}><size=20><b>{currentPressure:00.0} PSI</b></size></color>\n<size=10><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>");
             }
 
             float progress01 = Mathf.Clamp01(holdTimer / requiredHoldSeconds);
@@ -268,15 +270,21 @@ namespace TheLastSignal.UI.Tasks
                 if (inSafeZone)
                 {
                     int pct = Mathf.RoundToInt(progress01 * 100f);
-                    stabilizationPercentText.text = $"<color=#00FF7F><b>>>> IN SAFE ZONE — HOLDING PRESSURE <<<</b></color>  <size=14><color=#A0FFA0>({pct}%)</color></size>";
+                    stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<color=#00FF7F><b>>>> TRONG VÙNG AN TOÀN — ĐANG GIỮ ÁP SUẤT <<<</b></color>  <size=14><color=#A0FFA0>({pct}%)</color></size>",
+                        $"<color=#00FF7F><b>>>> IN SAFE ZONE — HOLDING PRESSURE <<<</b></color>  <size=14><color=#A0FFA0>({pct}%)</color></size>");
                 }
                 else if (currentPressure < minSafePressure)
                 {
-                    stabilizationPercentText.text = $"<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Press [D] to Increase Value</color></size>";
+                    stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<color=#FFA500><b>ÁP SUẤT THẤP</b></color>  <size=13><color=#CCCCCC>— Xoay phải / Giữ [D] để Tăng</color></size>",
+                        "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Press [D] to Increase Value</color></size>");
                 }
                 else
                 {
-                    stabilizationPercentText.text = $"<color=#FF3B30><b>HIGH PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Left / Press [A] to Decrease Value</color></size>";
+                    stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<color=#FF3B30><b>ÁP SUẤT CAO</b></color>  <size=13><color=#CCCCCC>— Xoay trái / Giữ [A] để Giảm</color></size>",
+                        "<color=#FF3B30><b>HIGH PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Left / Press [A] to Decrease Value</color></size>");
                 }
             }
         }
@@ -388,14 +396,18 @@ namespace TheLastSignal.UI.Tasks
                 {
                     int step = repair.CompletedSteps + 1;
                     int target = repair.GetTargetStepsForPlayer(player);
-                    pipelineInfo = $" [STAGE {step}/{target}]";
+                    pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
-                headerText.text = $"PRESSURE REGULATOR TERMINAL // {station.StationDisplayName.ToUpper()}{pipelineInfo}";
+                headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"VAN ĐIỀU ÁP HỆ THỐNG // {station.StationDisplayName.ToUpper()}{pipelineInfo}",
+                    $"PRESSURE REGULATOR TERMINAL // {station.StationDisplayName.ToUpper()}{pipelineInfo}");
             }
 
             if (instructionText != null)
             {
-                instructionText.text = "Rotate valve [Drag Wheel or A / D keys] to keep needle in <color=#00FF7F>GREEN ZONE</color>";
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Xoay van [Kéo Vòng Xoay hoặc phím A / D] để giữ kim trong <color=#00FF7F>VÙNG XANH</color>",
+                    "Rotate valve [Drag Wheel or A / D keys] to keep needle in <color=#00FF7F>GREEN ZONE</color>");
             }
 
             if (activePlayer != null)
@@ -515,6 +527,10 @@ namespace TheLastSignal.UI.Tasks
                         headerText.fontSize = 20;
                         headerText.fontStyle = FontStyles.Bold;
                         headerText.alignment = TextAlignmentOptions.Center;
+                        headerText.textWrappingMode = TextWrappingModes.NoWrap;
+                        headerText.enableAutoSizing = true;
+                        headerText.fontSizeMin = 12f;
+                        headerText.fontSizeMax = 20f;
                     }
                 }
 
@@ -596,7 +612,7 @@ namespace TheLastSignal.UI.Tasks
                 lbhRect.anchoredPosition = new Vector2(0, -14);
                 lbhRect.sizeDelta = new Vector2(-20, 22);
                 TextMeshProUGUI lbhText = lbHeader.GetComponent<TextMeshProUGUI>();
-                lbhText.text = "[ PRESSURE MONITOR // TELEMETRY ]";
+                lbhText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐỒNG HỒ ÁP SUẤT // ĐO LƯỜNG ]", "[ PRESSURE MONITOR // TELEMETRY ]");
                 lbhText.fontSize = 12;
                 lbhText.fontStyle = FontStyles.Bold;
                 lbhText.alignment = TextAlignmentOptions.Center;
@@ -739,7 +755,7 @@ namespace TheLastSignal.UI.Tasks
                 rbhRect.anchoredPosition = new Vector2(0, -14);
                 rbhRect.sizeDelta = new Vector2(-20, 22);
                 TextMeshProUGUI rbhText = rbHeader.GetComponent<TextMeshProUGUI>();
-                rbhText.text = "[ MANUAL ACTUATOR // VALVE SERVO-A ]";
+                rbhText.text = TheLastSignal.Core.GameLocalization.Text("[ CƠ CẤU XOAY // VAN SERVO-A ]", "[ MANUAL ACTUATOR // VALVE SERVO-A ]");
                 rbhText.fontSize = 12;
                 rbhText.fontStyle = FontStyles.Bold;
                 rbhText.alignment = TextAlignmentOptions.Center;
@@ -818,7 +834,9 @@ namespace TheLastSignal.UI.Tasks
                 cptRect.sizeDelta = Vector2.zero;
                 cptRect.anchoredPosition = Vector2.zero;
                 TextMeshProUGUI cptText = ctrlTextT.GetComponent<TextMeshProUGUI>();
-                cptText.text = "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>";
+                cptText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "<< <color=#FF8866><b>[A]</b></color> GIẢM ÁP   |   TĂNG ÁP <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>KÉO VÒNG XOAY HOẶC BẤM [A] / [D]</color></size>",
+                    "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>");
                 cptText.fontSize = 12;
                 cptText.lineSpacing = 10;
                 cptText.alignment = TextAlignmentOptions.Center;
@@ -859,7 +877,7 @@ namespace TheLastSignal.UI.Tasks
                 bbhRect.anchoredPosition = new Vector2(0, -10);
                 bbhRect.sizeDelta = new Vector2(-20, 18);
                 TextMeshProUGUI bbhText = bbHeader.GetComponent<TextMeshProUGUI>();
-                bbhText.text = "PRESSURE STABILIZATION LOCK";
+                bbhText.text = TheLastSignal.Core.GameLocalization.Text("KHÓA ỔN ĐỊNH ÁP SUẤT", "PRESSURE STABILIZATION LOCK");
                 bbhText.fontSize = 11;
                 bbhText.fontStyle = FontStyles.Bold;
                 bbhText.alignment = TextAlignmentOptions.Center;
@@ -914,12 +932,12 @@ namespace TheLastSignal.UI.Tasks
 
             if (instructionText != null)
             {
-                instructionText.text = "<color=#00FF7F><b>>>> PRESSURE STABILIZED SUCCESSFULLY <<<</b></color>";
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> ĐÃ ỔN ĐỊNH ÁP SUẤT THÀNH CÔNG <<<</b></color>", "<color=#00FF7F><b>>>> PRESSURE STABILIZED SUCCESSFULLY <<<</b></color>");
             }
 
             if (stabilizationPercentText != null)
             {
-                stabilizationPercentText.text = "<color=#00FF7F><b>>>> PRESSURE STABILIZED SUCCESSFULLY <<<</b></color>";
+                stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> ĐÃ ỔN ĐỊNH ÁP SUẤT THÀNH CÔNG <<<</b></color>", "<color=#00FF7F><b>>>> PRESSURE STABILIZED SUCCESSFULLY <<<</b></color>");
             }
 
             EnsureAudioSources();
@@ -1267,10 +1285,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = "PRESSURE REGULATOR TERMINAL // MK-IV";
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("VAN ĐIỀU ÁP HỆ THỐNG // MK-IV", "PRESSURE REGULATOR TERMINAL // MK-IV");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
+            headerText.textWrappingMode = TextWrappingModes.NoWrap;
+            headerText.enableAutoSizing = true;
+            headerText.fontSizeMin = 12f;
+            headerText.fontSizeMax = 20f;
             headerText.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtext
@@ -1283,7 +1305,9 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instText = instGo.GetComponent<TextMeshProUGUI>();
-            instText.text = "Rotate valve [Drag Wheel or A / D keys] to keep needle in <color=#00FF7F>GREEN ZONE</color>";
+            instText.text = TheLastSignal.Core.GameLocalization.Text(
+                "Xoay van [Kéo Vòng Xoay hoặc phím A / D] để giữ kim trong <color=#00FF7F>VÙNG XANH</color>",
+                "Rotate valve [Drag Wheel or A / D keys] to keep needle in <color=#00FF7F>GREEN ZONE</color>");
             instText.fontSize = 15;
             instText.alignment = TextAlignmentOptions.Center;
             instText.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -1397,7 +1421,9 @@ namespace TheLastSignal.UI.Tasks
             psiRect.sizeDelta = Vector2.zero;
             psiRect.anchoredPosition = Vector2.zero;
             TextMeshProUGUI psiText = psiGo.GetComponent<TextMeshProUGUI>();
-            psiText.text = "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=10><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>";
+            psiText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=10><color=#7A96B0>CHUẨN: 50.0 — 88.0 PSI</color></size>",
+                "<color=#00FF7F><size=20><b>15.0 PSI</b></size></color>\n<size=10><color=#7A96B0>NOMINAL: 50.0 — 88.0 PSI</color></size>");
             psiText.lineSpacing = 10;
             psiText.alignment = TextAlignmentOptions.Center;
             psiText.raycastTarget = false;
@@ -1468,7 +1494,9 @@ namespace TheLastSignal.UI.Tasks
             cptRect.sizeDelta = Vector2.zero;
             cptRect.anchoredPosition = Vector2.zero;
             TextMeshProUGUI cptText = cpTextGo.GetComponent<TextMeshProUGUI>();
-            cptText.text = "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>";
+            cptText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<< <color=#FF8866><b>[A]</b></color> GIẢM ÁP   |   TĂNG ÁP <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>KÉO VÒNG XOAY HOẶC BẤM [A] / [D]</color></size>",
+                "<< <color=#FF8866><b>[A]</b></color> DECREASE   |   INCREASE <color=#66DDFF><b>[D]</b></color> >>\n<size=10><color=#7A96B0>DRAG WHEEL OR USE [A] / [D] KEYS</color></size>");
             cptText.fontSize = 12;
             cptText.lineSpacing = 10;
             cptText.alignment = TextAlignmentOptions.Center;
@@ -1535,7 +1563,9 @@ namespace TheLastSignal.UI.Tasks
             pctRect.anchoredPosition = new Vector2(0, -32);
             pctRect.sizeDelta = new Vector2(770, 28);
             TextMeshProUGUI pctText = pctGo.GetComponent<TextMeshProUGUI>();
-            pctText.text = "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Press [D] to Increase Value</color></size>";
+            pctText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<color=#FFA500><b>ÁP SUẤT THẤP</b></color>  <size=13><color=#CCCCCC>— Xoay phải / Giữ [D] để Tăng</color></size>",
+                "<color=#FFA500><b>LOW PRESSURE</b></color>  <size=13><color=#CCCCCC>— Turn Valve Right / Press [D] to Increase Value</color></size>");
             pctText.fontSize = 14;
             pctText.alignment = TextAlignmentOptions.Center;
             pctText.raycastTarget = false;

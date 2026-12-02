@@ -39,7 +39,10 @@ namespace TheLastSignal.Entities.Environment
 
         public override string GetInteractionPrompt()
         {
-            return promptMessage;
+            int total = logs != null ? logs.Length : 0;
+            return TheLastSignal.Core.GameLocalization.Text(
+                $"[E] Nhật Ký Chỉ Huy Trạm ({currentLogIndex + 1}/{total})",
+                $"[E] Station Command Logs ({currentLogIndex + 1}/{total})");
         }
 
         protected override void ProcessInteraction(PlayerController player)

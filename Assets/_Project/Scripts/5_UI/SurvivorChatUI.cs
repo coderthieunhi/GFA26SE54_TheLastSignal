@@ -86,6 +86,8 @@ namespace TheLastSignal.UI
             SurvivorCommsAgent.OnGlobalChatMessageReceived += HandleGlobalChatMessageReceived;
             SurvivorCommsAgent.OnGlobalVoiceStateChanged += HandleGlobalVoiceStateChanged;
             SurvivorCommsAgent.OnCommsBlocked += HandleCommsBlocked;
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+            HandleLanguageChanged(TheLastSignal.Core.GameLocalization.CurrentLanguage);
         }
 
         private void OnDestroy()
@@ -108,6 +110,7 @@ namespace TheLastSignal.UI
             SurvivorCommsAgent.OnGlobalChatMessageReceived -= HandleGlobalChatMessageReceived;
             SurvivorCommsAgent.OnGlobalVoiceStateChanged -= HandleGlobalVoiceStateChanged;
             SurvivorCommsAgent.OnCommsBlocked -= HandleCommsBlocked;
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
 
             // Ensure player movement is unlocked on disable
             if (localPlayer != null)
@@ -117,9 +120,35 @@ namespace TheLastSignal.UI
             wasTypingLocked = false;
         }
 
+        private void HandleLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (inputField != null && inputField.placeholder is TextMeshProUGUI phTmp)
+            {
+                phTmp.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Nhấn [ENTER] để nhập tin nhắn...",
+                    "Press [ENTER] to type a message...");
+            }
+            if (voiceStatusText != null && blockedAlertTimer <= 0f)
+            {
+                voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "<b><color=#00E5FF>BỘ ĐÀM PHI HÀNH ĐOÀN</color></b> <color=#556677>// 142.8 MHz</color>",
+                    "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>");
+            }
+            if (messageHistory.Count == 1 &&
+                (messageHistory[0].Contains("Tactical radio ready") || messageHistory[0].Contains("Bộ đàm chiến thuật sẵn sàng")))
+            {
+                messageHistory.Clear();
+                AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
+                    "Bộ đàm chiến thuật sẵn sàng. Nhấn [ENTER] để chat, giữ [V] để nói.",
+                    "Tactical radio ready. Press [ENTER] to chat, hold [V] for voice."));
+            }
+        }
+
         private void Start()
         {
-            AddSystemMessage("Bộ đàm chiến thuật sẵn sàng. Nhấn [ENTER] để chat, giữ [V] để nói.");
+            AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
+                "Bộ đàm chiến thuật sẵn sàng. Nhấn [ENTER] để chat, giữ [V] để nói.",
+                "Tactical radio ready. Press [ENTER] to chat, hold [V] for voice."));
         }
 
         private void Update()
@@ -216,7 +245,9 @@ namespace TheLastSignal.UI
             {
                 if (enterPressed)
                 {
-                    HandleCommsBlocked("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN");
+                    HandleCommsBlocked(TheLastSignal.Core.GameLocalization.Text(
+                        "THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN",
+                        "THE SHADE HAS NO RADIO // CANNOT SEND MESSAGE"));
                 }
                 return;
             }
@@ -354,7 +385,8 @@ namespace TheLastSignal.UI
         public void AddSystemMessage(string text)
         {
             string timestamp = DateTime.Now.ToString("HH:mm");
-            string formatted = $"<color=#778899>[{timestamp}]</color> <color=#00E5FF><b>[TRANSCEIVER]</b></color>: <i>{text}</i>";
+            string tag = TheLastSignal.Core.GameLocalization.Text("BỘ ĐÀM", "TRANSCEIVER");
+            string formatted = $"<color=#778899>[{timestamp}]</color> <color=#00E5FF><b>[{tag}]</b></color>: <i>{text}</i>";
             AddMessage(formatted);
         }
 
@@ -394,12 +426,16 @@ namespace TheLastSignal.UI
                 {
                     int bars = Mathf.Clamp(Mathf.RoundToInt(level * 10f), 1, 10);
                     string meter = new string('|', bars);
-                    voiceStatusText.text = $"<b><color=#00FFCC>[PTT ACTIVE]</color></b> <color=#FFFFFF>TRANSMITTING</color> <color=#00E5FF>[{meter}]</color>";
+                    voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b><color=#00FFCC>[ĐANG NÓI]</color></b> <color=#FFFFFF>PHÁT TÍN HIỆU</color> <color=#00E5FF>[{meter}]</color>",
+                        $"<b><color=#00FFCC>[PTT ACTIVE]</color></b> <color=#FFFFFF>TRANSMITTING</color> <color=#00E5FF>[{meter}]</color>");
                 }
                 else
                 {
-                    string name = agent != null ? agent.GetFormattedSenderName() : "Remote Crew";
-                    voiceStatusText.text = $"<b><color=#FFAA33>[RADIO RX]</color></b> <color=#FFFFFF>{name}</color> <color=#FFAA00>)))</color>";
+                    string name = agent != null ? agent.GetFormattedSenderName() : TheLastSignal.Core.GameLocalization.Text("Đồng đội", "Remote Crew");
+                    voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b><color=#FFAA33>[NHẬN TÍN HIỆU]</color></b> <color=#FFFFFF>{name}</color> <color=#FFAA00>)))</color>",
+                        $"<b><color=#FFAA33>[RADIO RX]</color></b> <color=#FFFFFF>{name}</color> <color=#FFAA00>)))</color>");
                 }
 
                 if (voiceMeterFill != null)
@@ -410,7 +446,9 @@ namespace TheLastSignal.UI
             }
             else
             {
-                voiceStatusText.text = "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>";
+                voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "<b><color=#00E5FF>BỘ ĐÀM PHI HÀNH ĐOÀN</color></b> <color=#556677>// 142.8 MHz</color>",
+                    "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>");
                 if (voiceMeterFill != null) voiceMeterFill.fillAmount = 0f;
             }
         }
@@ -438,7 +476,9 @@ namespace TheLastSignal.UI
                 {
                     float flash = Mathf.PingPong(Time.time * 8f, 1f);
                     string col = flash > 0.5f ? "#FF2233" : "#FFAAAA";
-                    voiceStatusText.text = $"<b><color={col}>[COMMS BLOCKED] {blockedAlertReason}</color></b>";
+                    voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b><color={col}>[LIÊN LẠC BỊ CHẶN] {blockedAlertReason}</color></b>",
+                        $"<b><color={col}>[COMMS BLOCKED] {blockedAlertReason}</color></b>");
                 }
             }
 
@@ -540,7 +580,7 @@ namespace TheLastSignal.UI
                 }
                 if (inputField.placeholder is TextMeshProUGUI phTmp)
                 {
-                    phTmp.text = "Nhấn [ENTER] để nhập tin nhắn...";
+                    phTmp.text = TheLastSignal.Core.GameLocalization.Text("Nhấn [ENTER] để nhập tin nhắn...", "Press [ENTER] to type a message...");
                 }
             }
 
@@ -670,7 +710,9 @@ namespace TheLastSignal.UI
             voiceStatusText.fontSize = 13f;
             voiceStatusText.fontStyle = FontStyles.Bold;
             voiceStatusText.alignment = TextAlignmentOptions.MidlineLeft;
-            voiceStatusText.text = "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>";
+            voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#00E5FF>BỘ ĐÀM PHI HÀNH ĐOÀN</color></b> <color=#556677>// 142.8 MHz</color>",
+                "<b><color=#00E5FF>CREW TRANSCEIVER</color></b> <color=#556677>// 142.8 MHz</color>");
 
             // Real VU meter bar on right side of Header
             GameObject meterTrackGo = new GameObject("VoiceMeterTrack", typeof(RectTransform), typeof(Image));
@@ -791,7 +833,7 @@ namespace TheLastSignal.UI
             placeholderText.fontSize = 13f;
             placeholderText.fontStyle = FontStyles.Italic;
             placeholderText.color = new Color(0.45f, 0.55f, 0.65f, 0.8f);
-            placeholderText.text = "Nhấn [ENTER] để nhập tin nhắn...";
+            placeholderText.text = TheLastSignal.Core.GameLocalization.Text("Nhấn [ENTER] để nhập tin nhắn...", "Press [ENTER] to type a message...");
             placeholderText.alignment = TextAlignmentOptions.MidlineLeft;
 
             inputGo.SetActive(false);

@@ -195,18 +195,24 @@ namespace TheLastSignal.Entities.Environment
                 {
                     if (asMonster)
                     {
-                        progressText.text = "ĐANG PHÁ HỦY CẦU DAO (0%)...";
+                        progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                            "ĐANG PHÁ HỦY CẦU DAO (0%)...",
+                            "SABOTAGING BREAKER (0%)...");
                         progressText.color = new Color(1f, 0.25f, 0.15f);
                     }
                     else if (isReset)
                     {
-                        progressText.text = "ĐANG QUAY TAY KHỞI ĐỘNG LẠI (0%)...";
+                        progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                            "ĐANG QUAY TAY KHỞI ĐỘNG LẠI (0%)...",
+                            "CRANKING MANUAL RESET (0%)...");
                         progressText.color = new Color(1f, 0.85f, 0.2f);
                     }
                     else
                     {
                         NodeBPowerRoute next = GetNextRoute(activeRoute);
-                        progressText.text = $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} (0%)...";
+                        progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                            $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} (0%)...",
+                            $"SWITCHING FUSE -> {GetRouteDisplayName(next)} (0%)...");
                         progressText.color = new Color(0.25f, 0.9f, 1f);
                     }
                 }
@@ -273,12 +279,16 @@ namespace TheLastSignal.Entities.Environment
             if (progressText != null)
             {
                 int p = Mathf.RoundToInt(pct * 100f);
-                if (isChannelingAsMonster) progressText.text = $"ĐANG PHÁ HỦY CẦU DAO ({p}%)...";
-                else if (isChannelingReset) progressText.text = $"ĐANG QUAY TAY KHỞI ĐỘNG LẠI ({p}%)...";
+                if (isChannelingAsMonster)
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG PHÁ HỦY CẦU DAO ({p}%)...", $"SABOTAGING BREAKER ({p}%)...");
+                else if (isChannelingReset)
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG QUAY TAY KHỞI ĐỘNG LẠI ({p}%)...", $"CRANKING MANUAL RESET ({p}%)...");
                 else
                 {
                     NodeBPowerRoute next = GetNextRoute(activeRoute);
-                    progressText.text = $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} ({p}%)...";
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} ({p}%)...",
+                        $"SWITCHING FUSE -> {GetRouteDisplayName(next)} ({p}%)...");
                 }
             }
 
@@ -541,11 +551,11 @@ namespace TheLastSignal.Entities.Environment
         {
             switch (route)
             {
-                case NodeBPowerRoute.North_Airlock: return "BẮC (Airlock)";
-                case NodeBPowerRoute.South_CargoHold: return "NAM (Cargo Hold)";
-                case NodeBPowerRoute.West_MessHall: return "TÂY (Mess Hall)";
-                case NodeBPowerRoute.East_VentShaft: return "ĐÔNG (Vent Shaft)";
-                case NodeBPowerRoute.Blackout_Overload: return "MẤT ĐIỆN TOÀN KHU";
+                case NodeBPowerRoute.North_Airlock: return TheLastSignal.Core.GameLocalization.Text("BẮC (Airlock)", "NORTH (Airlock)");
+                case NodeBPowerRoute.South_CargoHold: return TheLastSignal.Core.GameLocalization.Text("NAM (Cargo Hold)", "SOUTH (Cargo Hold)");
+                case NodeBPowerRoute.West_MessHall: return TheLastSignal.Core.GameLocalization.Text("TÂY (Mess Hall)", "WEST (Mess Hall)");
+                case NodeBPowerRoute.East_VentShaft: return TheLastSignal.Core.GameLocalization.Text("ĐÔNG (Vent Shaft)", "EAST (Vent Shaft)");
+                case NodeBPowerRoute.Blackout_Overload: return TheLastSignal.Core.GameLocalization.Text("MẤT ĐIỆN TOÀN KHU", "SECTOR BLACKOUT");
                 default: return route.ToString();
             }
         }
@@ -670,7 +680,11 @@ namespace TheLastSignal.Entities.Environment
             rtText.anchoredPosition = new Vector2(0, 16);
 
             progressText = textGo.AddComponent<TextMeshProUGUI>();
-            progressText.text = "ĐANG GẠT CẦU CHÌ CHUYỂN MẠCH...";
+            var sharedFont = TheLastSignal.UI.VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) progressText.font = sharedFont;
+            progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                "ĐANG GẠT CẦU CHÌ CHUYỂN MẠCH...",
+                "SWITCHING POWER FUSE...");
             progressText.fontSize = 14;
             progressText.fontStyle = FontStyles.Bold;
             progressText.alignment = TextAlignmentOptions.Center;

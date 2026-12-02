@@ -83,6 +83,7 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI objectivePhaseLabel;
         private TextMeshProUGUI objectiveDescLabel;
         private TextMeshProUGUI objectiveTimerLabel;
+        private TextMeshProUGUI objectiveHintLabel;
 
         public static TMP_FontAsset GetSharedVietnameseFont()
         {
@@ -139,6 +140,35 @@ namespace TheLastSignal.UI
             if (GameManager.Instance != null)
             {
                 GameManager.Instance.OnRepairProgressChanged += HandleRepairProgressChanged;
+            }
+
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            if (objectiveHintLabel != null)
+            {
+                objectiveHintLabel.text = GameLocalization.Text("[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [Enter] Chat", "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [Enter] Chat");
+            }
+            if (GameManager.Instance != null)
+            {
+                HandleObjectiveChanged(GameManager.Instance.CurrentObjective);
+                if (GameManager.Instance.CurrentState == GameSessionState.HostDisconnected)
+                {
+                    HandleSessionStateChanged(GameSessionState.HostDisconnected);
+                }
+            }
+            if (endMatchRestartButton != null)
+            {
+                TextMeshProUGUI rTxt = endMatchRestartButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (rTxt != null) rTxt.text = GameLocalization.Text("CHƠI LẠI", "PLAY AGAIN");
+            }
+            if (endMatchMenuButton != null)
+            {
+                TextMeshProUGUI mTxt = endMatchMenuButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (mTxt != null) mTxt.text = GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU");
             }
         }
 
@@ -216,6 +246,8 @@ namespace TheLastSignal.UI
             {
                 GameManager.Instance.OnRepairProgressChanged -= HandleRepairProgressChanged;
             }
+
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
         }
 
         private void HandleRepairProgressChanged(int repaired, int required)
@@ -247,7 +279,9 @@ namespace TheLastSignal.UI
             bool isEvac = objective.Id == ObjectiveData.EvacuateObjectiveId;
             if (objectivePhaseLabel != null)
             {
-                objectivePhaseLabel.text = isEvac ? "KHẨN CẤP  //  GIAI ĐOẠN 2/2" : "MỤC TIÊU  //  GIAI ĐOẠN 1/2";
+                objectivePhaseLabel.text = isEvac
+                    ? GameLocalization.Text("KHẨN CẤP  //  GIAI ĐOẠN 2/2", "EMERGENCY  //  PHASE 2/2")
+                    : GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/2", "OBJECTIVE  //  PHASE 1/2");
                 objectivePhaseLabel.color = isEvac ? new Color(1f, 0.36f, 0.32f, 1f) : new Color(0.22f, 0.74f, 0.97f, 1f);
             }
 
@@ -261,19 +295,19 @@ namespace TheLastSignal.UI
         {
             if (objective.Id == ObjectiveData.EvacuateObjectiveId)
             {
-                return "Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (Bedroom)!";
+                return GameLocalization.Text("Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (Bedroom)!", "Reactor meltdown imminent! Run to Safe Room (Bedroom)!");
             }
             if (objective.Id == "activate_reactor")
             {
                 bool readyForLever = GameManager.Instance != null
                     && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs;
                 return readyForLever
-                    ? "Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát"
-                    : "Xuống SubLevel sửa đủ các trạm rồi gạt Lò Phản Ứng (Reactor Core)";
+                    ? GameLocalization.Text("Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát", "All repairs complete! Pull Reactor Core lever to open exits")
+                    : GameLocalization.Text("Xuống SubLevel sửa đủ các trạm rồi gạt Lò Phản Ứng (Reactor Core)", "Repair stations in SubLevel, then activate the Reactor Core");
             }
             if (objective.Id == "reach_exit")
             {
-                return "Di chuyển tới khu vực thoát hiểm";
+                return GameLocalization.Text("Di chuyển tới khu vực thoát hiểm", "Proceed to the extraction zone");
             }
             return objective.Description;
         }
@@ -309,12 +343,12 @@ namespace TheLastSignal.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, "MỤC TIÊU  //  GIAI ĐOẠN 1/2", new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
-            objectiveDescLabel = CreateCardLabel(objectiveCard.transform, "Xuống khu SubLevel & Kích hoạt Lò Phản Ứng", new Color(0.95f, 0.98f, 1f, 1f), 14.5f, FontStyles.Bold, 0f);
+            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/2", "OBJECTIVE  //  PHASE 1/2"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
+            objectiveDescLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("Xuống khu SubLevel & Kích hoạt Lò Phản Ứng", "Reach SubLevel & Activate Reactor Core"), new Color(0.95f, 0.98f, 1f, 1f), 14.5f, FontStyles.Bold, 0f);
             objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, new Color(1f, 0.36f, 0.32f, 1f), 16f, FontStyles.Bold, 22f);
             objectiveTimerLabel.gameObject.SetActive(false);
 
-            CreateCardLabel(objectiveCard.transform, "[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [Enter] Chat",
+            objectiveHintLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [Enter] Chat", "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [Enter] Chat"),
                 new Color(0.58f, 0.69f, 0.80f, 0.92f), 11.5f, FontStyles.Normal, 16f);
         }
 
@@ -418,7 +452,9 @@ namespace TheLastSignal.UI
                 case GameSessionState.HostDisconnected:
                     CloseAllGameplayModals(keepControlLocked: true);
                     HideEndMatchScreen();
-                    sessionStatusText.text = "<b><color=#FFAA00>MẤT KẾT NỐI TỚI CHỦ PHÒNG</color></b>\n<size=24>Phiên đã kết thúc — Hãy quay về Menu chính để tạo hoặc vào phòng mới</size>";
+                    sessionStatusText.text = GameLocalization.Text(
+                        "<b><color=#FFAA00>MẤT KẾT NỐI TỚI CHỦ PHÒNG</color></b>\n<size=24>Phiên đã kết thúc — Hãy quay về Menu chính để tạo hoặc vào phòng mới</size>",
+                        "<b><color=#FFAA00>HOST CONNECTION LOST</color></b>\n<size=24>Session ended — Return to Main Menu to create or join a new room</size>");
                     break;
                 default:
                     sessionStatusText.text = string.Empty;
@@ -447,24 +483,28 @@ namespace TheLastSignal.UI
             if (endMatchBadgeText != null)
             {
                 endMatchBadgeText.color = accent;
-                endMatchBadgeText.text = isVictory ? "MISSION ACCOMPLISHED" : "SIGNAL LOST";
+                endMatchBadgeText.text = isVictory
+                    ? GameLocalization.Text("HOÀN THÀNH SỨ MỆNH", "MISSION ACCOMPLISHED")
+                    : GameLocalization.Text("MẤT TÍN HIỆU", "SIGNAL LOST");
             }
 
             if (endMatchTitleText != null)
             {
                 endMatchTitleText.color = isVictory ? new Color(0.32f, 0.94f, 0.66f, 1f) : new Color(1.0f, 0.36f, 0.36f, 1f);
                 endMatchTitleText.text = isVictory
-                    ? "CHIẾN THẮNG"
-                    : (isMeltdown ? "LÒ PHẢN ỨNG PHÁT NỔ" : "THẤT BẠI");
+                    ? GameLocalization.Text("CHIẾN THẮNG", "VICTORY")
+                    : (isMeltdown
+                        ? GameLocalization.Text("LÒ PHẢN ỨNG PHÁT NỔ", "REACTOR MELTDOWN")
+                        : GameLocalization.Text("THẤT BẠI", "DEFEAT"));
             }
 
             if (endMatchSubtitleText != null)
             {
                 endMatchSubtitleText.text = isVictory
-                    ? "Bạn đã kích hoạt lò phản ứng và thoát về phòng an toàn thành công!"
+                    ? GameLocalization.Text("Bạn đã kích hoạt lò phản ứng và thoát về phòng an toàn thành công!", "You activated the Reactor Core and extracted to the Safe Room!")
                     : (isMeltdown
-                        ? "Không kịp quay về phòng an toàn trước khi lò phản ứng phát nổ."
-                        : "Bạn đã bị The Shade hạ gục trong trạm nghiên cứu.");
+                        ? GameLocalization.Text("Không kịp quay về phòng an toàn trước khi lò phản ứng phát nổ.", "Failed to reach the Safe Room before Reactor Core meltdown.")
+                        : GameLocalization.Text("Bạn đã bị The Shade hạ gục trong trạm nghiên cứu.", "You were eliminated by The Shade inside the research station."));
             }
 
             if (endMatchStatsText != null)
@@ -472,7 +512,7 @@ namespace TheLastSignal.UI
                 float elapsed = _matchStartRealtime > 0f ? Mathf.Max(0f, Time.unscaledTime - _matchStartRealtime) : 0f;
                 int mins = Mathf.FloorToInt(elapsed / 60f);
                 int secs = Mathf.FloorToInt(elapsed % 60f);
-                endMatchStatsText.text = $"Thời gian sinh tồn: {mins:00}:{secs:00}";
+                endMatchStatsText.text = GameLocalization.Text($"Thời gian sinh tồn: {mins:00}:{secs:00}", $"Time Survived: {mins:00}:{secs:00}");
             }
 
             if (endMatchRestartButton != null)
@@ -572,7 +612,7 @@ namespace TheLastSignal.UI
             endMatchRestartButton = CreateModalButton(
                 card.transform,
                 "Btn_PlayAgain",
-                "CHƠI LẠI",
+                GameLocalization.Text("CHƠI LẠI", "PLAY AGAIN"),
                 new Vector2(-118f, -250f),
                 new Vector2(210f, 48f),
                 new Color(0.11f, 0.56f, 0.42f, 1f),
@@ -581,7 +621,7 @@ namespace TheLastSignal.UI
             endMatchMenuButton = CreateModalButton(
                 card.transform,
                 "Btn_MainMenu",
-                "VỀ MENU CHÍNH",
+                GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"),
                 new Vector2(118f, -250f),
                 new Vector2(210f, 48f),
                 new Color(0.18f, 0.28f, 0.42f, 1f),
@@ -745,7 +785,9 @@ namespace TheLastSignal.UI
             int tenths = Mathf.FloorToInt((remainingSeconds * 10f) % 10f);
 
             string colorHex = remainingSeconds <= 15f ? "#FF3333" : (remainingSeconds <= 30f ? "#FFAA00" : "#55FF55");
-            objectiveTimerLabel.text = $"<color={colorHex}>THOÁT HIỂM TRƯỚC KHI NỔ: {minutes:00}:{seconds:00}.{tenths}</color>";
+            objectiveTimerLabel.text = GameLocalization.Text(
+                $"<color={colorHex}>THOÁT HIỂM TRƯỚC KHI NỔ: {minutes:00}:{seconds:00}.{tenths}</color>",
+                $"<color={colorHex}>EVACUATE BEFORE MELTDOWN: {minutes:00}:{seconds:00}.{tenths}</color>");
         }
 
         public static void ShowToast(string message, Color accentColor, float duration = 3.2f)

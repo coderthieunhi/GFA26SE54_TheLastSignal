@@ -26,7 +26,11 @@ namespace TheLastSignal.Entities.Environment
 
         public override string GetInteractionPrompt()
         {
-            return targetReactor != null ? targetReactor.GetInteractionPrompt() : promptMessage;
+            return targetReactor != null
+                ? targetReactor.GetInteractionPrompt()
+                : TheLastSignal.Core.GameLocalization.Text(
+                    "[E] Gạt Cần Kích Hoạt Lò Phản Ứng",
+                    "[E] Activate Reactor Core");
         }
 
         protected override bool CheckCustomConditions(PlayerController player)

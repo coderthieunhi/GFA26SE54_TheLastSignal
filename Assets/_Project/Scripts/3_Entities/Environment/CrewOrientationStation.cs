@@ -76,7 +76,7 @@ namespace TheLastSignal.Entities.Environment
         private void Awake()
         {
             InitializeVisualComponents();
-            promptMessage = "[E] Xem Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#7DD3FC>TRẠM PHỔ BIẾN NHIỆM VỤ</color></size>";
+            promptMessage = "[E] Access Crew Orientation\n<size=75%><color=#7DD3FC>CREW ORIENTATION STATION</color></size>";
         }
 
         private void Start()

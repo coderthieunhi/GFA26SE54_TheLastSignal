@@ -81,13 +81,13 @@ namespace TheLastSignal.UI
 
             if (string.IsNullOrEmpty(ip))
             {
-                SetStatus("Please enter a server IP.", isError: true);
+                SetStatus(TheLastSignal.Core.GameLocalization.Text("Vui lòng nhập IP máy chủ.", "Please enter a server IP."), isError: true);
                 return;
             }
 
             if (!ushort.TryParse(portText, out ushort port))
             {
-                SetStatus($"\"{portText}\" is not a valid port (0-65535).", isError: true);
+                SetStatus(TheLastSignal.Core.GameLocalization.Text($"\"{portText}\" không phải cổng hợp lệ (0-65535).", $"\"{portText}\" is not a valid port (0-65535)."), isError: true);
                 return;
             }
 
@@ -95,13 +95,13 @@ namespace TheLastSignal.UI
 
             isConnecting = true;
             SetControlsInteractable(false);
-            SetStatus($"Connecting to {ip}:{port}...", isError: false);
+            SetStatus(TheLastSignal.Core.GameLocalization.Text($"Đang kết nối tới {ip}:{port}...", $"Connecting to {ip}:{port}..."), isError: false);
 
             if (!networkManagerExt.ConnectDirect(ip, port, tokenBytes))
             {
                 isConnecting = false;
                 SetControlsInteractable(true);
-                SetStatus("Could not start Client (see console).", isError: true);
+                SetStatus(TheLastSignal.Core.GameLocalization.Text("Không thể khởi động Client (xem console).", "Could not start Client (see console)."), isError: true);
             }
 
             // Success/failure beyond this point is reported by NGO's own callbacks — see
@@ -117,7 +117,7 @@ namespace TheLastSignal.UI
             }
 
             isConnecting = false;
-            SetStatus("Connected.", isError: false);
+            SetStatus(TheLastSignal.Core.GameLocalization.Text("Đã kết nối.", "Connected."), isError: false);
         }
 
         private void HandleDisconnected(ulong clientId)
@@ -131,7 +131,11 @@ namespace TheLastSignal.UI
             SetControlsInteractable(true);
 
             string reason = NetworkManager.Singleton != null ? NetworkManager.Singleton.DisconnectReason : string.Empty;
-            SetStatus(string.IsNullOrEmpty(reason) ? "Connection failed or was refused." : $"Rejected: {reason}", isError: true);
+            SetStatus(
+                string.IsNullOrEmpty(reason)
+                    ? TheLastSignal.Core.GameLocalization.Text("Kết nối thất bại hoặc bị từ chối.", "Connection failed or was refused.")
+                    : TheLastSignal.Core.GameLocalization.Text($"Bị từ chối: {reason}", $"Rejected: {reason}"),
+                isError: true);
         }
 
         private void SetControlsInteractable(bool interactable)
@@ -167,17 +171,18 @@ namespace TheLastSignal.UI
             layout.childControlWidth = false;
             layout.childAlignment = TextAnchor.UpperLeft;
 
-            CreateLabel(root.transform, "Direct Connect (Dedicated Server)");
-            ipField = CreateInputField(root.transform, "Server IP (e.g. 127.0.0.1)");
-            portField = CreateInputField(root.transform, "Port (e.g. 7777)");
+            CreateLabel(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết Nối Trực Tiếp (Dedicated Server)", "Direct Connect (Dedicated Server)"));
+            ipField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("IP Máy chủ (vd: 127.0.0.1)", "Server IP (e.g. 127.0.0.1)"));
+            portField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Cổng (vd: 7777)", "Port (e.g. 7777)"));
             portField.characterLimit = 5;
             portField.contentType = TMP_InputField.ContentType.IntegerNumber;
-            tokenField = CreateInputField(root.transform, "Join Token");
+            tokenField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Mã Join Token", "Join Token"));
 
-            connectButton = CreateButton(root.transform, "Connect");
+            connectButton = CreateButton(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết nối", "Connect"));
             connectButton.onClick.AddListener(OnConnectButtonPressed);
 
             statusText = CreateLabel(root.transform, string.Empty);
+            VietnameseUiFontUtility.EnsureValidFonts(root);
         }
 
         private TextMeshProUGUI CreateLabel(Transform parent, string text)

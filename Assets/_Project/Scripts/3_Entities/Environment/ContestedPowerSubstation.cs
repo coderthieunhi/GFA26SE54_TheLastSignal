@@ -172,12 +172,16 @@ namespace TheLastSignal.Entities.Environment
             // Note: promptMessage is shown by InteractionPromptUI
             if (state == SubstationState.Unpowered)
             {
-                return "[E] Khởi động Lưới điện Node A (3s)";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "[E] Khởi động Lưới điện Node A (3s)",
+                    "[E] Activate Node A Power Grid (3s)");
             }
             else
             {
                 int sec = Mathf.CeilToInt(currentPowerTimer);
-                return $"[E] Lưới điện đang bật ({sec}s) | Quái vật [E]: Đập phá";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"[E] Lưới điện đang bật ({sec}s) | Quái vật [E]: Đập phá",
+                    $"[E] Grid Powered ({sec}s) | Shade [E]: Sabotage");
             }
         }
 
@@ -236,7 +240,9 @@ namespace TheLastSignal.Entities.Environment
 
                 if (progressText != null)
                 {
-                    progressText.text = asMonster ? "ĐANG ĐẬP PHÁ CẦU DAO (0%)..." : "ĐANG ĐÓNG CẦU DAO (0%)...";
+                    progressText.text = asMonster
+                        ? TheLastSignal.Core.GameLocalization.Text("ĐANG ĐẬP PHÁ CẦU DAO (0%)...", "SABOTAGING BREAKER (0%)...")
+                        : TheLastSignal.Core.GameLocalization.Text("ĐANG ĐÓNG CẦU DAO (0%)...", "CLOSING BREAKER (0%)...");
                     progressText.color = asMonster ? new Color(1f, 0.3f, 0.2f) : new Color(0.3f, 0.9f, 1f);
                 }
 
@@ -302,7 +308,9 @@ namespace TheLastSignal.Entities.Environment
             if (progressText != null)
             {
                 int p = Mathf.RoundToInt(pct * 100f);
-                progressText.text = isChannelingAsMonster ? $"ĐANG ĐẬP PHÁ ({p}%)" : $"ĐANG ĐÓNG CẦU DAO ({p}%)";
+                progressText.text = isChannelingAsMonster
+                    ? TheLastSignal.Core.GameLocalization.Text($"ĐANG ĐẬP PHÁ ({p}%)", $"SABOTAGING ({p}%)")
+                    : TheLastSignal.Core.GameLocalization.Text($"ĐANG ĐÓNG CẦU DAO ({p}%)", $"CLOSING BREAKER ({p}%)");
             }
 
             if (channelProgress >= duration)
@@ -721,7 +729,9 @@ namespace TheLastSignal.Entities.Environment
             rtText.anchoredPosition = new Vector2(0, 14);
 
             progressText = textGo.AddComponent<TextMeshProUGUI>();
-            progressText.text = "ĐANG ĐÓNG CẦU DAO...";
+            var sharedFont = TheLastSignal.UI.VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) progressText.font = sharedFont;
+            progressText.text = TheLastSignal.Core.GameLocalization.Text("ĐANG ĐÓNG CẦU DAO...", "CLOSING BREAKER...");
             progressText.fontSize = 14;
             progressText.fontStyle = FontStyles.Bold;
             progressText.alignment = TextAlignmentOptions.Center;

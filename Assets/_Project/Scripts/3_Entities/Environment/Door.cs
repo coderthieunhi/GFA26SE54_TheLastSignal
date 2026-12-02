@@ -29,7 +29,9 @@ namespace TheLastSignal.Entities.Environment
 
         public bool IsOpen => isOpen;
 
-        public string InteractionPrompt => isOpen ? $"Close {doorName}" : $"Open {doorName}";
+        public string InteractionPrompt => TheLastSignal.Core.GameLocalization.Text(
+            isOpen ? $"Đóng {doorName}" : $"Mở {doorName}",
+            isOpen ? $"Close {doorName}" : $"Open {doorName}");
         public string GetInteractionPrompt() => InteractionPrompt;
 
         public bool CanInteract(PlayerController player) => true;

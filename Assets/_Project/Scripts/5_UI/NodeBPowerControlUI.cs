@@ -55,7 +55,7 @@ namespace TheLastSignal.UI
         private float channelDuration;
         private float autoCloseTimer = -1f;
 
-        private GameLanguage builtLanguage = GameLanguage.Vietnamese;
+        private GameLanguage? builtLanguage = null;
 
         public bool IsOpen => panelRoot != null && panelRoot.activeSelf;
 
@@ -101,8 +101,9 @@ namespace TheLastSignal.UI
         {
             if (terminal == null || player == null) return;
 
-            if (panelRoot != null && builtLanguage != GameLocalization.CurrentLanguage)
+            if (panelRoot != null && (!builtLanguage.HasValue || builtLanguage.Value != GameLocalization.CurrentLanguage))
             {
+                panelRoot.SetActive(false);
                 Destroy(panelRoot);
                 panelRoot = null;
             }
@@ -198,8 +199,8 @@ namespace TheLastSignal.UI
                 {
                     int p = Mathf.RoundToInt(pct * 100f);
                     progressLabel.text = isResetChannel
-                        ? $"ĐANG QUAY TAY KHÔI PHỤC NGUỒN... {p}%"
-                        : $"ĐANG CHUYỂN MẠCH SANG {GetRouteShortName(pendingRoute)}... {p}%";
+                        ? GameLocalization.Text($"ĐANG QUAY TAY KHÔI PHỤC NGUỒN... {p}%", $"CRANKING POWER RESET... {p}%")
+                        : GameLocalization.Text($"ĐANG CHUYỂN MẠCH SANG {GetRouteShortName(pendingRoute)}... {p}%", $"REROUTING POWER TO {GetRouteShortName(pendingRoute)}... {p}%");
                 }
 
                 if (channelElapsed >= channelDuration)
@@ -261,7 +262,9 @@ namespace TheLastSignal.UI
             if (isResetChannel)
             {
                 activeTerminal.ResetFromBlackoutFromUI();
-                HUDManager.ShowToast("Node B: Đã khôi phục cầu chì dự phòng (BẮC - Airlock).", new Color(0.28f, 0.92f, 0.62f, 1f), 3.2f);
+                HUDManager.ShowToast(
+                    GameLocalization.Text("Node B: Đã khôi phục cầu chì dự phòng (BẮC - Airlock).", "Node B: Backup fuse restored (NORTH - Airlock)."),
+                    new Color(0.28f, 0.92f, 0.62f, 1f), 3.2f);
             }
             else
             {
@@ -269,12 +272,16 @@ namespace TheLastSignal.UI
                 activeTerminal.SelectRouteFromUI(pendingRoute);
                 if (willOverload || activeTerminal.IsBlackout)
                 {
-                    HUDManager.ShowToast("CẦU CHÌ QUÁ TẢI! Node B mất điện toàn khu!", new Color(1.0f, 0.30f, 0.25f, 1f), 3.6f);
+                    HUDManager.ShowToast(
+                        GameLocalization.Text("CẦU CHÌ QUÁ TẢI! Node B mất điện toàn khu!", "FUSE OVERLOAD! Node B sector blackout!"),
+                        new Color(1.0f, 0.30f, 0.25f, 1f), 3.6f);
                 }
                 else
                 {
                     HUDManager.ShowToast(
-                        $"Node B: Đã cấp điện hành lang {GetRouteShortName(pendingRoute)} (còn {activeTerminal.RemainingFuseSwitches} cầu chì).",
+                        GameLocalization.Text(
+                            $"Node B: Đã cấp điện hành lang {GetRouteShortName(pendingRoute)} (còn {activeTerminal.RemainingFuseSwitches} cầu chì).",
+                            $"Node B: Powered corridor {GetRouteShortName(pendingRoute)} ({activeTerminal.RemainingFuseSwitches} fuses left)."),
                         new Color(0.25f, 0.88f, 1.0f, 1f),
                         3.0f);
                 }
@@ -336,8 +343,8 @@ namespace TheLastSignal.UI
             if (txtBlackoutReset != null)
             {
                 txtBlackoutReset.text = isChanneling && isResetChannel
-                    ? "ĐANG KHỞI ĐỘNG LẠI..."
-                    : $"QUAY TAY KHÔI PHỤC NGUỒN ({BlackoutResetDuration:0.0}s)";
+                    ? GameLocalization.Text("ĐANG KHỞI ĐỘNG LẠI...", "REBOOTING...")
+                    : GameLocalization.Text($"QUAY TAY KHÔI PHỤC NGUỒN ({BlackoutResetDuration:0.0}s)", $"CRANK POWER RESET ({BlackoutResetDuration:0.0}s)");
             }
 
             if (progressBox != null)
@@ -403,11 +410,11 @@ namespace TheLastSignal.UI
         {
             return route switch
             {
-                NodeBPowerRoute.North_Airlock => "BẮC (AIRLOCK)",
-                NodeBPowerRoute.South_CargoHold => "NAM (CARGO)",
-                NodeBPowerRoute.West_MessHall => "TÂY (MESS HALL)",
-                NodeBPowerRoute.East_VentShaft => "ĐÔNG (VENT SHAFT)",
-                _ => "MẤT ĐIỆN"
+                NodeBPowerRoute.North_Airlock => GameLocalization.Text("BẮC (AIRLOCK)", "NORTH (AIRLOCK)"),
+                NodeBPowerRoute.South_CargoHold => GameLocalization.Text("NAM (CARGO)", "SOUTH (CARGO)"),
+                NodeBPowerRoute.West_MessHall => GameLocalization.Text("TÂY (MESS HALL)", "WEST (MESS HALL)"),
+                NodeBPowerRoute.East_VentShaft => GameLocalization.Text("ĐÔNG (VENT SHAFT)", "EAST (VENT SHAFT)"),
+                _ => GameLocalization.Text("MẤT ĐIỆN", "NO POWER")
             };
         }
 
@@ -477,8 +484,8 @@ namespace TheLastSignal.UI
             Outline coreOut = coreGo.GetComponent<Outline>();
             coreOut.effectColor = new Color(0.28f, 0.85f, 1f, 0.75f);
 
-            coreTitleText = CreateText(coreGo.transform, "CoreTitle", "CẦU CHÌ: 3/3", new Vector2(0f, 18f), new Vector2(148f, 26f), 15f, FontStyles.Bold, Color.white);
-            coreSubText = CreateText(coreGo.transform, "CoreSub", "ĐANG BẬT:\nBẮC", new Vector2(0f, -15f), new Vector2(148f, 38f), 12.5f, FontStyles.Bold, new Color(0.85f, 0.92f, 0.98f, 1f));
+            coreTitleText = CreateText(coreGo.transform, "CoreTitle", GameLocalization.Text("CẦU CHÌ: 3/3", "FUSES: 3/3"), new Vector2(0f, 18f), new Vector2(148f, 26f), 15f, FontStyles.Bold, Color.white);
+            coreSubText = CreateText(coreGo.transform, "CoreSub", GameLocalization.Text("ĐANG BẬT:\nBẮC", "ACTIVE:\nNORTH"), new Vector2(0f, -15f), new Vector2(148f, 38f), 12.5f, FontStyles.Bold, new Color(0.85f, 0.92f, 0.98f, 1f));
 
             // 4 Cardinal Direction Buttons
             (btnNorth, txtNorthState) = CreateDirectionButton(card.transform, "BtnNorth", GameLocalization.Text("▲ BẮC — AIRLOCK", "▲ NORTH — AIRLOCK"), new Vector2(0f, 114f), () => BeginRouteSwitch(NodeBPowerRoute.North_Airlock));
@@ -487,7 +494,7 @@ namespace TheLastSignal.UI
             (btnEast, txtEastState) = CreateDirectionButton(card.transform, "BtnEast", GameLocalization.Text("► ĐÔNG — VENT SHAFT", "► EAST — VENT SHAFT"), new Vector2(216f, -8f), () => BeginRouteSwitch(NodeBPowerRoute.East_VentShaft));
 
             // Emergency Blackout Reset Button
-            btnBlackoutReset = CreateButton(card.transform, "BtnBlackoutReset", "QUAY TAY KHÔI PHỤC NGUỒN (4.0s)", new Vector2(0f, -212f), new Vector2(360f, 44f), 15f, new Color(0.55f, 0.14f, 0.12f, 1f), new Color(1f, 0.40f, 0.32f, 0.9f));
+            btnBlackoutReset = CreateButton(card.transform, "BtnBlackoutReset", GameLocalization.Text("QUAY TAY KHÔI PHỤC NGUỒN (4.0s)", "CRANK POWER RESET (4.0s)"), new Vector2(0f, -212f), new Vector2(360f, 44f), 15f, new Color(0.55f, 0.14f, 0.12f, 1f), new Color(1f, 0.40f, 0.32f, 0.9f));
             txtBlackoutReset = btnBlackoutReset.GetComponentInChildren<TextMeshProUGUI>();
             btnBlackoutReset.onClick.AddListener(BeginBlackoutReset);
             btnBlackoutReset.gameObject.SetActive(false);
@@ -499,7 +506,7 @@ namespace TheLastSignal.UI
             pbRt.anchoredPosition = new Vector2(0f, -214f);
             pbRt.sizeDelta = new Vector2(460f, 44f);
 
-            progressLabel = CreateText(progressBox.transform, "Label", "ĐANG CHUYỂN MẠCH...", new Vector2(0f, 14f), new Vector2(460f, 20f), 13.5f, FontStyles.Bold, new Color(0.35f, 0.92f, 1f, 1f));
+            progressLabel = CreateText(progressBox.transform, "Label", GameLocalization.Text("ĐANG CHUYỂN MẠCH...", "REROUTING POWER..."), new Vector2(0f, 14f), new Vector2(460f, 20f), 13.5f, FontStyles.Bold, new Color(0.35f, 0.92f, 1f, 1f));
 
             GameObject sliderGo = new GameObject("Slider", typeof(RectTransform), typeof(Image), typeof(Slider));
             sliderGo.transform.SetParent(progressBox.transform, false);
@@ -535,7 +542,7 @@ namespace TheLastSignal.UI
             progressBox.SetActive(false);
 
             // Footer tip
-            CreateText(card.transform, "Footer", "Nhấn hướng muốn bật trên sơ đồ  •  [ESC] Đóng bảng", new Vector2(0f, -256f), new Vector2(640f, 20f), 12.5f, FontStyles.Normal, new Color(0.55f, 0.62f, 0.72f, 1f));
+            CreateText(card.transform, "Footer", GameLocalization.Text("Nhấn hướng muốn bật trên sơ đồ  •  [ESC] Đóng bảng", "Click sector to power  •  [ESC] Close console"), new Vector2(0f, -256f), new Vector2(640f, 20f), 12.5f, FontStyles.Normal, new Color(0.55f, 0.62f, 0.72f, 1f));
 
             panelRoot.SetActive(false);
             VietnameseUiFontUtility.EnsureValidFonts(panelRoot);
@@ -552,7 +559,11 @@ namespace TheLastSignal.UI
             Button btn = go.GetComponent<Button>();
             btn.onClick.AddListener(() => onClick?.Invoke());
 
-            CreateText(go.transform, "DirTitle", title, new Vector2(0f, 14f), new Vector2(200f, 26f), 14.5f, FontStyles.Bold, Color.white);
+            TextMeshProUGUI dirTitle = CreateText(go.transform, "DirTitle", title, new Vector2(0f, 14f), new Vector2(204f, 28f), 14.5f, FontStyles.Bold, Color.white);
+            dirTitle.textWrappingMode = TextWrappingModes.NoWrap;
+            dirTitle.enableAutoSizing = true;
+            dirTitle.fontSizeMin = 10.5f;
+            dirTitle.fontSizeMax = 14.5f;
             TextMeshProUGUI stateText = CreateText(go.transform, "DirState", string.Empty, new Vector2(0f, -15f), new Vector2(200f, 24f), 12.5f, FontStyles.Bold, Color.white);
             return (btn, stateText);
         }

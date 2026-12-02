@@ -33,7 +33,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 consoleRenderer = GetComponent<SpriteRenderer>();
             }
-            promptMessage = "[E] Gạt Cần Kích Hoạt Lò Phản Ứng";
+            promptMessage = "[E] Activate Reactor Core";
             ApplyVisualState();
         }
 
@@ -77,10 +77,14 @@ namespace TheLastSignal.Entities.Environment
         {
             if (isActivated)
             {
-                return "Lò Đã Kích Hoạt [Hãy Di Tản Ngay!]";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "Lò Đã Kích Hoạt [Hãy Di Tản Ngay!]",
+                    "Reactor Activated [Evacuate Now!]");
             }
 
-            return "[E] Gạt Cần Kích Hoạt Lò Phản Ứng";
+            return TheLastSignal.Core.GameLocalization.Text(
+                "[E] Gạt Cần Kích Hoạt Lò Phản Ứng",
+                "[E] Activate Reactor Core");
         }
 
         public bool CanActivateState()

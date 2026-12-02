@@ -92,7 +92,8 @@ namespace TheLastSignal.UI
             {
                 TMP_Text t = texts[i];
                 if (t == null) continue;
-                bool needsShared = !IsValid(t.font);
+                bool needsShared = !IsValid(t.font) ||
+                                   t.font.name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!needsShared && ContainsNonAscii(t.text))
                 {
                     if (fallback == null) fallback = GetSharedFont();
