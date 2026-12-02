@@ -15,10 +15,10 @@ namespace TheLastSignal.Core
     /// </summary>
     public static class GameLocalization
     {
-        private const string LanguagePrefKey = "TLS_Language";
+        private const string LanguagePrefKey = "TLS_Language_v2";
 
         private static bool initialized;
-        private static GameLanguage currentLanguage = GameLanguage.Vietnamese;
+        private static GameLanguage currentLanguage = GameLanguage.English;
 
         public static event Action<GameLanguage> OnLanguageChanged;
 
@@ -53,10 +53,10 @@ namespace TheLastSignal.Core
         {
             if (initialized) return;
             initialized = true;
-            int saved = PlayerPrefs.GetInt(LanguagePrefKey, (int)GameLanguage.Vietnamese);
-            currentLanguage = saved == (int)GameLanguage.English
-                ? GameLanguage.English
-                : GameLanguage.Vietnamese;
+            int saved = PlayerPrefs.GetInt(LanguagePrefKey, (int)GameLanguage.English);
+            currentLanguage = saved == (int)GameLanguage.Vietnamese
+                ? GameLanguage.Vietnamese
+                : GameLanguage.English;
         }
     }
 }

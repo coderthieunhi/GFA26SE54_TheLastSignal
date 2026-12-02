@@ -204,9 +204,11 @@ namespace TheLastSignal.UI.Tasks
                 {
                     int step = repair.CompletedSteps + 1;
                     int target = repair.GetTargetStepsForPlayer(player);
-                    pipelineInfo = $" [STAGE {step}/{target}]";
+                    pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
-                headerText.text = $"POWER SURGE CALIBRATOR // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}";
+                headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"CÂN BẰNG XUNG ĐIỆN // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}",
+                    $"POWER SURGE CALIBRATOR // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}");
             }
 
             if (closeButton != null)
@@ -224,6 +226,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
         }
@@ -281,19 +284,19 @@ namespace TheLastSignal.UI.Tasks
 
             if (stageText != null)
             {
-                stageText.text = $"CYCLE: <b>{currentStage + 1} / 3</b>";
+                stageText.text = TheLastSignal.Core.GameLocalization.Text($"CHU KỲ: <b>{currentStage + 1} / 3</b>", $"CYCLE: <b>{currentStage + 1} / 3</b>");
             }
 
             if (statusFeedbackText != null)
             {
                 statusFeedbackText.text = (currentStage == 0)
-                    ? "PRESS <color=#00E5FF>[SPACE]</color> WHEN NEEDLE IS IN THE SAFE GREEN ZONE"
-                    : $"STAGE {currentStage + 1} ENGAGED — FREQUENCY ACCELERATED!";
+                    ? TheLastSignal.Core.GameLocalization.Text("BẤM <color=#00E5FF>[SPACE]</color> KHI KIM VÀO VÙNG XANH AN TOÀN", "PRESS <color=#00E5FF>[SPACE]</color> WHEN NEEDLE IS IN THE SAFE GREEN ZONE")
+                    : TheLastSignal.Core.GameLocalization.Text($"CHU KỲ {currentStage + 1} KÍCH HOẠT — TẦN SỐ TĂNG TỐC!", $"CYCLE {currentStage + 1} ENGAGED — FREQUENCY ACCELERATED!");
             }
 
             if (efficiencyText != null)
             {
-                efficiencyText.text = $"GRID SYNC: {Mathf.RoundToInt((currentStage / 3f) * 100f)}%";
+                efficiencyText.text = TheLastSignal.Core.GameLocalization.Text($"ĐỒNG BỘ LƯỚI: {Mathf.RoundToInt((currentStage / 3f) * 100f)}%", $"GRID SYNC: {Mathf.RoundToInt((currentStage / 3f) * 100f)}%");
             }
 
             UpdateStageLeds();
@@ -370,7 +373,7 @@ namespace TheLastSignal.UI.Tasks
                 PlaySfx(latchCritClip);
                 if (statusFeedbackText != null)
                 {
-                    statusFeedbackText.text = "<color=#FFD700><b>* CRITICAL BULLSEYE! PERFECT PULSE LOCK *</b></color>";
+                    statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFD700><b>* CHÍNH XÁC TUYỆT ĐỐI! KHÓA XUNG HOÀN HẢO *</b></color>", "<color=#FFD700><b>* CRITICAL BULLSEYE! PERFECT PULSE LOCK *</b></color>");
                 }
             }
             else
@@ -378,7 +381,7 @@ namespace TheLastSignal.UI.Tasks
                 PlaySfx(latchNormalClip);
                 if (statusFeedbackText != null)
                 {
-                    statusFeedbackText.text = "<color=#00FF7F><b>>>> PULSE SYNCHRONIZED — ADVANCING CYCLE <<<</b></color>";
+                    statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> ĐỒNG BỘ XUNG THÀNH CÔNG — QUA NHỊP <<<</b></color>", "<color=#00FF7F><b>>>> PULSE SYNCHRONIZED — ADVANCING CYCLE <<<</b></color>");
                 }
             }
 
@@ -425,7 +428,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (statusFeedbackText != null)
             {
-                statusFeedbackText.text = "<color=#FF3B30><b>[!] SURGE MISALIGNMENT — RE-CALIBRATING... [!]</b></color>";
+                statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3B30><b>[!] LỆCH XUNG NĂNG LƯỢNG — ĐANG CÂN LẠI... [!]</b></color>", "<color=#FF3B30><b>[!] SURGE MISALIGNMENT — RE-CALIBRATING... [!]</b></color>");
             }
 
             // Punch shake the terminal panel slightly
@@ -465,17 +468,17 @@ namespace TheLastSignal.UI.Tasks
 
             if (stageText != null)
             {
-                stageText.text = "CYCLE: <color=#00FF7F><b>3 / 3 [COMPLETE]</b></color>";
+                stageText.text = TheLastSignal.Core.GameLocalization.Text("CHU KỲ: <color=#00FF7F><b>3 / 3 [HOÀN TẤT]</b></color>", "CYCLE: <color=#00FF7F><b>3 / 3 [COMPLETE]</b></color>");
             }
 
             if (efficiencyText != null)
             {
-                efficiencyText.text = "GRID SYNC: <color=#00FF7F><b>100% OPTIMAL</b></color>";
+                efficiencyText.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ LƯỚI: <color=#00FF7F><b>100% TỐI ƯU</b></color>", "GRID SYNC: <color=#00FF7F><b>100% OPTIMAL</b></color>");
             }
 
             if (statusFeedbackText != null)
             {
-                statusFeedbackText.text = "<color=#00FF7F><b>>>> POWER SURGE CALIBRATED — SYSTEM FULLY STABILIZED <<<</b></color>";
+                statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> CÂN BẰNG XUNG HOÀN TẤT — HỆ THỐNG ỔN ĐỊNH <<<</b></color>", "<color=#00FF7F><b>>>> POWER SURGE CALIBRATED — SYSTEM FULLY STABILIZED <<<</b></color>");
             }
 
             UpdateStageLeds();
@@ -709,6 +712,33 @@ namespace TheLastSignal.UI.Tasks
             GenerateProceduralAudio();
         }
 
+        private void RefreshLocalizedStaticLabels()
+        {
+            if (terminalBox == null) return;
+            if (instructionText != null)
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn",
+                    "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
+            if (terminalBox.Find("ChamberHousing/ChamberHeader")?.TryGetComponent(out TextMeshProUGUI ch) == true)
+                ch.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG // DẢI CỘNG HƯỞNG", "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK");
+            if (terminalBox.Find("ChamberHousing/TrackArea/SafeZone/SafeLabel")?.TryGetComponent(out TextMeshProUGUI sl) == true)
+                sl.text = TheLastSignal.Core.GameLocalization.Text("[VÙNG AN TOÀN]", "[SAFE ZONE]");
+            Transform bay = terminalBox.Find("ControlsBay");
+            if (bay != null)
+            {
+                if (bay.Find("ProgressPod/PodTitle")?.TryGetComponent(out TextMeshProUGUI pt) == true)
+                    pt.text = TheLastSignal.Core.GameLocalization.Text("TIẾN ĐỘ HIỆU CHUẨN", "CALIBRATION PROGRESS");
+                if (bay.Find("ActionPod/PodTitle")?.TryGetComponent(out TextMeshProUGUI at) == true)
+                    at.text = TheLastSignal.Core.GameLocalization.Text("KÍCH HOẠT CHỐT XUNG", "TRIGGER PULSE LATCH");
+                if (bay.Find("ActionPod/CalibrateButton/ButtonText")?.TryGetComponent(out TextMeshProUGUI bt) == true)
+                    bt.text = TheLastSignal.Core.GameLocalization.Text("[ KHÓA XUNG ]", "[ LOCK PULSE ]");
+                if (bay.Find("ActionPod/ShortcutHint")?.TryGetComponent(out TextMeshProUGUI ht) == true)
+                    ht.text = TheLastSignal.Core.GameLocalization.Text("PHÍM TẮT: <b>[SPACE]</b> HOẶC <b>[E]</b>", "SHORTCUT: <b>[SPACE]</b> OR <b>[E]</b>");
+                if (bay.Find("StatusPod/PodTitle")?.TryGetComponent(out TextMeshProUGUI st) == true)
+                    st.text = TheLastSignal.Core.GameLocalization.Text("NHẬT KÝ HIỆU CHUẨN", "CALIBRATION LOG");
+            }
+        }
+
         public void EnsureUpgradedVisuals()
         {
             if (rootPanel != null)
@@ -845,10 +875,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = "POWER SURGE CALIBRATOR // PULSE ALIGNMENT";
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("CÂN BẰNG XUNG ĐIỆN // ĐỒNG BỘ XUNG", "POWER SURGE CALIBRATOR // PULSE ALIGNMENT");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
+            headerTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            headerTxt.enableAutoSizing = true;
+            headerTxt.fontSizeMin = 12f;
+            headerTxt.fontSizeMax = 20f;
             headerTxt.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtitle
@@ -861,7 +895,7 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instTxt = instGo.GetComponent<TextMeshProUGUI>();
-            instTxt.text = "Press [SPACE] or Click [LOCK] when needle is in the Green Safe Zone";
+            instTxt.text = TheLastSignal.Core.GameLocalization.Text("Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn", "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
             instTxt.fontSize = 15;
             instTxt.alignment = TextAlignmentOptions.Center;
             instTxt.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -913,7 +947,7 @@ namespace TheLastSignal.UI.Tasks
             chHeadRect.anchoredPosition = new Vector2(0, 114);
             chHeadRect.sizeDelta = new Vector2(500, 22);
             TextMeshProUGUI chHeadTxt = chHeadGo.GetComponent<TextMeshProUGUI>();
-            chHeadTxt.text = "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK";
+            chHeadTxt.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG // DẢI CỘNG HƯỞNG", "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK");
             chHeadTxt.fontSize = 12;
             chHeadTxt.fontStyle = FontStyles.Bold;
             chHeadTxt.alignment = TextAlignmentOptions.Center;
@@ -956,11 +990,11 @@ namespace TheLastSignal.UI.Tasks
             GameObject safeLbl = new GameObject("SafeLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
             safeLbl.transform.SetParent(safeGo.transform, false);
             RectTransform slr = safeLbl.GetComponent<RectTransform>();
-            slr.anchoredPosition = new Vector2(0, 32);
-            slr.sizeDelta = new Vector2(150, 16);
+            slr.anchoredPosition = new Vector2(0, 50);
+            slr.sizeDelta = new Vector2(160, 18);
             TextMeshProUGUI slt = safeLbl.GetComponent<TextMeshProUGUI>();
-            slt.text = "[SAFE ZONE]";
-            slt.fontSize = 10;
+            slt.text = TheLastSignal.Core.GameLocalization.Text("[VÙNG AN TOÀN]", "[SAFE ZONE]");
+            slt.fontSize = 11.5f;
             slt.fontStyle = FontStyles.Bold;
             slt.alignment = TextAlignmentOptions.Center;
             slt.color = new Color(0f, 1f, 0.5f, 0.75f);
@@ -1010,7 +1044,7 @@ namespace TheLastSignal.UI.Tasks
 
             // --- POD 1: CYCLE PROGRESS (LEFT) ---
             GameObject progPod = CreatePod(bayBox.transform, "ProgressPod", new Vector2(-280, 0), new Vector2(260, 165));
-            CreatePodTitle(progPod.transform, "CALIBRATION PROGRESS", new Color(0f, 0.90f, 1f, 1f));
+            CreatePodTitle(progPod.transform, TheLastSignal.Core.GameLocalization.Text("TIẾN ĐỘ HIỆU CHUẨN", "CALIBRATION PROGRESS"), new Color(0f, 0.90f, 1f, 1f));
 
             // 3 Progress LEDs
             Image[] leds = new Image[3];
@@ -1051,7 +1085,7 @@ namespace TheLastSignal.UI.Tasks
             stgr.anchoredPosition = new Vector2(0, -10);
             stgr.sizeDelta = new Vector2(230, 24);
             TextMeshProUGUI stgt = stgGo.GetComponent<TextMeshProUGUI>();
-            stgt.text = "CYCLE: <b>1 / 3</b>";
+            stgt.text = TheLastSignal.Core.GameLocalization.Text("CHU KỲ: <b>1 / 3</b>", "CYCLE: <b>1 / 3</b>");
             stgt.fontSize = 15;
             stgt.alignment = TextAlignmentOptions.Center;
             stgt.color = new Color(0.85f, 0.95f, 1f, 1f);
@@ -1063,7 +1097,7 @@ namespace TheLastSignal.UI.Tasks
             effr.anchoredPosition = new Vector2(0, -42);
             effr.sizeDelta = new Vector2(230, 20);
             TextMeshProUGUI efft = effGo.GetComponent<TextMeshProUGUI>();
-            efft.text = "GRID SYNC: 0%";
+            efft.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ LƯỚI: 0%", "GRID SYNC: 0%");
             efft.fontSize = 12;
             efft.fontStyle = FontStyles.Bold;
             efft.alignment = TextAlignmentOptions.Center;
@@ -1071,7 +1105,7 @@ namespace TheLastSignal.UI.Tasks
 
             // --- POD 2: GIANT TACTILE BUTTON (CENTER) ---
             GameObject btnPod = CreatePod(bayBox.transform, "ActionPod", new Vector2(0, 0), new Vector2(270, 165));
-            CreatePodTitle(btnPod.transform, "TRIGGER PULSE LATCH", new Color(1f, 0.75f, 0.20f, 1f));
+            CreatePodTitle(btnPod.transform, TheLastSignal.Core.GameLocalization.Text("KÍCH HOẠT CHỐT XUNG", "TRIGGER PULSE LATCH"), new Color(1f, 0.75f, 0.20f, 1f));
 
             // Giant Calibrate Button
             GameObject calibGo = new GameObject("CalibrateButton", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -1097,7 +1131,7 @@ namespace TheLastSignal.UI.Tasks
             cbtr.offsetMin = Vector2.zero;
             cbtr.offsetMax = Vector2.zero;
             TextMeshProUGUI cbtt = cbTextGo.GetComponent<TextMeshProUGUI>();
-            cbtt.text = "[ LOCK PULSE ]";
+            cbtt.text = TheLastSignal.Core.GameLocalization.Text("[ KHÓA XUNG ]", "[ LOCK PULSE ]");
             cbtt.fontSize = 17;
             cbtt.fontStyle = FontStyles.Bold;
             cbtt.alignment = TextAlignmentOptions.Center;
@@ -1111,7 +1145,7 @@ namespace TheLastSignal.UI.Tasks
             htr.anchoredPosition = new Vector2(0, -42);
             htr.sizeDelta = new Vector2(240, 20);
             TextMeshProUGUI htt = hintGo.GetComponent<TextMeshProUGUI>();
-            htt.text = "SHORTCUT: <b>[SPACE]</b> OR <b>[E]</b>";
+            htt.text = TheLastSignal.Core.GameLocalization.Text("PHÍM TẮT: <b>[SPACE]</b> HOẶC <b>[E]</b>", "SHORTCUT: <b>[SPACE]</b> OR <b>[E]</b>");
             htt.fontSize = 12;
             htt.fontStyle = FontStyles.Bold;
             htt.alignment = TextAlignmentOptions.Center;
@@ -1119,7 +1153,7 @@ namespace TheLastSignal.UI.Tasks
 
             // --- POD 3: SYSTEM FEEDBACK & LOG (RIGHT) ---
             GameObject statPod = CreatePod(bayBox.transform, "StatusPod", new Vector2(280, 0), new Vector2(260, 165));
-            CreatePodTitle(statPod.transform, "CALIBRATION LOG", new Color(0.6f, 0.8f, 0.95f, 1f));
+            CreatePodTitle(statPod.transform, TheLastSignal.Core.GameLocalization.Text("NHẬT KÝ HIỆU CHUẨN", "CALIBRATION LOG"), new Color(0.6f, 0.8f, 0.95f, 1f));
 
             // Status Display Box
             GameObject sBox = new GameObject("StatusBox", typeof(RectTransform), typeof(Image));
@@ -1142,7 +1176,7 @@ namespace TheLastSignal.UI.Tasks
             str.offsetMin = new Vector2(8, 8);
             str.offsetMax = new Vector2(-8, -8);
             TextMeshProUGUI stt = statTxtGo.GetComponent<TextMeshProUGUI>();
-            stt.text = "AWAITING TIMED INPUT...";
+            stt.text = TheLastSignal.Core.GameLocalization.Text("ĐANG CHỜ NHẤN ĐÚNG NHỊP...", "AWAITING TIMED INPUT...");
             stt.fontSize = 11;
             stt.fontStyle = FontStyles.Bold;
             stt.alignment = TextAlignmentOptions.Center;
@@ -1154,6 +1188,7 @@ namespace TheLastSignal.UI.Tasks
                              trackRect, safeRect, safeImg, bullRect,
                              nRect, needleImg, calibBtn, stgt, stt, efft, leds);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             return taskUI;
         }
 
@@ -1237,11 +1272,11 @@ namespace TheLastSignal.UI.Tasks
                 GameObject lblGo = new GameObject($"TickLbl_{labels[i]}", typeof(RectTransform), typeof(TextMeshProUGUI));
                 lblGo.transform.SetParent(parent, false);
                 RectTransform lr = lblGo.GetComponent<RectTransform>();
-                lr.anchoredPosition = new Vector2(x, -34);
-                lr.sizeDelta = new Vector2(50, 16);
+                lr.anchoredPosition = new Vector2(x, -44);
+                lr.sizeDelta = new Vector2(60, 18);
                 TextMeshProUGUI lt = lblGo.GetComponent<TextMeshProUGUI>();
                 lt.text = labels[i];
-                lt.fontSize = 9;
+                lt.fontSize = 11;
                 lt.alignment = TextAlignmentOptions.Center;
                 lt.color = new Color(0.35f, 0.55f, 0.70f, 0.50f);
                 lt.raycastTarget = false;

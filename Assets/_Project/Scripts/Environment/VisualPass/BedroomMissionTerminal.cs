@@ -21,7 +21,7 @@ namespace TheLastSignal.VisualPass
 
         private void Awake()
         {
-            promptMessage = "[E] Kích hoạt Trạm Chỉ Huy Apex-IV (Chỉ dẫn Nhiệm vụ)";
+            promptMessage = "[E] Activate Apex-IV Command Terminal (Mission Briefing)";
             if (terminalUI == null)
             {
                 terminalUI = FindAnyObjectByType<BedroomMissionTerminalUI>();
@@ -35,6 +35,13 @@ namespace TheLastSignal.VisualPass
                     holoCoreLight = tLight.GetComponent<Light2D>();
                 }
             }
+        }
+
+        public override string GetInteractionPrompt()
+        {
+            return TheLastSignal.Core.GameLocalization.Text(
+                "[E] Kích hoạt Trạm Chỉ Huy Apex-IV (Chỉ dẫn Nhiệm vụ)",
+                "[E] Activate Apex-IV Command Terminal (Mission Briefing)");
         }
 
         protected override void ProcessInteraction(PlayerController player)

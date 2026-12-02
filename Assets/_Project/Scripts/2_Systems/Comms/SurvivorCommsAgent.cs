@@ -28,14 +28,22 @@ namespace TheLastSignal.Systems.Comms
 
         private bool wasPttPressedLastFrame = false;
         private bool wasLocalPttUiActive = false;
+        private float lastTauntTime = -999f;
+        private float lastServerTauntTime = -999f;
+
+        public const float TauntCooldownSeconds = 6.0f;
+        public const int TauntPresetCount = 5;
 
         private static bool IsNetworkSessionActive =>
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
         // Static Events for UI and Audio listeners across all peers
         public static event Action<string, string, int> OnGlobalChatMessageReceived;
+        public static event Action<bool, int, byte> OnTauntReceived;
         public static event Action<SurvivorCommsAgent, bool, float> OnGlobalVoiceStateChanged;
         public static event Action<string> OnCommsBlocked;
+
+        public float TauntCooldownRemaining => Mathf.Max(0f, TauntCooldownSeconds - (Time.unscaledTime - lastTauntTime));
 
         public PlayerController Controller
         {
@@ -137,7 +145,7 @@ namespace TheLastSignal.Systems.Comms
             }
         }
 
-        private bool IsPlayerIncapacitated => playerHealth != null && !playerHealth.IsAlive;
+        public bool IsPlayerIncapacitated => playerHealth != null && !playerHealth.IsAlive;
 
         private bool CanTransmitNow()
         {
@@ -180,11 +188,15 @@ namespace TheLastSignal.Systems.Comms
             {
                 if (IsMonster)
                 {
-                    TriggerCommsBlockedFeedback("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ PHÁT VOICE");
+                    TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                        "THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ BẬT MIC",
+                        "THE SHADE HAS NO RADIO // VOICE TRANSMISSION UNAVAILABLE"));
                 }
                 else if (IsPlayerIncapacitated)
                 {
-                    TriggerCommsBlockedFeedback("TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ NÓI KHI ĐÃ NGÃ GỤC");
+                    TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                        "MẤT TÍN HIỆU // KHÔNG THỂ NÓI KHI ĐANG GỤC NGÃ",
+                        "SIGNAL LOST // CANNOT SPEAK WHILE DOWNED"));
                 }
             }
             wasPttPressedLastFrame = pttKeyPressed;
@@ -229,13 +241,17 @@ namespace TheLastSignal.Systems.Comms
 
             if (IsMonster)
             {
-                TriggerCommsBlockedFeedback("THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN");
+                TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                    "THE SHADE KHÔNG CÓ BỘ ĐÀM // KHÔNG THỂ GỬI TIN NHẮN",
+                    "THE SHADE HAS NO RADIO // TEXT CHAT UNAVAILABLE"));
                 return;
             }
 
             if (IsPlayerIncapacitated)
             {
-                TriggerCommsBlockedFeedback("TÍN HIỆU MẤT KẾT NỐI // KHÔNG THỂ CHAT KHI ĐÃ NGÃ GỤC");
+                TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
+                    "MẤT TÍN HIỆU // KHÔNG THỂ CHAT KHI ĐANG GỤC NGÃ",
+                    "SIGNAL LOST // CANNOT CHAT WHILE DOWNED"));
                 return;
             }
 
@@ -300,6 +316,92 @@ namespace TheLastSignal.Systems.Comms
             if (IsMonster) return;
 
             OnGlobalChatMessageReceived?.Invoke(senderName, message, slotIndex);
+        }
+
+        // =====================================================================
+        // CROSS-TEAM PRESET TAUNT CHANNEL (ZERO TACTICAL LEAK)
+        // =====================================================================
+
+        public static string GetLocalizedTauntPhrase(bool isMonster, byte tauntIndex)
+        {
+            int idx = Mathf.Clamp(tauntIndex, 0, TauntPresetCount - 1);
+            if (isMonster)
+            {
+                return idx switch
+                {
+                    0 => GameLocalization.Text("Ta nghe tiếng bước chân...", "I hear footsteps..."),
+                    1 => GameLocalization.Text("Pin đèn sắp hết chưa?", "Running low on battery?"),
+                    2 => GameLocalization.Text("Đừng quay đầu lại.", "Don't look behind you."),
+                    3 => GameLocalization.Text("Chạy nhanh lên.", "Run faster."),
+                    _ => GameLocalization.Text("Bóng tối đang chờ ngươi...", "The darkness is waiting...")
+                };
+            }
+
+            return idx switch
+            {
+                0 => GameLocalization.Text("Lộ mặt ra đi, bóng tối!", "Come out of the shadows!"),
+                1 => GameLocalization.Text("Đèn sáng quá hả?", "Too bright for you?"),
+                2 => GameLocalization.Text("Chậm quá rồi đấy!", "Too slow!"),
+                3 => GameLocalization.Text("Hụt rồi nhé!", "Missed me!"),
+                _ => GameLocalization.Text("Bắt được tôi đi!", "Catch me if you can!")
+            };
+        }
+
+        public void SendTaunt(byte tauntIndex)
+        {
+            if (RoomLobbyUI.IsLobbyVisible) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+
+            if (IsPlayerIncapacitated)
+            {
+                TriggerCommsBlockedFeedback(GameLocalization.Text(
+                    "ĐANG GỤC NGÃ // KHÔNG THỂ TRÊU CHỌC",
+                    "DOWNED // CANNOT TAUNT"));
+                return;
+            }
+
+            float cd = TauntCooldownRemaining;
+            if (cd > 0.05f)
+            {
+                TriggerCommsBlockedFeedback(GameLocalization.Text(
+                    $"CHỜ HỒI TRÊU CHỌC ({cd:0.0}s)",
+                    $"TAUNT COOLDOWN ({cd:0.0}s)"));
+                return;
+            }
+
+            byte clampedIdx = (byte)Mathf.Clamp(tauntIndex, 0, TauntPresetCount - 1);
+            lastTauntTime = Time.unscaledTime;
+
+            if (IsNetworkSessionActive && IsSpawned)
+            {
+                SubmitTauntServerRpc(clampedIdx);
+            }
+            else
+            {
+                int slot = playerController != null ? playerController.SlotIndex : 0;
+                OnTauntReceived?.Invoke(IsMonster, slot, clampedIdx);
+            }
+        }
+
+        [ServerRpc]
+        private void SubmitTauntServerRpc(byte tauntIndex, ServerRpcParams rpcParams = default)
+        {
+            if (IsPlayerIncapacitated || tauntIndex >= TauntPresetCount) return;
+
+            if ((Time.unscaledTime - lastServerTauntTime) < (TauntCooldownSeconds - 0.5f))
+            {
+                return;
+            }
+
+            lastServerTauntTime = Time.unscaledTime;
+            int slot = playerController != null ? playerController.SlotIndex : 0;
+            ReceiveTauntClientRpc(IsMonster, slot, tauntIndex);
+        }
+
+        [ClientRpc]
+        private void ReceiveTauntClientRpc(bool isFromMonster, int slotIndex, byte tauntIndex)
+        {
+            OnTauntReceived?.Invoke(isFromMonster, slotIndex, tauntIndex);
         }
 
         // =====================================================================
@@ -406,14 +508,14 @@ namespace TheLastSignal.Systems.Comms
             {
                 return playerRole.Role switch
                 {
-                    SurvivorRole.Engineer => "Engineer",
-                    SurvivorRole.DroneOperator => "Drone Operator",
-                    SurvivorRole.Logistics => "Logistics Officer",
-                    _ => "Survivor"
+                    SurvivorRole.Engineer => GameLocalization.Text("Kỹ Sư", "Engineer"),
+                    SurvivorRole.DroneOperator => GameLocalization.Text("Điều Khiển Drone", "Drone Operator"),
+                    SurvivorRole.Logistics => GameLocalization.Text("Hậu Cần", "Logistics Officer"),
+                    _ => GameLocalization.Text("Phi Hành Đoàn", "Survivor")
                 };
             }
 
-            return "Survivor";
+            return GameLocalization.Text("Phi Hành Đoàn", "Survivor");
         }
     }
 }

@@ -29,6 +29,7 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI modeBadgeText;
         private TMP_FontAsset runtimeFont;
         private int lastBlockedFrame = -10;
+        private GameLanguage builtLanguage = GameLanguage.English;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void EnsureInScene()
@@ -120,6 +121,12 @@ namespace TheLastSignal.UI
 
         public void OpenPauseMenu()
         {
+            if (pauseOverlay != null && builtLanguage != GameLocalization.CurrentLanguage)
+            {
+                pauseOverlay.SetActive(false);
+                Destroy(pauseOverlay);
+                pauseOverlay = null;
+            }
             if (pauseOverlay == null) BuildUi();
             else if (!VietnameseUiFontUtility.IsValid(runtimeFont))
             {
@@ -152,8 +159,8 @@ namespace TheLastSignal.UI
             if (modeBadgeText != null)
             {
                 modeBadgeText.text = isOnline
-                    ? "TRỰC TUYẾN CO-OP // TRẬN ĐẤU VẪN TIẾP TỤC CHẠY"
-                    : "CHẾ ĐỘ ĐƠN (OFFLINE) // ĐÃ TẠM DỪNG THỜI GIAN";
+                    ? GameLocalization.Text("CHƠI ĐỒNG ĐỘI (TRỰC TUYẾN) // TRẬN ĐẤU VẪN TIẾP TỤC CHẠY", "ONLINE CO-OP // MATCH CONTINUES LIVE")
+                    : GameLocalization.Text("CHẾ ĐỘ ĐƠN // ĐÃ TẠM DỪNG THỜI GIAN", "SOLO // TIME PAUSED");
             }
 
             pauseOverlay.SetActive(true);
@@ -183,6 +190,19 @@ namespace TheLastSignal.UI
             }
         }
 
+        private void OnLanguageToggleClicked()
+        {
+            GameLanguage next = GameLocalization.IsEnglish ? GameLanguage.Vietnamese : GameLanguage.English;
+            GameLocalization.SetLanguage(next);
+            if (pauseOverlay != null)
+            {
+                pauseOverlay.SetActive(false);
+                Destroy(pauseOverlay);
+                pauseOverlay = null;
+            }
+            OpenPauseMenu();
+        }
+
         private void OnResumeClicked()
         {
             ClosePauseMenu(restoreControl: true);
@@ -204,6 +224,7 @@ namespace TheLastSignal.UI
         private void BuildUi()
         {
             if (pauseOverlay != null) return;
+            builtLanguage = GameLocalization.CurrentLanguage;
             runtimeFont = VietnameseUiFontUtility.GetSharedFont();
 
             pauseOverlay = new GameObject("PauseOverlay", typeof(RectTransform), typeof(Image));
@@ -241,8 +262,8 @@ namespace TheLastSignal.UI
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            CreateText(card.transform, "USS AETHELWULF  //  HỆ THỐNG TẠM DỪNG", new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
-            CreateText(card.transform, "TẠM DỪNG TRÒ CHƠI", new Color(0.95f, 0.98f, 1f, 1f), 26f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
+            CreateText(card.transform, GameLocalization.Text("USS AETHELWULF  //  HỆ THỐNG TẠM DỪNG", "USS AETHELWULF  //  SYSTEM PAUSED"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            CreateText(card.transform, GameLocalization.Text("TẠM DỪNG TRÒ CHƠI", "GAME PAUSED"), new Color(0.95f, 0.98f, 1f, 1f), 26f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
             modeBadgeText = CreateText(card.transform, string.Empty, new Color(0.62f, 0.74f, 0.86f, 1f), 12f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
 
             // Volume Control Card
@@ -263,7 +284,7 @@ namespace TheLastSignal.UI
             HorizontalLayoutGroup vrLayout = volRow.AddComponent<HorizontalLayoutGroup>();
             vrLayout.childControlWidth = true;
             vrLayout.childControlHeight = true;
-            TextMeshProUGUI vLbl = CreateText(volRow.transform, "Âm lượng tổng:", Color.white, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            TextMeshProUGUI vLbl = CreateText(volRow.transform, GameLocalization.Text("Âm lượng tổng:", "Master Volume:"), Color.white, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             vLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
             volumeValueText = CreateText(volRow.transform, "85%", new Color(0.22f, 0.74f, 0.97f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 20f);
             LayoutElement vvLe = volumeValueText.gameObject.AddComponent<LayoutElement>();
@@ -291,14 +312,15 @@ namespace TheLastSignal.UI
             hLayout.childControlHeight = true;
             hLayout.childForceExpandWidth = true;
 
-            CreateText(hintBox.transform, "PHÍM TẮT NHANH", new Color(0.22f, 0.74f, 0.97f, 1f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            CreateText(hintBox.transform, "WASD: Di chuyển   •   E: Tương tác   •   F: Đèn pin   •   M: Bản đồ", new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
-            CreateText(hintBox.transform, "Q: Xung EMP (Hậu cần)   •   Enter: Chat chữ   •   V: Voice Radio", new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
+            CreateText(hintBox.transform, GameLocalization.Text("PHÍM TẮT NHANH", "QUICK CONTROLS"), new Color(0.22f, 0.74f, 0.97f, 1f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+            CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  E: Tương tác  |  F: Đèn pin  |  M: Bản đồ", "WASD: Move  |  E: Interact  |  F: Flashlight  |  M: Minimap"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+            CreateText(hintBox.transform, GameLocalization.Text("Q: Xung EMP (Hậu cần)  |  Enter: Nhắn đội  |  V: Bộ đàm", "Q: EMP Pulse (Logistics)  |  Enter: Team Chat  |  V: Voice Radio"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
 
             // Buttons
-            CreateActionButton(card.transform, "TIẾP TỤC (ESC)", new Color(0.06f, 0.56f, 0.50f, 1f), OnResumeClicked);
-            restartButton = CreateActionButton(card.transform, "CHƠI LẠI VÁN MỚI", new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
-            CreateActionButton(card.transform, "VỀ MENU CHÍNH", new Color(0.28f, 0.14f, 0.17f, 1f), OnMainMenuClicked);
+            CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT", "LANGUAGE: ENGLISH"), new Color(0.11f, 0.22f, 0.36f, 1f), OnLanguageToggleClicked);
+            CreateActionButton(card.transform, GameLocalization.Text("TIẾP TỤC (ESC)", "RESUME (ESC)"), new Color(0.06f, 0.56f, 0.50f, 1f), OnResumeClicked);
+            restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI VÁN MỚI", "RESTART MATCH"), new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
+            CreateActionButton(card.transform, GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"), new Color(0.28f, 0.14f, 0.17f, 1f), OnMainMenuClicked);
 
             pauseOverlay.SetActive(false);
         }
@@ -308,8 +330,15 @@ namespace TheLastSignal.UI
             GameObject go = new GameObject("Text", typeof(RectTransform), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             LayoutElement le = go.GetComponent<LayoutElement>();
-            le.minHeight = height;
-            le.preferredHeight = height;
+            if (height > 0f)
+            {
+                le.minHeight = height;
+                le.preferredHeight = height;
+            }
+            else
+            {
+                le.minHeight = 18f;
+            }
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
             if (runtimeFont != null) tmp.font = runtimeFont;
@@ -318,6 +347,7 @@ namespace TheLastSignal.UI
             tmp.fontStyle = style;
             tmp.color = color;
             tmp.alignment = align;
+            tmp.textWrappingMode = TextWrappingModes.Normal;
             tmp.raycastTarget = false;
             return tmp;
         }

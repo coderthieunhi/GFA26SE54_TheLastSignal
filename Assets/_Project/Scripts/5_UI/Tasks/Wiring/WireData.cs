@@ -68,7 +68,28 @@ namespace TheLastSignal.UI.Tasks
 
         public static Color GetColor(WireColorType type) => GetVoltageInfo(type).LineColor;
         public static string GetVoltageText(WireColorType type) => GetVoltageInfo(type).VoltageText;
-        public static string GetSubsystem(WireColorType type) => GetVoltageInfo(type).SubsystemName;
+        public static string GetSubsystem(WireColorType type)
+        {
+            return type switch
+            {
+                WireColorType.Green => TheLastSignal.Core.GameLocalization.Text("MẠCH LOGIC", "LOGIC BUS"),
+                WireColorType.Blue => TheLastSignal.Core.GameLocalization.Text("RƠ-LE ĐIỀU KHIỂN", "CTRL RELAY"),
+                WireColorType.Yellow => TheLastSignal.Core.GameLocalization.Text("NGUỒN PHỤ", "AUX FEED"),
+                WireColorType.Red => TheLastSignal.Core.GameLocalization.Text("CAO ÁP", "HIGH TENSION"),
+                _ => GetVoltageInfo(type).SubsystemName
+            };
+        }
+        public static string GetColorDisplayName(WireColorType type)
+        {
+            return type switch
+            {
+                WireColorType.Green => TheLastSignal.Core.GameLocalization.Text("XANH LÁ", "GREEN"),
+                WireColorType.Blue => TheLastSignal.Core.GameLocalization.Text("XANH DƯƠNG", "BLUE"),
+                WireColorType.Yellow => TheLastSignal.Core.GameLocalization.Text("VÀNG", "YELLOW"),
+                WireColorType.Red => TheLastSignal.Core.GameLocalization.Text("ĐỎ", "RED"),
+                _ => type.ToString().ToUpper()
+            };
+        }
         public static int GetSequenceOrder(WireColorType type) => GetVoltageInfo(type).SequenceIndex;
     }
 }

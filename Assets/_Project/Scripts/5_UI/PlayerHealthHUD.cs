@@ -57,6 +57,9 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI roleDetailText;
         private Image skillCooldownFill;
         private GameObject skillCooldownTrack;
+        private TextMeshProUGUI hudHeaderTitleText;
+        private GameObject centerStaminaTrack;
+        private Image centerStaminaFill;
 
         private Coroutine flashCoroutine;
         private float lastKnownHealth = 100f;
@@ -65,6 +68,7 @@ namespace TheLastSignal.UI
         {
             PlayerHealth.OnLocalPlayerHealthSpawned += BindToPlayer;
             PlayerHealth.OnLocalPlayerHealthDespawned += UnbindFromPlayer;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
 
             if (PlayerHealth.Local != null)
             {
@@ -76,12 +80,26 @@ namespace TheLastSignal.UI
         {
             PlayerHealth.OnLocalPlayerHealthSpawned -= BindToPlayer;
             PlayerHealth.OnLocalPlayerHealthDespawned -= UnbindFromPlayer;
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
 
             if (boundPlayerHealth != null)
             {
                 UnbindFromPlayer(boundPlayerHealth);
             }
             ClearDamageFlash();
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            if (hudHeaderTitleText != null)
+            {
+                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>SINH TỒN</color> // CHỈ SỐ", "<color=#00E5FF>SURVIVOR</color> // VITALS");
+            }
+            if (boundPlayerHealth != null)
+            {
+                UpdateLifeStateVisuals(boundPlayerHealth.LifeState);
+            }
+            UpdateSanityAndRoleHud();
         }
 
         private void Start()
@@ -158,20 +176,66 @@ namespace TheLastSignal.UI
                     {
                         float spdMult = cfg != null ? cfg.BreakingMoveSpeedMultiplier : 0.76f;
                         int slowPct = Mathf.RoundToInt((1f - spdMult) * 100f);
-                        statusBadgeText.text = $"<b><color=#EF4444>[BREAKING: -{slowPct}% SPD | +1 STAGE]</color></b>";
+                        statusBadgeText.text = GameLocalization.Text(
+                            $"<b><color=#EF4444>[SUY SỤP: -{slowPct}% TỐC ĐỘ]</color></b>",
+                            $"<b><color=#EF4444>[BREAKING: -{slowPct}% SPD]</color></b>");
                     }
                     else if (sanity.Sanity <= distressed)
                     {
                         float spdMult = cfg != null ? cfg.DistressedMoveSpeedMultiplier : 0.88f;
                         int slowPct = Mathf.RoundToInt((1f - spdMult) * 100f);
-                        statusBadgeText.text = $"<b><color=#F59E0B>[DISTRESSED: -{slowPct}% SPD]</color></b>";
+                        statusBadgeText.text = GameLocalization.Text(
+                            $"<b><color=#F59E0B>[HOẢNG LOẠN: -{slowPct}% TỐC ĐỘ]</color></b>",
+                            $"<b><color=#F59E0B>[DISTRESSED: -{slowPct}% SPD]</color></b>");
                     }
                     else
                     {
                         float ratio = boundPlayerHealth.HealthPercent;
-                        statusBadgeText.text = ratio > 0.5f ? "<color=#2ECC71>[STABLE]</color>" :
-                            (ratio > 0.25f ? "<color=#F39C12>[WARNING]</color>" : "<color=#E74C3C>[CRITICAL]</color>");
+                        statusBadgeText.text = ratio > 0.5f
+                            ? GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>")
+                            : (ratio > 0.25f
+                                ? GameLocalization.Text("<color=#F39C12>[CẢNH BÁO]</color>", "<color=#F39C12>[CAUTION]</color>")
+                                : GameLocalization.Text("<color=#E74C3C>[NGUY KỊCH]</color>", "<color=#E74C3C>[CRITICAL]</color>"));
                     }
+                }
+            }
+
+            UpdateCenterLowStaminaCue();
+        }
+
+        private void UpdateCenterLowStaminaCue()
+        {
+            if (centerStaminaTrack == null || centerStaminaFill == null) return;
+
+            bool shouldShow = false;
+            float ratio = 1f;
+            if (boundPlayerStamina != null && boundPlayerHealth != null && boundPlayerHealth.IsAlive && !boundPlayerHealth.IsDowned)
+            {
+                var ctrl = boundPlayerHealth.GetComponent<PlayerController>();
+                bool isMonster = ctrl != null && ctrl.IsMonster;
+                if (!isMonster && boundPlayerStamina.MaxStamina > 0f)
+                {
+                    ratio = Mathf.Clamp01(boundPlayerStamina.CurrentStamina / boundPlayerStamina.MaxStamina);
+                    shouldShow = ratio < 0.35f;
+                }
+            }
+
+            if (centerStaminaTrack.activeSelf != shouldShow)
+            {
+                centerStaminaTrack.SetActive(shouldShow);
+            }
+
+            if (shouldShow)
+            {
+                centerStaminaFill.fillAmount = ratio;
+                if (ratio <= 0.12f)
+                {
+                    float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 10f);
+                    centerStaminaFill.color = new Color(0.95f, 0.25f, 0.25f, pulse);
+                }
+                else
+                {
+                    centerStaminaFill.color = new Color(0.96f, 0.62f, 0.04f, 0.90f);
                 }
             }
         }
@@ -234,27 +298,27 @@ namespace TheLastSignal.UI
                 Color barColor;
                 if (sanity >= 70f)
                 {
-                    tag = "BÌNH TĨNH";
+                    tag = GameLocalization.Text("ỔN ĐỊNH", "STEADY");
                     barColor = new Color(0.22f, 0.74f, 0.97f, 1f);
                 }
                 else if (sanity >= 40f)
                 {
-                    tag = "BẤT AN";
+                    tag = GameLocalization.Text("BẤT AN", "UNEASY");
                     barColor = new Color(0.95f, 0.65f, 0.12f, 1f);
                 }
                 else if (sanity >= 15f)
                 {
-                    tag = "HOẢNG LOẠN";
+                    tag = GameLocalization.Text("HOẢNG LOẠN", "DISTRESSED");
                     barColor = new Color(0.96f, 0.42f, 0.14f, 1f);
                 }
                 else
                 {
-                    tag = "SUY SỤP";
+                    tag = GameLocalization.Text("SUY SỤP", "BREAKING");
                     barColor = new Color(0.95f, 0.22f, 0.22f, 1f);
                 }
 
                 sanityFillImage.color = barColor;
-                sanityText.text = $"LÝ TRÍ: {Mathf.CeilToInt(sanity)}% [{tag}]";
+                sanityText.text = GameLocalization.Text($"LÝ TRÍ: {Mathf.CeilToInt(sanity)}% [{tag}]", $"SANITY: {Mathf.CeilToInt(sanity)}% [{tag}]");
             }
 
             if (roleNameText != null && roleDetailText != null && boundPlayerRole != null)
@@ -271,7 +335,7 @@ namespace TheLastSignal.UI
                         float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
                         float rem = boundStunAbility.CooldownRemaining;
                         roleDetailText.text = GameLocalization.Text(
-                            $"[Q] EMP: Hồi {Mathf.CeilToInt(rem)}s  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]",
+                            $"[Q] EMP: Hồi {Mathf.CeilToInt(rem)}s  •  Sửa +40%  •  Thể lực {Mathf.RoundToInt(stam)}  •  Drone [E]",
                             $"[Q] EMP: {Mathf.CeilToInt(rem)}s  •  Repair +40%  •  Stamina {Mathf.RoundToInt(stam)}  •  Drone [E]");
                         if (skillCooldownFill != null)
                         {
@@ -282,7 +346,7 @@ namespace TheLastSignal.UI
                     else
                     {
                         roleDetailText.text = GameLocalization.Text(
-                            $"[Q] EMP: <color=#2ECC71>SẴN SÀNG</color>  •  Sửa +40%  •  TL {Mathf.RoundToInt(stam)}  •  Drone [E]",
+                            $"[Q] EMP: <color=#2ECC71>SẴN SÀNG</color>  •  Sửa +40%  •  Thể lực {Mathf.RoundToInt(stam)}  •  Drone [E]",
                             $"[Q] EMP: <color=#2ECC71>READY</color>  •  Repair +40%  •  Stamina {Mathf.RoundToInt(stam)}  •  Drone [E]");
                         if (skillCooldownFill != null)
                         {
@@ -297,16 +361,16 @@ namespace TheLastSignal.UI
                     switch (role)
                     {
                         case SurvivorRole.Engineer:
-                            roleNameText.text = "VAI TRÒ: KỸ SƯ (ENGINEER)";
+                            roleNameText.text = GameLocalization.Text("VAI TRÒ: KỸ SƯ", "ROLE: ENGINEER");
                             roleNameText.color = new Color(0.96f, 0.72f, 0.22f, 1f);
                             if (roleAccentBar != null) roleAccentBar.color = new Color(0.96f, 0.72f, 0.22f, 1f);
                             float stam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 140f;
-                            roleDetailText.text = $"Sửa trạm nhanh +40%  •  Thể lực {Mathf.RoundToInt(stam)}";
+                            roleDetailText.text = GameLocalization.Text($"Sửa trạm nhanh +40%  •  Thể lực {Mathf.RoundToInt(stam)}", $"Repair +40%  •  Stamina {Mathf.RoundToInt(stam)}");
                             if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
                             break;
 
                         case SurvivorRole.Logistics:
-                            roleNameText.text = "VAI TRÒ: HẬU CẦN (LOGISTICS)";
+                            roleNameText.text = GameLocalization.Text("VAI TRÒ: HẬU CẦN", "ROLE: LOGISTICS");
                             roleNameText.color = new Color(0.22f, 0.85f, 0.96f, 1f);
                             if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.85f, 0.96f, 1f);
                             if (skillCooldownTrack != null) skillCooldownTrack.SetActive(true);
@@ -314,7 +378,7 @@ namespace TheLastSignal.UI
                             {
                                 float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
                                 float rem = boundStunAbility.CooldownRemaining;
-                                roleDetailText.text = $"[Q] Xung EMP: Hồi {Mathf.CeilToInt(rem)}s";
+                                roleDetailText.text = GameLocalization.Text($"[Q] Xung EMP: Hồi {Mathf.CeilToInt(rem)}s", $"[Q] EMP Pulse: {Mathf.CeilToInt(rem)}s");
                                 if (skillCooldownFill != null)
                                 {
                                     skillCooldownFill.fillAmount = Mathf.Clamp01(1f - (rem / maxCd));
@@ -323,7 +387,7 @@ namespace TheLastSignal.UI
                             }
                             else
                             {
-                                roleDetailText.text = "[Q] Xung EMP: <color=#2ECC71>SẴN SÀNG</color>";
+                                roleDetailText.text = GameLocalization.Text("[Q] Xung EMP: <color=#2ECC71>SẴN SÀNG</color>", "[Q] EMP Pulse: <color=#2ECC71>READY</color>");
                                 if (skillCooldownFill != null)
                                 {
                                     skillCooldownFill.fillAmount = 1f;
@@ -334,10 +398,10 @@ namespace TheLastSignal.UI
 
                         case SurvivorRole.DroneOperator:
                         default:
-                            roleNameText.text = "VAI TRÒ: ĐIỀU KHIỂN DRONE";
+                            roleNameText.text = GameLocalization.Text("VAI TRÒ: ĐIỀU KHIỂN DRONE", "ROLE: DRONE OPERATOR");
                             roleNameText.color = new Color(0.22f, 0.90f, 0.65f, 1f);
                             if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.90f, 0.65f, 1f);
-                            roleDetailText.text = "Lái Drone trinh sát radar tại trạm Airlock [E]";
+                            roleDetailText.text = GameLocalization.Text("Lái Drone trinh sát radar tại trạm Airlock [E]", "Pilot Recon Drone at Airlock Station [E]");
                             if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
                             break;
                     }
@@ -413,22 +477,22 @@ namespace TheLastSignal.UI
             if (sanityValue <= breaking)
             {
                 barColor = sanityBreakingColor;
-                stateLabel = "BREAKING";
+                stateLabel = GameLocalization.Text("SUY SỤP", "BREAKING");
             }
             else if (sanityValue <= distressed)
             {
                 barColor = sanityDistressedColor;
-                stateLabel = "DISTRESSED";
+                stateLabel = GameLocalization.Text("HOẢNG LOẠN", "DISTRESSED");
             }
             else if (sanityValue <= uneasy)
             {
                 barColor = sanityUneasyColor;
-                stateLabel = "UNEASY";
+                stateLabel = GameLocalization.Text("BẤT AN", "UNEASY");
             }
             else
             {
                 barColor = sanityNormalColor;
-                stateLabel = "CALM";
+                stateLabel = GameLocalization.Text("ỔN ĐỊNH", "STEADY");
             }
 
             if (sanityFillImage != null)
@@ -446,7 +510,7 @@ namespace TheLastSignal.UI
             {
                 int curInt = Mathf.CeilToInt(sanityValue);
                 int maxInt = Mathf.CeilToInt(maxSanity);
-                sanityText.text = $"SANITY <b>{curInt}</b> / {maxInt}  [{stateLabel}]";
+                sanityText.text = $"{GameLocalization.Text("LÝ TRÍ", "SANITY")} <b>{curInt}</b> / {maxInt}  [{stateLabel}]";
             }
         }
 
@@ -479,15 +543,15 @@ namespace TheLastSignal.UI
             {
                 if (ratio > 0.5f)
                 {
-                    statusBadgeText.text = "<color=#2ECC71>[ỔN ĐỊNH]</color>";
+                    statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
                 }
                 else if (ratio > 0.25f)
                 {
-                    statusBadgeText.text = "<color=#F39C12>[CẢNH BÁO]</color>";
+                    statusBadgeText.text = GameLocalization.Text("<color=#F39C12>[CẢNH BÁO]</color>", "<color=#F39C12>[CAUTION]</color>");
                 }
                 else if (ratio > 0f)
                 {
-                    statusBadgeText.text = "<color=#E74C3C>[NGUY KỊCH]</color>";
+                    statusBadgeText.text = GameLocalization.Text("<color=#E74C3C>[NGUY KỊCH]</color>", "<color=#E74C3C>[CRITICAL]</color>");
                 }
             }
 
@@ -505,12 +569,12 @@ namespace TheLastSignal.UI
             {
                 case PlayerLifeState.Alive:
                     float ratio = boundPlayerHealth != null ? boundPlayerHealth.HealthPercent : 1f;
-                    statusBadgeText.text = ratio > 0.5f ? "<color=#2ECC71>[ỔN ĐỊNH]</color>" :
-                        (ratio > 0.25f ? "<color=#F39C12>[CẢNH BÁO]</color>" : "<color=#E74C3C>[NGUY KỊCH]</color>");
+                    statusBadgeText.text = ratio > 0.5f ? GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>") :
+                        (ratio > 0.25f ? GameLocalization.Text("<color=#F39C12>[CẢNH BÁO]</color>", "<color=#F39C12>[CAUTION]</color>") : GameLocalization.Text("<color=#E74C3C>[NGUY KỊCH]</color>", "<color=#E74C3C>[CRITICAL]</color>"));
                     break;
 
                 case PlayerLifeState.Downed:
-                    statusBadgeText.text = "<b><color=#FF2222>[GỤC NGÃ - CẦN CỨU]</color></b>";
+                    statusBadgeText.text = GameLocalization.Text("<b><color=#FF2222>[GỤC NGÃ - CẦN CỨU]</color></b>", "<b><color=#FF2222>[DOWNED - NEED REVIVE]</color></b>");
                     if (healthFillImage != null)
                     {
                         healthFillImage.fillAmount = 0f;
@@ -524,12 +588,12 @@ namespace TheLastSignal.UI
                     break;
 
                 case PlayerLifeState.Dead:
-                    statusBadgeText.text = "<b><color=#7F8C8D>[TỬ NẠN]</color></b>";
+                    statusBadgeText.text = GameLocalization.Text("<b><color=#7F8C8D>[ĐÃ HY SINH]</color></b>", "<b><color=#7F8C8D>[ELIMINATED]</color></b>");
                     if (healthFillImage != null) healthFillImage.fillAmount = 0f;
                     break;
 
                 case PlayerLifeState.Escaped:
-                    statusBadgeText.text = "<b><color=#2ECC71>[ESCAPED — SPECTATING]</color></b>";
+                    statusBadgeText.text = GameLocalization.Text("<b><color=#2ECC71>[ĐÃ THOÁT — QUAN SÁT]</color></b>", "<b><color=#2ECC71>[ESCAPED — SPECTATING]</color></b>");
                     if (healthFillImage != null)
                     {
                         healthFillImage.fillAmount = 1f;
@@ -657,15 +721,15 @@ namespace TheLastSignal.UI
                 // Header Title
                 GameObject titleObj = new GameObject("Title_Text");
                 titleObj.transform.SetParent(headerRow.transform, false);
-                TextMeshProUGUI titleText = titleObj.AddComponent<TextMeshProUGUI>();
-                if (sharedFont != null) titleText.font = sharedFont;
-                titleText.text = "<color=#00E5FF>SINH TỒN</color> // TRẠNG THÁI";
-                titleText.fontSize = 12.5f;
-                titleText.fontStyle = FontStyles.Bold;
-                titleText.alignment = TextAlignmentOptions.Left;
+                hudHeaderTitleText = titleObj.AddComponent<TextMeshProUGUI>();
+                if (sharedFont != null) hudHeaderTitleText.font = sharedFont;
+                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>SINH TỒN</color> // CHỈ SỐ", "<color=#00E5FF>SURVIVOR</color> // VITALS");
+                hudHeaderTitleText.fontSize = 12.5f;
+                hudHeaderTitleText.fontStyle = FontStyles.Bold;
+                hudHeaderTitleText.alignment = TextAlignmentOptions.Left;
                 RectTransform titleRect = titleObj.GetComponent<RectTransform>();
                 titleRect.anchorMin = new Vector2(0f, 0f);
-                titleRect.anchorMax = new Vector2(0.50f, 1f);
+                titleRect.anchorMax = new Vector2(0.44f, 1f);
                 titleRect.sizeDelta = Vector2.zero;
 
                 // Status Badge Text
@@ -673,10 +737,13 @@ namespace TheLastSignal.UI
                 badgeObj.transform.SetParent(headerRow.transform, false);
                 statusBadgeText = badgeObj.AddComponent<TextMeshProUGUI>();
                 if (sharedFont != null) statusBadgeText.font = sharedFont;
-                statusBadgeText.text = "<color=#2ECC71>[ỔN ĐỊNH]</color>";
+                statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
                 statusBadgeText.fontSize = 12f;
                 statusBadgeText.fontStyle = FontStyles.Bold;
                 statusBadgeText.alignment = TextAlignmentOptions.Right;
+                statusBadgeText.enableAutoSizing = true;
+                statusBadgeText.fontSizeMin = 10.5f;
+                statusBadgeText.fontSizeMax = 12f;
                 RectTransform badgeRect = badgeObj.GetComponent<RectTransform>();
                 badgeRect.anchorMin = new Vector2(0.45f, 0f);
                 badgeRect.anchorMax = new Vector2(1f, 1f);
@@ -770,7 +837,7 @@ namespace TheLastSignal.UI
                 GameObject sanityTextObj = new GameObject("Sanity_Text");
                 sanityTextObj.transform.SetParent(sanityTrackObj.transform, false);
                 sanityText = sanityTextObj.AddComponent<TextMeshProUGUI>();
-                sanityText.text = "SANITY <b>100</b> / 100  [CALM]";
+                sanityText.text = GameLocalization.Text("LÝ TRÍ <b>100</b> / 100  [ỔN ĐỊNH]", "SANITY <b>100</b> / 100  [STEADY]");
                 sanityText.fontSize = 11.5f;
                 sanityText.fontStyle = FontStyles.Bold;
                 sanityText.alignment = TextAlignmentOptions.Center;
@@ -801,8 +868,9 @@ namespace TheLastSignal.UI
                 Transform titleTf = hudPanel.transform.Find("Header_Row/Title_Text");
                 if (titleTf != null && titleTf.TryGetComponent(out TextMeshProUGUI hdrTitle))
                 {
+                    hudHeaderTitleText = hdrTitle;
                     if (sharedFont != null) hdrTitle.font = sharedFont;
-                    hdrTitle.text = "<color=#00E5FF>SINH TỒN</color> // TRẠNG THÁI";
+                    hdrTitle.text = GameLocalization.Text("<color=#00E5FF>SINH TỒN</color> // CHỈ SỐ", "<color=#00E5FF>SURVIVOR</color> // VITALS");
                 }
 
                 if (statusBadgeText != null && sharedFont != null) statusBadgeText.font = sharedFont;
@@ -838,7 +906,7 @@ namespace TheLastSignal.UI
                     sanityTxtGo.transform.SetParent(hudPanel.transform, false);
                     sanityText = sanityTxtGo.AddComponent<TextMeshProUGUI>();
                     if (sharedFont != null) sanityText.font = sharedFont;
-                    sanityText.text = "LÝ TRÍ: 100% [BÌNH TĨNH]";
+                    sanityText.text = GameLocalization.Text("LÝ TRÍ: 100% [ỔN ĐỊNH]", "SANITY: 100% [STEADY]");
                     sanityText.fontSize = 11.5f;
                     sanityText.fontStyle = FontStyles.Bold;
                     sanityText.alignment = TextAlignmentOptions.Left;
@@ -862,7 +930,7 @@ namespace TheLastSignal.UI
                 rRt.anchorMax = new Vector2(0f, 0f);
                 rRt.pivot = new Vector2(0f, 0f);
                 rRt.anchoredPosition = new Vector2(344f, 26f);
-                rRt.sizeDelta = new Vector2(270f, 82f);
+                rRt.sizeDelta = new Vector2(310f, 82f);
 
                 roleCardPanel.AddComponent<Image>().color = new Color(0.05f, 0.08f, 0.12f, 0.90f);
 
@@ -927,6 +995,38 @@ namespace TheLastSignal.UI
                 skfRt.anchorMin = Vector2.zero;
                 skfRt.anchorMax = Vector2.one;
                 skfRt.sizeDelta = Vector2.zero;
+            }
+
+            if (centerStaminaTrack == null && hudPanel != null && hudPanel.transform.parent != null)
+            {
+                centerStaminaTrack = new GameObject("CenterLowStaminaCue");
+                centerStaminaTrack.transform.SetParent(hudPanel.transform.parent, false);
+                Image trackImg = centerStaminaTrack.AddComponent<Image>();
+                trackImg.color = new Color(0.05f, 0.08f, 0.12f, 0.72f);
+                trackImg.raycastTarget = false;
+                RectTransform cstRt = centerStaminaTrack.GetComponent<RectTransform>();
+                cstRt.anchorMin = new Vector2(0.5f, 0.5f);
+                cstRt.anchorMax = new Vector2(0.5f, 0.5f);
+                cstRt.pivot = new Vector2(0.5f, 0.5f);
+                cstRt.anchoredPosition = new Vector2(0f, -64f);
+                cstRt.sizeDelta = new Vector2(160f, 5f);
+
+                GameObject fillGo = new GameObject("Fill");
+                fillGo.transform.SetParent(centerStaminaTrack.transform, false);
+                centerStaminaFill = fillGo.AddComponent<Image>();
+                centerStaminaFill.sprite = GetWhiteFillSprite();
+                centerStaminaFill.type = Image.Type.Filled;
+                centerStaminaFill.fillMethod = Image.FillMethod.Horizontal;
+                centerStaminaFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+                centerStaminaFill.fillAmount = 1f;
+                centerStaminaFill.color = new Color(0.96f, 0.62f, 0.04f, 0.90f);
+                centerStaminaFill.raycastTarget = false;
+                RectTransform csfRt = fillGo.GetComponent<RectTransform>();
+                csfRt.anchorMin = Vector2.zero;
+                csfRt.anchorMax = Vector2.one;
+                csfRt.sizeDelta = Vector2.zero;
+
+                centerStaminaTrack.SetActive(false);
             }
         }
 

@@ -210,9 +210,11 @@ namespace TheLastSignal.UI.Tasks
                 {
                     int step = repair.CompletedSteps + 1;
                     int target = repair.GetTargetStepsForPlayer(player);
-                    pipelineInfo = $" [STAGE {step}/{target}]";
+                    pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
-                headerText.text = $"REACTOR MEMORY CORE // {station.StationDisplayName.ToUpper()}{pipelineInfo}";
+                headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"BỘ NHỚ LÒ PHẢN ỨNG // {station.StationDisplayName.ToUpper()}{pipelineInfo}",
+                    $"REACTOR MEMORY CORE // {station.StationDisplayName.ToUpper()}{pipelineInfo}");
             }
 
             if (closeButton != null)
@@ -224,6 +226,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
 
@@ -250,17 +253,19 @@ namespace TheLastSignal.UI.Tasks
 
             if (instructionText != null)
             {
-                instructionText.text = $"STAGE <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — MEMORIZE PATTERN";
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"VÒNG <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — GHI NHỚ CHUỖI TÍN HIỆU",
+                    $"ROUND <color=#00FF7F>{currentStage + 1}</color> / {totalStages} — MEMORIZE PATTERN");
             }
 
             if (stageText != null)
             {
-                stageText.text = $"STAGE: {currentStage + 1} / {totalStages}";
+                stageText.text = TheLastSignal.Core.GameLocalization.Text($"VÒNG: {currentStage + 1} / {totalStages}", $"ROUND: {currentStage + 1} / {totalStages}");
             }
 
             if (monitorStatusText != null)
             {
-                monitorStatusText.text = "<color=#00E5FF>OBSERVING SEQUENCE...</color>";
+                monitorStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>ĐANG QUAN SÁT CHUỖI...</color>", "<color=#00E5FF>OBSERVING SEQUENCE...</color>");
             }
 
             if (activePlayRoutine != null)
@@ -295,12 +300,12 @@ namespace TheLastSignal.UI.Tasks
 
             if (instructionText != null)
             {
-                instructionText.text = "REPLICATE SEQUENCE ON KEYPAD [1 - 9]";
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text("NHẬP LẠI CHUỖI TRÊN BÀN PHÍM [1 - 9]", "REPLICATE SEQUENCE ON KEYPAD [1 - 9]");
             }
 
             if (monitorStatusText != null)
             {
-                monitorStatusText.text = "<color=#A0FFA0>AWAITING INPUT...</color>";
+                monitorStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#A0FFA0>ĐANG CHỜ NHẬP...</color>", "<color=#A0FFA0>AWAITING INPUT...</color>");
             }
         }
 
@@ -348,7 +353,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (monitorStatusText != null)
             {
-                monitorStatusText.text = "<color=#00FF7F>SEQUENCE MATCHED!</color>";
+                monitorStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>KHỚP CHUỖI!</color>", "<color=#00FF7F>SEQUENCE MATCHED!</color>");
             }
 
             PlaySuccessSound();
@@ -378,12 +383,12 @@ namespace TheLastSignal.UI.Tasks
 
             if (instructionText != null)
             {
-                instructionText.text = "<color=#FF3B30><b>>>> INPUT MISMATCH - REPLAYING SEQUENCE <<<</b></color>";
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3B30><b>>>> SAI CHUỖI — PHÁT LẠI TÍN HIỆU <<<</b></color>", "<color=#FF3B30><b>>>> INPUT MISMATCH - REPLAYING SEQUENCE <<<</b></color>");
             }
 
             if (monitorStatusText != null)
             {
-                monitorStatusText.text = "<color=#FF3B30>PATTERN MISMATCH</color>";
+                monitorStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3B30>SAI MẪU TÍN HIỆU</color>", "<color=#FF3B30>PATTERN MISMATCH</color>");
             }
 
             // Flash red on keypad
@@ -410,17 +415,17 @@ namespace TheLastSignal.UI.Tasks
 
             if (instructionText != null)
             {
-                instructionText.text = "<color=#00FF7F><b>>>> MEMORY VERIFIED — ACCESS GRANTED <<<</b></color>";
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> ĐÃ XÁC THỰC BỘ NHỚ — MỞ KHÓA THÀNH CÔNG <<<</b></color>", "<color=#00FF7F><b>>>> MEMORY VERIFIED — ACCESS GRANTED <<<</b></color>");
             }
 
             if (monitorStatusText != null)
             {
-                monitorStatusText.text = "<color=#00FF7F>CORE STABILIZED</color>";
+                monitorStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>LÕI ĐÃ ỔN ĐỊNH</color>", "<color=#00FF7F>CORE STABILIZED</color>");
             }
 
             if (stageText != null)
             {
-                stageText.text = "<color=#00FF7F>TASK COMPLETE</color>";
+                stageText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>HOÀN TẤT BƯỚC</color>", "<color=#00FF7F>SUB-TASK COMPLETE</color>");
             }
 
             // Flash all tiles green
@@ -555,6 +560,19 @@ namespace TheLastSignal.UI.Tasks
                     }
                 }
             }
+        }
+
+        private void RefreshLocalizedStaticLabels()
+        {
+            if (rootPanel == null) return;
+            Transform boxT = rootPanel.transform.Find("TerminalBox");
+            if (boxT == null) return;
+            if (boxT.Find("MonitorHousing/MonitorHeader")?.TryGetComponent(out TextMeshProUGUI mh) == true)
+                mh.text = TheLastSignal.Core.GameLocalization.Text("MẪU TÍN HIỆU HỆ THỐNG", "SYSTEM PATTERN OUTPUT");
+            if (boxT.Find("KeypadHousing/KeypadHeader")?.TryGetComponent(out TextMeshProUGUI kh) == true)
+                kh.text = TheLastSignal.Core.GameLocalization.Text("BÀN PHÍM NHẬP MÃ", "MANUAL INPUT KEYPAD");
+            if (boxT.Find("KeypadHousing/KeypadStatusText")?.TryGetComponent(out TextMeshProUGUI ks) == true)
+                ks.text = TheLastSignal.Core.GameLocalization.Text("<color=#8B949E>NHẤN CHUỘT HOẶC PHÍM [1-9]</color>", "<color=#8B949E>CLICK OR PRESS [1-9]</color>");
         }
 
         /// <summary>
@@ -924,10 +942,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = "REACTOR MEMORY CORE // MK-IV";
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("BỘ NHỚ LÒ PHẢN ỨNG // MK-IV", "REACTOR MEMORY CORE // MK-IV");
             headerTxt.fontSize = 22;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
+            headerTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            headerTxt.enableAutoSizing = true;
+            headerTxt.fontSizeMin = 12f;
+            headerTxt.fontSizeMax = 22f;
             headerTxt.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Subtitle / Instruction
@@ -940,7 +962,7 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instTxt = instGo.GetComponent<TextMeshProUGUI>();
-            instTxt.text = "Memorize the pattern on the monitor, then replicate it on the keypad";
+            instTxt.text = TheLastSignal.Core.GameLocalization.Text("Ghi nhớ chuỗi sáng trên màn hình, sau đó nhập lại trên bàn phím", "Memorize the pattern on the monitor, then replicate it on the keypad");
             instTxt.fontSize = 16;
             instTxt.alignment = TextAlignmentOptions.Center;
             instTxt.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -992,7 +1014,7 @@ namespace TheLastSignal.UI.Tasks
             mhRect.anchoredPosition = new Vector2(0, 155);
             mhRect.sizeDelta = new Vector2(300, 24);
             TextMeshProUGUI mhTxt = mHeadGo.GetComponent<TextMeshProUGUI>();
-            mhTxt.text = "SYSTEM PATTERN OUTPUT";
+            mhTxt.text = TheLastSignal.Core.GameLocalization.Text("MẪU TÍN HIỆU HỆ THỐNG", "SYSTEM PATTERN OUTPUT");
             mhTxt.fontSize = 14;
             mhTxt.fontStyle = FontStyles.Bold;
             mhTxt.alignment = TextAlignmentOptions.Center;
@@ -1034,7 +1056,7 @@ namespace TheLastSignal.UI.Tasks
             msRect.anchoredPosition = new Vector2(0, -152);
             msRect.sizeDelta = new Vector2(300, 24);
             TextMeshProUGUI msTxt = mStatGo.GetComponent<TextMeshProUGUI>();
-            msTxt.text = "<color=#00E5FF>OBSERVING SEQUENCE...</color>";
+            msTxt.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>ĐANG QUAN SÁT CHUỖI...</color>", "<color=#00E5FF>OBSERVING SEQUENCE...</color>");
             msTxt.fontSize = 13;
             msTxt.alignment = TextAlignmentOptions.Center;
 
@@ -1058,7 +1080,7 @@ namespace TheLastSignal.UI.Tasks
             khRect.anchoredPosition = new Vector2(0, 155);
             khRect.sizeDelta = new Vector2(300, 24);
             TextMeshProUGUI khTxt = kHeadGo.GetComponent<TextMeshProUGUI>();
-            khTxt.text = "MANUAL INPUT KEYPAD";
+            khTxt.text = TheLastSignal.Core.GameLocalization.Text("BÀN PHÍM NHẬP MÃ", "MANUAL INPUT KEYPAD");
             khTxt.fontSize = 14;
             khTxt.fontStyle = FontStyles.Bold;
             khTxt.alignment = TextAlignmentOptions.Center;
@@ -1121,7 +1143,7 @@ namespace TheLastSignal.UI.Tasks
             ksRect.anchoredPosition = new Vector2(0, -152);
             ksRect.sizeDelta = new Vector2(300, 24);
             TextMeshProUGUI ksTxt = kStatGo.GetComponent<TextMeshProUGUI>();
-            ksTxt.text = "<color=#8B949E>CLICK OR PRESS [1-9]</color>";
+            ksTxt.text = TheLastSignal.Core.GameLocalization.Text("<color=#8B949E>NHẤN CHUỘT HOẶC PHÍM [1-9]</color>", "<color=#8B949E>CLICK OR PRESS [1-9]</color>");
             ksTxt.fontSize = 13;
             ksTxt.alignment = TextAlignmentOptions.Center;
 
@@ -1162,7 +1184,7 @@ namespace TheLastSignal.UI.Tasks
             stgRect.anchoredPosition = new Vector2(0, -250);
             stgRect.sizeDelta = new Vector2(600, 28);
             TextMeshProUGUI stgTxt = stgGo.GetComponent<TextMeshProUGUI>();
-            stgTxt.text = "<color=#00FF7F><b>STAGE: 1 / 5</b></color>";
+            stgTxt.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>BƯỚC: 1 / 5</b></color>", "<color=#00FF7F><b>STAGE: 1 / 5</b></color>");
             stgTxt.fontSize = 18;
             stgTxt.alignment = TextAlignmentOptions.Center;
 
@@ -1177,6 +1199,7 @@ namespace TheLastSignal.UI.Tasks
             memTask.Configure(root, headerTxt, instTxt, stgTxt, closeBtn,
                               mTiles, msTxt, kBtns, kImgs, kTexts, leds, rootAudio);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return memTask;
         }

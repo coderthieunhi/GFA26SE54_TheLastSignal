@@ -727,15 +727,24 @@ namespace TheLastSignal.Entities.Environment
         {
             switch (type)
             {
-                case TaskMinigameType.WireBridging: return "NỐI MẠCH ĐIỆN TỬ";
-                case TaskMinigameType.ValveBalancing: return "CÂN BẰNG ÁP SUẤT VAN";
-                case TaskMinigameType.MemorySequence: return "MÃ HÓA BỘ NHỚ LÒ";
-                case TaskMinigameType.WaveformTuning: return "ĐỒNG BỘ SÓNG RADIO";
-                case TaskMinigameType.TimingCalibration: return "HIỆU CHUẨN XUNG NGUỒN";
-                case TaskMinigameType.PowerGridRouting: return "ĐỊNH TUYẾN LƯỚI ĐIỆN CAO ÁP";
-                case TaskMinigameType.IsotopeDecryption: return "GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG";
-                case TaskMinigameType.CipherRingAlignment: return "CĂN CHỈNH VÒNG MẬT MÃ";
-                default: return "BẢO TRÌ HỆ THỐNG";
+                case TaskMinigameType.WireBridging:
+                    return TheLastSignal.Core.GameLocalization.Text("NỐI MẠCH ĐIỆN TỬ", "WIRE CIRCUIT BRIDGING");
+                case TaskMinigameType.ValveBalancing:
+                    return TheLastSignal.Core.GameLocalization.Text("CÂN BẰNG ÁP SUẤT VAN", "VALVE PRESSURE BALANCING");
+                case TaskMinigameType.MemorySequence:
+                    return TheLastSignal.Core.GameLocalization.Text("MÃ HÓA BỘ NHỚ LÒ", "CORE MEMORY SEQUENCING");
+                case TaskMinigameType.WaveformTuning:
+                    return TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO", "RADIO WAVEFORM TUNING");
+                case TaskMinigameType.TimingCalibration:
+                    return TheLastSignal.Core.GameLocalization.Text("HIỆU CHUẨN XUNG NGUỒN", "POWER PULSE CALIBRATION");
+                case TaskMinigameType.PowerGridRouting:
+                    return TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN CAO ÁP", "HIGH-VOLTAGE GRID ROUTING");
+                case TaskMinigameType.IsotopeDecryption:
+                    return TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
+                case TaskMinigameType.CipherRingAlignment:
+                    return TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ", "CIPHER RING ALIGNMENT");
+                default:
+                    return TheLastSignal.Core.GameLocalization.Text("BẢO TRÌ HỆ THỐNG", "SYSTEM MAINTENANCE");
             }
         }
 

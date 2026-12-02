@@ -13,11 +13,30 @@ namespace TheLastSignal.Entities.Environment
     public class NodeBLockerContainer : InteractableBase
     {
         [Header("Locker Settings")]
-        [SerializeField] private string lockerTitle = "Tủ Vật Tư Kỹ Thuật";
-        [SerializeField] private string lootFoundDescription = "Tìm thấy: Pin Năng Lượng Dự Phòng & Băng Gạc Vô Trùng.";
+        [SerializeField] private string lockerTitle = "Technical Supply Locker";
+        [SerializeField] private string lootFoundDescription = "Found: Backup Power Cell & Sterile Bandages.";
         [SerializeField] private bool isSearched = false;
 
         public bool IsSearched => isSearched;
+
+        private string GetLocalizedLockerTitle()
+        {
+            if (string.IsNullOrEmpty(lockerTitle) ||
+                lockerTitle == "Tủ Vật Tư Kỹ Thuật" ||
+                lockerTitle == "Technical Supply Locker")
+            {
+                return TheLastSignal.Core.GameLocalization.Text("Tủ Vật Tư Kỹ Thuật", "Technical Supply Locker");
+            }
+            if (lockerTitle == "Tủ Vật Tư Kỹ Thuật A")
+            {
+                return TheLastSignal.Core.GameLocalization.Text("Tủ Vật Tư Kỹ Thuật A", "Technical Supply Locker A");
+            }
+            if (lockerTitle == "Tủ Cứu Thương B")
+            {
+                return TheLastSignal.Core.GameLocalization.Text("Tủ Cứu Thương B", "Medical Locker B");
+            }
+            return lockerTitle;
+        }
 
         private void Awake()
         {
@@ -26,11 +45,17 @@ namespace TheLastSignal.Entities.Environment
 
         public override string GetInteractionPrompt()
         {
-            return promptMessage;
+            string title = GetLocalizedLockerTitle();
+            if (!isSearched)
+            {
+                return TheLastSignal.Core.GameLocalization.Text($"[E] Lục Soát {title}", $"[E] Search {title}");
+            }
+            return TheLastSignal.Core.GameLocalization.Text($"[E] {title} (Đã Lục Soát - Trống)", $"[E] {title} (Searched - Empty)");
         }
 
         protected override void ProcessInteraction(PlayerController player)
         {
+            string title = GetLocalizedLockerTitle();
             if (!isSearched)
             {
                 isSearched = true;
@@ -43,15 +68,22 @@ namespace TheLastSignal.Entities.Environment
 
                 HUDManager.ShowToast(
                     healed
-                        ? "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP)"
-                        : $"Tìm thấy vật tư dự phòng tại {lockerTitle}",
+                        ? TheLastSignal.Core.GameLocalization.Text(
+                            "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP)",
+                            "Node B Supply Locker: Used Sterile Bandage (+20 HP)")
+                        : TheLastSignal.Core.GameLocalization.Text(
+                            $"Tìm thấy vật tư dự phòng tại {title}",
+                            $"Found emergency supplies in {title}"),
                     new Color(0.28f, 0.92f, 0.62f, 1f));
-                Debug.Log($"<color=green>[Locker]</color> {player.name} mở {lockerTitle}: {lootFoundDescription}");
+                Debug.Log($"<color=green>[Locker]</color> {player.name} opened {title}: {lootFoundDescription}");
             }
             else
             {
-                HUDManager.ShowToast($"{lockerTitle} đã trống.", new Color(0.65f, 0.72f, 0.80f, 1f), 2.0f);
-                Debug.Log($"[Locker] {lockerTitle} đã được lục soát trước đó, không còn vật phẩm hữu dụng.");
+                HUDManager.ShowToast(
+                    TheLastSignal.Core.GameLocalization.Text($"{title} đã trống.", $"{title} is empty."),
+                    new Color(0.65f, 0.72f, 0.80f, 1f),
+                    2.0f);
+                Debug.Log($"[Locker] {title} was already searched; no useful items left.");
             }
 
             UpdatePrompt();

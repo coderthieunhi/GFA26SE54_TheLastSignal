@@ -28,6 +28,23 @@ namespace TheLastSignal.Entities.Environment
         public Bounds sectorBounds;
         public GameObject roomRoot;
         public List<Light2D> roomLights = new List<Light2D>();
+
+        public string GetLocalizedDisplayName()
+        {
+            switch (sector)
+            {
+                case RoomSector.North_CrewQuarters:
+                    return TheLastSignal.Core.GameLocalization.Text("Khu Thủy Thủ (Crew Quarters)", "Crew Quarters (North)");
+                case RoomSector.West_MedBay:
+                    return TheLastSignal.Core.GameLocalization.Text("Phòng Y Tế (Med Bay)", "Med Bay (West)");
+                case RoomSector.East_ConsoleAlpha:
+                    return TheLastSignal.Core.GameLocalization.Text("Phòng Điều Khiển (Console Alpha)", "Console Alpha (East)");
+                case RoomSector.South_Airlock:
+                    return TheLastSignal.Core.GameLocalization.Text("Khoang Khí Áp (Airlock)", "Airlock (South)");
+                default:
+                    return displayName;
+            }
+        }
     }
 
     /// <summary>
@@ -72,9 +89,16 @@ namespace TheLastSignal.Entities.Environment
                 consolePointLight = GetComponentInChildren<Light2D>();
             }
 
-            promptMessage = "[E] Bảng Điều Khiển Lưới Điện & Giám Sát";
+            promptMessage = "[E] Power Grid & Surveillance Console";
 
             InitializeSectors();
+        }
+
+        public override string GetInteractionPrompt()
+        {
+            return TheLastSignal.Core.GameLocalization.Text(
+                "[E] Bảng Điều Khiển Lưới Điện & Giám Sát",
+                "[E] Power Grid & Surveillance Console");
         }
 
         private void Start()

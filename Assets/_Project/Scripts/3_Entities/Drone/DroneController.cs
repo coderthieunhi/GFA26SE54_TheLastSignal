@@ -1069,7 +1069,9 @@ namespace TheLastSignal.Entities.Drone
                             RelativeOffset = targetPos - dronePos,
                             Distance = dist,
                             IsHostile = isHunter,
-                            EntityName = isHunter ? "THE SHADE [THREAT]" : $"SURVIVOR ({pCtrl.name})"
+                            EntityName = isHunter
+                                ? TheLastSignal.Core.GameLocalization.Text("THE SHADE [MỐI ĐE DỌA]", "THE SHADE [THREAT]")
+                                : TheLastSignal.Core.GameLocalization.Text($"PHI HÀNH ĐOÀN ({pCtrl.name})", $"SURVIVOR ({pCtrl.name})")
                         });
                     }
                 }
@@ -1092,7 +1094,7 @@ namespace TheLastSignal.Entities.Drone
                         RelativeOffset = targetPos - dronePos,
                         Distance = dist,
                         IsHostile = true,
-                        EntityName = "THE SHADE [THREAT]"
+                        EntityName = TheLastSignal.Core.GameLocalization.Text("THE SHADE [MỐI ĐE DỌA]", "THE SHADE [THREAT]")
                     });
                 }
             }
@@ -1127,7 +1129,7 @@ namespace TheLastSignal.Entities.Drone
                             RelativeOffset = targetPos - dronePos,
                             Distance = dist,
                             IsHostile = true,
-                            EntityName = "THE SHADE [THREAT]"
+                            EntityName = TheLastSignal.Core.GameLocalization.Text("THE SHADE [MỐI ĐE DỌA]", "THE SHADE [THREAT]")
                         });
                     }
                 }

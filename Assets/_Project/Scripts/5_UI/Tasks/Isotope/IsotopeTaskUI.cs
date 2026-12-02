@@ -129,6 +129,7 @@ namespace TheLastSignal.UI.Tasks
 
         private float fluxJitterTimer = 0f;
         private float displayedFlux = 0.048f;
+        private TheLastSignal.Core.GameLanguage builtLanguage = TheLastSignal.Core.GameLanguage.English;
 
         // Procedural Audio Clips
         private AudioClip keyInsertClip;
@@ -228,7 +229,9 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (coreTempText != null)
                 {
-                    coreTempText.text = $"CORE PURGING // COOLING: {Mathf.Max(0f, purgeCooldownTimer):F1}s";
+                    coreTempText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"ĐANG XẢ LÕI // LÀM MÁT: {Mathf.Max(0f, purgeCooldownTimer):F1}s",
+                        $"CORE PURGING // COOLING: {Mathf.Max(0f, purgeCooldownTimer):F1}s");
                 }
 
                 if (purgeCooldownTimer <= 0f)
@@ -254,7 +257,7 @@ namespace TheLastSignal.UI.Tasks
                 displayedFlux = Mathf.Max(0.012f, 0.048f + jitter);
                 if (radiationFluxText != null)
                 {
-                    radiationFluxText.text = $"{displayedFlux:F3} Sv/h (NOMINAL)";
+                    radiationFluxText.text = TheLastSignal.Core.GameLocalization.Text($"{displayedFlux:F3} Sv/h (ỔN ĐỊNH)", $"{displayedFlux:F3} Sv/h (NOMINAL)");
                 }
             }
 
@@ -366,9 +369,10 @@ namespace TheLastSignal.UI.Tasks
                 if (row.chosenIsotopes[i] == -1) { full = false; break; }
             }
 
+            int empty = CountEmptySlots(row);
             submitButtonText.text = full 
-                ? "<b>[TRANSMIT SEQUENCE / ENTER]</b>" 
-                : $"<b>[SELECT {CountEmptySlots(row)} MORE ISOTOPES]</b>";
+                ? TheLastSignal.Core.GameLocalization.Text("<b>[GỬI CHUỖI MÃ / ENTER]</b>", "<b>[TRANSMIT SEQUENCE / ENTER]</b>")
+                : TheLastSignal.Core.GameLocalization.Text($"<b>[CHỌN THÊM {empty} ĐỒNG VỊ]</b>", $"<b>[SELECT {empty} MORE ISOTOPES]</b>");
         }
 
         private int CountEmptySlots(AttemptRow row)
@@ -473,7 +477,7 @@ namespace TheLastSignal.UI.Tasks
             if (accuracyText != null)
             {
                 int acc = (greenCount * 25);
-                accuracyText.text = $"{acc}% MATCH";
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text($"KHỚP {acc}%", $"{acc}% MATCH");
             }
 
             // Check Win Condition: 4 Green Pins
@@ -524,15 +528,15 @@ namespace TheLastSignal.UI.Tasks
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = "<color=#00FF7F>DECRYPTED // CORE STABILIZED</color>";
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ GIẢI MÃ // LÕI ỔN ĐỊNH</color>", "<color=#00FF7F>DECRYPTED // CORE STABILIZED</color>");
             }
             if (accuracyText != null)
             {
-                accuracyText.text = "100% MAXIMUM";
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("TỐI ĐA 100%", "100% MAXIMUM");
             }
             if (coreTempText != null)
             {
-                coreTempText.text = "CORE TEMPERATURE NOMINAL (284 K)";
+                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("NHIỆT ĐỘ LÕI ỔN ĐỊNH (284 K)", "CORE TEMPERATURE NOMINAL (284 K)");
             }
             if (coreTempFill != null)
             {
@@ -591,11 +595,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = "<color=#FF3333>CONTAINMENT PURGE // REBOOTING</color>";
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>XẢ BUỒNG CHỨA // KHỞI ĐỘNG LẠI</color>", "<color=#FF3333>CONTAINMENT PURGE // REBOOTING</color>");
             }
             if (coreTempText != null)
             {
-                coreTempText.text = "OVERHEAT DETECTED // FLUSHING COOLANT";
+                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("QUÁ NHIỆT // ĐANG XẢ DUNG DỊCH LÀM MÁT", "OVERHEAT DETECTED // FLUSHING COOLANT");
             }
             if (coreTempFill != null)
             {
@@ -627,7 +631,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>";
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>CHỜ NHẬP CHUỖI ĐỒNG VỊ</color>", "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>");
             }
             if (attemptsLeftText != null)
             {
@@ -635,11 +639,11 @@ namespace TheLastSignal.UI.Tasks
             }
             if (accuracyText != null)
             {
-                accuracyText.text = "0% NOMINAL";
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
             }
             if (coreTempText != null)
             {
-                coreTempText.text = "CORE TEMPERATURE NORMAL (312 K)";
+                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("NHIỆT ĐỘ LÕI BÌNH THƯỜNG (312 K)", "CORE TEMPERATURE NORMAL (312 K)");
             }
             if (coreTempFill != null)
             {
@@ -762,7 +766,9 @@ namespace TheLastSignal.UI.Tasks
                     currentStep = repair.CompletedSteps + 1;
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
-                headerText.text = $"REACTOR ISOTOPE DECRYPTION // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]";
+                headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
+                    $"REACTOR ISOTOPE DECRYPTION // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Generate secret code
@@ -791,7 +797,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>";
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>CHỜ NHẬP CHUỖI ĐỒNG VỊ</color>", "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>");
             }
             if (attemptsLeftText != null)
             {
@@ -799,11 +805,11 @@ namespace TheLastSignal.UI.Tasks
             }
             if (accuracyText != null)
             {
-                accuracyText.text = "0% NOMINAL";
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
             }
             if (coreTempText != null)
             {
-                coreTempText.text = "CORE TEMPERATURE NORMAL (312 K)";
+                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("NHIỆT ĐỘ LÕI BÌNH THƯỜNG (312 K)", "CORE TEMPERATURE NORMAL (312 K)");
             }
             if (coreTempFill != null)
             {
@@ -1027,7 +1033,13 @@ namespace TheLastSignal.UI.Tasks
 
         public static IsotopeTaskUI GetOrCreateInstance()
         {
-            if (Instance != null) return Instance;
+            if (Instance != null)
+            {
+                if (Instance.builtLanguage == TheLastSignal.Core.GameLocalization.CurrentLanguage)
+                    return Instance;
+                Destroy(Instance.gameObject);
+                _instance = null;
+            }
 
             // Ensure EventSystem with InputSystemUIInputModule exists in scene
             if (UnityEngine.EventSystems.EventSystem.current == null)
@@ -1054,6 +1066,7 @@ namespace TheLastSignal.UI.Tasks
             }
 
             _instance = CreateIsotopeUIHierarchy(canvas);
+            if (_instance != null) _instance.builtLanguage = TheLastSignal.Core.GameLocalization.CurrentLanguage;
             return _instance;
         }
 
@@ -1123,10 +1136,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -30);
             headerRect.sizeDelta = new Vector2(-140, 42);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = "REACTOR ISOTOPE DECRYPTION // MK-VI";
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG // MK-VI", "REACTOR ISOTOPE DECRYPTION // MK-VI");
             headerText.fontSize = 24;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
+            headerText.textWrappingMode = TextWrappingModes.NoWrap;
+            headerText.enableAutoSizing = true;
+            headerText.fontSizeMin = 12f;
+            headerText.fontSizeMax = 24f;
             headerText.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtext (Enlarged font 16.5)
@@ -1139,7 +1156,9 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -72);
             instRect.sizeDelta = new Vector2(-140, 30);
             TextMeshProUGUI instText = instGo.GetComponent<TextMeshProUGUI>();
-            instText.text = "Deduce the 4-isotope sequence using radiation sensor pins. <color=#00FF7F>[5 ATTEMPTS MAX]</color>";
+            instText.text = TheLastSignal.Core.GameLocalization.Text(
+                "Suy luận chuỗi 4 đồng vị dựa trên đèn cảm biến. <color=#00FF7F>[TỐI ĐA 5 LẦN THỬ]</color>",
+                "Deduce the 4-isotope sequence using radiation sensor pins. <color=#00FF7F>[5 ATTEMPTS MAX]</color>");
             instText.fontSize = 16.5f;
             instText.alignment = TextAlignmentOptions.Center;
             instText.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -1213,7 +1232,7 @@ namespace TheLastSignal.UI.Tasks
             mbtRect.anchoredPosition = new Vector2(0, -12);
             mbtRect.sizeDelta = new Vector2(-20, 26);
             TextMeshProUGUI mbtText = mBayTitleGo.GetComponent<TextMeshProUGUI>();
-            mbtText.text = "[ DECRYPTION MATRIX // 5 ATTEMPTS ]";
+            mbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN GIẢI MÃ // 5 LẦN THỬ ]", "[ DECRYPTION MATRIX // 5 ATTEMPTS ]");
             mbtText.fontSize = 15.5f;
             mbtText.fontStyle = FontStyles.Bold;
             mbtText.alignment = TextAlignmentOptions.Center;
@@ -1256,7 +1275,7 @@ namespace TheLastSignal.UI.Tasks
             tbtRect.anchoredPosition = new Vector2(0, -12);
             tbtRect.sizeDelta = new Vector2(-20, 26);
             TextMeshProUGUI tbtText = tBayTitleGo.GetComponent<TextMeshProUGUI>();
-            tbtText.text = "[ CORE SENSORS & TELEMETRY ]";
+            tbtText.text = TheLastSignal.Core.GameLocalization.Text("[ CẢM BIẾN LÕI & ĐO LƯỜNG ]", "[ CORE SENSORS & TELEMETRY ]");
             tbtText.fontSize = 15.5f;
             tbtText.fontStyle = FontStyles.Bold;
             tbtText.alignment = TextAlignmentOptions.Center;
@@ -1274,10 +1293,10 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI containmentTxt = CreateTelemetryRow(statusCardGo, 0, "CONTAINMENT:", "LOCKED // ACTIVE");
-            TextMeshProUGUI fluxTxt = CreateTelemetryRow(statusCardGo, 1, "RADIATION FLUX:", "0.048 Sv/h (NOMINAL)");
-            TextMeshProUGUI attemptsTxt = CreateTelemetryRow(statusCardGo, 2, "ATTEMPTS LEFT:", "5 / 5");
-            TextMeshProUGUI accuracyTxt = CreateTelemetryRow(statusCardGo, 3, "SPECTRAL MATCH:", "0% NOMINAL");
+            TextMeshProUGUI containmentTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("BUỒNG CHỨA:", "CONTAINMENT:"), TheLastSignal.Core.GameLocalization.Text("ĐÃ KHÓA // BẬT", "LOCKED // ACTIVE"));
+            TextMeshProUGUI fluxTxt = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("THÔNG LƯỢNG BỨC XẠ:", "RADIATION FLUX:"), TheLastSignal.Core.GameLocalization.Text("0.048 Sv/h (ỔN ĐỊNH)", "0.048 Sv/h (NOMINAL)"));
+            TextMeshProUGUI attemptsTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("LƯỢT CÒN LẠI:", "ATTEMPTS LEFT:"), "5 / 5");
+            TextMeshProUGUI accuracyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("ĐỘ KHỚP PHỔ:", "SPECTRAL MATCH:"), TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)"));
 
             // Core Temperature / Meltdown Lockout Bar
             GameObject tempCardGo = new GameObject("TempCard", typeof(RectTransform), typeof(Image));
@@ -1291,7 +1310,7 @@ namespace TheLastSignal.UI.Tasks
             Image tcImg = tempCardGo.GetComponent<Image>();
             tcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            CreateTelemetryRow(tempCardGo, 0, "CORE MONITOR:", "<color=#00FF7F>NORMAL // STABLE</color>");
+            CreateTelemetryRow(tempCardGo, 0, TheLastSignal.Core.GameLocalization.Text("GIÁM SÁT LÕI:", "CORE MONITOR:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>BÌNH THƯỜNG // ỔN ĐỊNH</color>", "<color=#00FF7F>NORMAL // STABLE</color>"));
 
             // Progress Bar Frame for Core Temp
             GameObject barFrameGo = new GameObject("TempBarFrame", typeof(RectTransform), typeof(Image));
@@ -1328,7 +1347,7 @@ namespace TheLastSignal.UI.Tasks
             btRect.offsetMin = Vector2.zero;
             btRect.offsetMax = Vector2.zero;
             TextMeshProUGUI barTxt = barTextGo.GetComponent<TextMeshProUGUI>();
-            barTxt.text = "CORE TEMPERATURE NORMAL (312 K)";
+            barTxt.text = TheLastSignal.Core.GameLocalization.Text("NHIỆT ĐỘ LÕI BÌNH THƯỜNG (312 K)", "CORE TEMPERATURE NORMAL (312 K)");
             barTxt.fontSize = 12;
             barTxt.fontStyle = FontStyles.Bold;
             barTxt.alignment = TextAlignmentOptions.Center;
@@ -1354,10 +1373,15 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMin = new Vector2(12, 8);
             ltRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
-            legTxt.text = "<b>SENSOR DIAGNOSTIC RESPONSE:</b>\n" +
+            legTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                          "<b>PHẢN HỒI CẢM BIẾN ĐỒNG VỊ:</b>\n" +
+                          "<color=#00FF7F>[G] ĐÈN XANH LÁ</color> : Đúng đồng vị & ĐÚNG vị trí\n" +
+                          "<color=#FFD700>[Y] ĐÈN VÀNG</color>   : Đúng đồng vị nhưng SAI vị trí\n" +
+                          "<color=#607080>[X] ĐÈN TỐI</color>    : Đồng vị KHÔNG có trong mã",
+                          "<b>SENSOR DIAGNOSTIC RESPONSE:</b>\n" +
                           "<color=#00FF7F>[G] GREEN PIN</color> : Valid isotope in EXACT slot\n" +
                           "<color=#FFD700>[Y] YELLOW PIN</color>: Valid isotope in WRONG slot\n" +
-                          "<color=#607080>[X] DARK PIN</color>  : Isotope NOT present in code";
+                          "<color=#607080>[X] DARK PIN</color>  : Isotope NOT present in code");
             legTxt.fontSize = 13;
             legTxt.lineSpacing = 14f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
@@ -1382,11 +1406,17 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMin = new Vector2(12, 8);
             ctRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
-            ctrlTxt.text = "<b>DECRYPTION CONTROLS:</b>\n" +
+            ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                           "<b>ĐIỀU KHIỂN GIẢI MÃ:</b>\n" +
+                           "- <b>[1 - 6]</b>: Chọn Đồng vị (hoặc bấm nút bên dưới)\n" +
+                           "- <b>[BACKSPACE / DEL]</b>: Xóa ô hiện tại\n" +
+                           "- <b>[ENTER / SPACE]</b>: Gửi & Kiểm tra chuỗi\n" +
+                           "- <b>[ESC / BẤM X]</b>: Ngắt khẩn cấp & Đóng bảng",
+                           "<b>DECRYPTION CONTROLS:</b>\n" +
                            "- <b>[1 - 6]</b>: Insert Isotope (or click buttons below)\n" +
                            "- <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
                            "- <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
-                           "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close";
+                           "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close");
             ctrlTxt.fontSize = 12.5f;
             ctrlTxt.lineSpacing = 14f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
@@ -1498,7 +1528,9 @@ namespace TheLastSignal.UI.Tasks
             cbtRect.offsetMin = Vector2.zero;
             cbtRect.offsetMax = Vector2.zero;
             TextMeshProUGUI cbTxt = cbTxtGo.GetComponent<TextMeshProUGUI>();
-            cbTxt.text = "<b>[BACKSPACE]</b>\n<size=12>CLEAR</size>";
+            cbTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b>[BACKSPACE]</b>\n<size=12>XÓA</size>",
+                "<b>[BACKSPACE]</b>\n<size=12>CLEAR</size>");
             cbTxt.fontSize = 13.5f;
             cbTxt.fontStyle = FontStyles.Bold;
             cbTxt.alignment = TextAlignmentOptions.Center;
@@ -1539,7 +1571,7 @@ namespace TheLastSignal.UI.Tasks
             sbtRect.offsetMin = Vector2.zero;
             sbtRect.offsetMax = Vector2.zero;
             TextMeshProUGUI sbTxt = sbTxtGo.GetComponent<TextMeshProUGUI>();
-            sbTxt.text = "<b>[TRANSMIT SEQUENCE / ENTER]</b>";
+            sbTxt.text = TheLastSignal.Core.GameLocalization.Text("<b>[GỬI CHUỖI MÃ / ENTER]</b>", "<b>[TRANSMIT SEQUENCE / ENTER]</b>");
             sbTxt.fontSize = 15f;
             sbTxt.alignment = TextAlignmentOptions.Center;
             sbTxt.color = new Color(0.4f, 1f, 0.7f, 1f);
@@ -1559,6 +1591,7 @@ namespace TheLastSignal.UI.Tasks
             // Explicitly bind all button click events immediately!
             ui.BindAllButtons();
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return ui;
         }
@@ -1578,28 +1611,36 @@ namespace TheLastSignal.UI.Tasks
             lblGo.transform.SetParent(rowGo.transform, false);
             RectTransform lblRect = lblGo.GetComponent<RectTransform>();
             lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.48f, 1f);
+            lblRect.anchorMax = new Vector2(0.44f, 1f);
             lblRect.offsetMin = Vector2.zero;
             lblRect.offsetMax = Vector2.zero;
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
             lblTxt.text = label;
-            lblTxt.fontSize = 13.5f;
+            lblTxt.fontSize = 13f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
+            lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            lblTxt.enableAutoSizing = true;
+            lblTxt.fontSizeMin = 11f;
+            lblTxt.fontSizeMax = 13f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
             GameObject valGo = new GameObject("Value", typeof(RectTransform), typeof(TextMeshProUGUI));
             valGo.transform.SetParent(rowGo.transform, false);
             RectTransform valRect = valGo.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.48f, 0f);
+            valRect.anchorMin = new Vector2(0.46f, 0f);
             valRect.anchorMax = new Vector2(1f, 1f);
             valRect.offsetMin = Vector2.zero;
             valRect.offsetMax = Vector2.zero;
             TextMeshProUGUI valTxt = valGo.GetComponent<TextMeshProUGUI>();
             valTxt.text = defaultValue;
-            valTxt.fontSize = 14f;
+            valTxt.fontSize = 13.5f;
             valTxt.fontStyle = FontStyles.Bold;
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
+            valTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            valTxt.enableAutoSizing = true;
+            valTxt.fontSizeMin = 11f;
+            valTxt.fontSizeMax = 13.5f;
             valTxt.color = Color.white;
 
             return valTxt;
@@ -1636,7 +1677,7 @@ namespace TheLastSignal.UI.Tasks
             lblRect.anchoredPosition = new Vector2(12, 0);
             lblRect.sizeDelta = new Vector2(115, 32);
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
-            lblTxt.text = $"ATTEMPT 0{rowIndex + 1}";
+            lblTxt.text = TheLastSignal.Core.GameLocalization.Text($"LẦN 0{rowIndex + 1}", $"ATTEMPT 0{rowIndex + 1}");
             lblTxt.fontSize = 13.5f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;

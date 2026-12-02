@@ -18,28 +18,32 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
-            promptMessage = "[E] Kiểm Tra Datapad Rơi";
+            promptMessage = "[E] Inspect Dropped Datapad";
         }
 
         public override string GetInteractionPrompt()
         {
-            return TheLastSignal.Core.GameLocalization.Text(promptMessage,
-                promptMessage.Contains("Đã Đọc") ? "[E] Dropped Datapad (Read)" : "[E] Inspect Dropped Datapad");
+            bool read = promptMessage.Contains("Đã Đọc") || promptMessage.Contains("Read");
+            return TheLastSignal.Core.GameLocalization.Text(
+                read ? "[E] Datapad Rơi (Đã Đọc)" : "[E] Kiểm Tra Datapad Rơi",
+                read ? "[E] Dropped Datapad (Read)" : "[E] Inspect Dropped Datapad");
         }
 
         protected override void ProcessInteraction(PlayerController player)
         {
             HUDManager.ShowToast(
-                "Datapad: 'Tôi đã ngắt mạch Node B để làm chậm nó...'",
+                TheLastSignal.Core.GameLocalization.Text(
+                    "Datapad: 'Tôi đã ngắt mạch Node B để làm chậm nó...'",
+                    "Datapad: 'I tripped the Node B breaker to slow it down...'"),
                 new Color(1.0f, 0.45f, 0.40f, 1f),
                 4.2f);
             Debug.Log($"<color=red>[Datapad Kỹ Thuật Viên]</color> {player.name} kiểm tra màn hình vỡ:\n\"{transmission}\"");
-            promptMessage = "[E] Datapad Rơi (Đã Đọc)";
+            promptMessage = "[E] Dropped Datapad (Read)";
         }
 
         public void ResetDatapad()
         {
-            promptMessage = "[E] Kiểm Tra Datapad Rơi";
+            promptMessage = "[E] Inspect Dropped Datapad";
         }
 
         protected override void OnInteractionFailed(PlayerController player)

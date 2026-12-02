@@ -93,8 +93,30 @@ namespace TheLastSignal.UI
         private readonly List<GameObject> activeBlipObjects = new List<GameObject>();
         private float sweepAngle = 0f;
         private bool isOpen = false;
+        private TheLastSignal.Core.GameLanguage? builtLanguage = null;
 
         public bool IsOpen => isOpen;
+
+        private void OnEnable()
+        {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void OnDisable()
+        {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (isOpen && activeDrone != null)
+            {
+                EnsureCanvasAndHierarchy();
+                if (overlayRoot != null) overlayRoot.SetActive(true);
+                HandleBatteryChanged(activeDrone.CurrentBattery);
+            }
+        }
 
         private void Awake()
         {
@@ -190,8 +212,12 @@ namespace TheLastSignal.UI
 
             if (batteryText != null)
             {
-                string status = pct > 0.40f ? "<color=#00FFCC>NOMINAL</color>" : (pct > 0.20f ? "<color=#FFAA00>WARNING LOW</color>" : "<color=#FF2222>CRITICAL RECALL</color>");
-                string dockStatus = " [DEPLOYED]";
+                string status = pct > 0.40f
+                    ? TheLastSignal.Core.GameLocalization.Text("<color=#00FFCC>ỔN ĐỊNH</color>", "<color=#00FFCC>NOMINAL</color>")
+                    : (pct > 0.20f
+                        ? TheLastSignal.Core.GameLocalization.Text("<color=#FFAA00>PIN YẾU</color>", "<color=#FFAA00>WARNING LOW</color>")
+                        : TheLastSignal.Core.GameLocalization.Text("<color=#FF2222>TRIỆU HỒI KHẨN</color>", "<color=#FF2222>CRITICAL RECALL</color>"));
+                string dockStatus = TheLastSignal.Core.GameLocalization.Text(" [ĐANG BAY]", " [DEPLOYED]");
                 if (activeDrone.IsAtDockStation)
                 {
                     if (battery < 99.5f && activeDrone.BatteryRechargeRate > 0.01f)
@@ -200,14 +226,16 @@ namespace TheLastSignal.UI
                         int mins = Mathf.FloorToInt(remainingSec / 60f);
                         int secs = Mathf.FloorToInt(remainingSec % 60f);
                         string timeStr = mins > 0 ? $"{mins}m{secs:00}s" : $"{secs}s";
-                        dockStatus = $" [RECHARGING: {timeStr}]";
+                        dockStatus = TheLastSignal.Core.GameLocalization.Text($" [ĐANG SẠC: {timeStr}]", $" [RECHARGING: {timeStr}]");
                     }
                     else
                     {
-                        dockStatus = " [DOCKED - FULL]";
+                        dockStatus = TheLastSignal.Core.GameLocalization.Text(" [TẠI TRẠM - ĐẦY]", " [DOCKED - FULL]");
                     }
                 }
-                batteryText.text = $"BATTERY: {battery:0.0}% [{status}]{dockStatus}";
+                batteryText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"PIN: {battery:0.0}% [{status}]{dockStatus}",
+                    $"BATTERY: {battery:0.0}% [{status}]{dockStatus}");
             }
 
             if (lowBatteryWarningBanner != null)
@@ -229,7 +257,7 @@ namespace TheLastSignal.UI
             int count = targets != null ? targets.Count : 0;
             if (radarTargetCountText != null)
             {
-                radarTargetCountText.text = $"TARGETS: [{count}] IN RANGE";
+                radarTargetCountText.text = TheLastSignal.Core.GameLocalization.Text($"MỤC TIÊU: [{count}] TRONG TẦM", $"TARGETS: [{count}] IN RANGE");
             }
 
             for (int i = 0; i < count; i++)
@@ -264,7 +292,9 @@ namespace TheLastSignal.UI
                 threatAlertBanner.SetActive(threatFound);
                 if (threatFound && threatAlertText != null)
                 {
-                    threatAlertText.text = $"<b><color=#FF2222>⚠ WARNING: HOSTILE ANOMALY IN RANGE // {threatInfo}</color></b>";
+                    threatAlertText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<b><color=#FF2222>[!] CẢNH BÁO: PHÁT HIỆN THỰC THỂ THÙ ĐỊCH TRONG TẦM // {threatInfo}</color></b>",
+                        $"<b><color=#FF2222>[!] WARNING: HOSTILE ANOMALY IN RANGE // {threatInfo}</color></b>");
                 }
             }
         }
@@ -296,11 +326,15 @@ namespace TheLastSignal.UI
                 if (activeDrone.IsReturningToDock)
                 {
                     float rangeToDock = Vector2.Distance(pos, activeDrone.DockPosition);
-                    coordsText.text = $"<color=#00FFCC>AUTOPILOT RTH</color> | DOCK RANGE: {rangeToDock:0.0}m";
+                    coordsText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<color=#00FFCC>TỰ HÀNH VỀ TRẠM</color> | CỰ LY: {rangeToDock:0.0}m",
+                        $"<color=#00FFCC>AUTOPILOT RTH</color> | DOCK RANGE: {rangeToDock:0.0}m");
                 }
                 else
                 {
-                    coordsText.text = $"GRID: [X: {pos.x:+00.0;-00.0} | Y: {pos.y:+00.0;-00.0}]";
+                    coordsText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"TỌA ĐỘ: [X: {pos.x:+00.0;-00.0} | Y: {pos.y:+00.0;-00.0}]",
+                        $"GRID: [X: {pos.x:+00.0;-00.0} | Y: {pos.y:+00.0;-00.0}]");
                 }
             }
 
@@ -308,11 +342,15 @@ namespace TheLastSignal.UI
             {
                 if (activeDrone.IsReturningToDock)
                 {
-                    titleText.text = "<b><color=#FFAA00>AUTOPILOT RTH ENGAGED</color> // <color=#FFFFFF>HOMING TO AIRLOCK DOCK</color></b>";
+                    titleText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b><color=#FFAA00>TỰ HÀNH VỀ TRẠM</color> // <color=#FFFFFF>ĐANG QUAY VỀ AIRLOCK</color></b>",
+                        "<b><color=#FFAA00>AUTOPILOT RTH ENGAGED</color> // <color=#FFFFFF>HOMING TO AIRLOCK DOCK</color></b>");
                 }
                 else
                 {
-                    titleText.text = "<b><color=#00FFCC>RECON DRONE FEED</color> // <color=#FFFFFF>AIRLOCK CRT TERMINAL</color></b>";
+                    titleText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b><color=#00FFCC>CAMERA DRONE TRINH SÁT</color> // <color=#FFFFFF>TRẠM CRT AIRLOCK</color></b>",
+                        "<b><color=#00FFCC>RECON DRONE FEED</color> // <color=#FFFFFF>AIRLOCK CRT TERMINAL</color></b>");
                 }
             }
 
@@ -320,11 +358,15 @@ namespace TheLastSignal.UI
             {
                 if (activeDrone.IsReturningToDock)
                 {
-                    controlsPromptText.text = "<b><color=#00FFCC>AUTOPILOT HOMING ACTIVE</color></b>  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Force Emergency Land";
+                    controlsPromptText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b><color=#00FFCC>ĐANG TỰ ĐỘNG BAY VỀ</color></b>  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Hạ cánh khẩn cấp",
+                        "<b><color=#00FFCC>AUTOPILOT HOMING ACTIVE</color></b>  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Force Emergency Land");
                 }
                 else
                 {
-                    controlsPromptText.text = "<b>[W A S D]</b>: Flight Vector  |  <b>[MOUSE]</b>: Steer Spotlight  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Exit & Auto-Return to Dock";
+                    controlsPromptText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>[W A S D]</b>: Điều hướng  |  <b>[CHUỘT]</b>: Rọi đèn  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Thoát & Tự quay về trạm",
+                        "<b>[W A S D]</b>: Flight Vector  |  <b>[MOUSE]</b>: Steer Spotlight  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Exit & Auto-Return to Dock");
                 }
             }
 
@@ -332,13 +374,17 @@ namespace TheLastSignal.UI
             {
                 Rigidbody2D rb = activeDrone.GetComponent<Rigidbody2D>();
                 float spd = rb != null ? rb.linearVelocity.magnitude : 0f;
-                flightSpeedText.text = $"VELOCITY: {spd:0.0} m/s [VECTOR ACTIVE]";
+                flightSpeedText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"VẬN TỐC: {spd:0.0} m/s [HOẠT ĐỘNG]",
+                    $"VELOCITY: {spd:0.0} m/s [VECTOR ACTIVE]");
             }
 
             if (signalText != null)
             {
                 float noise = (Mathf.Sin(Time.time * 8f) * 0.8f) + 99.1f;
-                signalText.text = $"<color=#55CCAA>UPLINK: ACTIVE</color> | FREQ: 864.20 MHz | SIGNAL: <color=#00FFCC>{noise:0.0}% NOMINAL</color>";
+                signalText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"<color=#55CCAA>KẾT NỐI: BẬT</color> | TẦN SỐ: 864.20 MHz | TÍN HIỆU: <color=#00FFCC>{noise:0.0}% ỔN ĐỊNH</color>",
+                    $"<color=#55CCAA>UPLINK: ACTIVE</color> | FREQ: 864.20 MHz | SIGNAL: <color=#00FFCC>{noise:0.0}% NOMINAL</color>");
             }
 
             // 3. Monitor Operator physical body status
@@ -349,11 +395,15 @@ namespace TheLastSignal.UI
                 {
                     if (pilotHealth.HealthPercent <= 0.35f)
                     {
-                        operatorStatusText.text = $"<b><color=#FF2222>PILOT BODY: CRITICAL HEALTH [{pilotHealth.CurrentHealth:0}/{pilotHealth.MaxHealth:0} HP] @ CONSOLE!</color></b>";
+                        operatorStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                            $"<b><color=#FF2222>NGƯỜI LÁI: NGUY KỊCH [{pilotHealth.CurrentHealth:0}/{pilotHealth.MaxHealth:0} HP] TẠI TRẠM!</color></b>",
+                            $"<b><color=#FF2222>PILOT BODY: CRITICAL HEALTH [{pilotHealth.CurrentHealth:0}/{pilotHealth.MaxHealth:0} HP] @ CONSOLE!</color></b>");
                     }
                     else
                     {
-                        operatorStatusText.text = $"<color=#00FFCC>PILOT BODY: STATIONARY @ AIRLOCK CONSOLE [HP: {pilotHealth.CurrentHealth:0}/{pilotHealth.MaxHealth:0}]</color>";
+                        operatorStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                            $"<color=#00FFCC>NGƯỜI LÁI: ĐỨNG YÊN TẠI TRẠM AIRLOCK [HP: {pilotHealth.CurrentHealth:0}/{pilotHealth.MaxHealth:0}]</color>",
+                            $"<color=#00FFCC>PILOT BODY: STATIONARY @ AIRLOCK CONSOLE [HP: {pilotHealth.CurrentHealth:0}/{pilotHealth.MaxHealth:0}]</color>");
                     }
                 }
             }
@@ -405,8 +455,11 @@ namespace TheLastSignal.UI
             // NOTE: Do NOT modify root RectTransform anchors, offsets, or scale!
             // Unity Canvas and CanvasScaler fully control the root Canvas RectTransform.
 
-            // 4. If hierarchy is already built, enforce overlayRoot stretches full-screen
-            if (overlayRoot != null && overlayRoot.transform.childCount > 0)
+            // 4. If hierarchy is already built for the active language, enforce overlayRoot stretches full-screen
+            if (overlayRoot != null &&
+                overlayRoot.transform.childCount > 0 &&
+                builtLanguage.HasValue &&
+                builtLanguage.Value == TheLastSignal.Core.GameLocalization.CurrentLanguage)
             {
                 RectTransform rootRt = overlayRoot.GetComponent<RectTransform>();
                 if (rootRt != null)
@@ -419,17 +472,41 @@ namespace TheLastSignal.UI
                     rootRt.localScale = Vector3.one;
                     rootRt.localRotation = Quaternion.identity;
                 }
+                VietnameseUiFontUtility.EnsureValidFonts(gameObject);
                 Canvas.ForceUpdateCanvases();
                 return;
             }
 
-            // 5. Clear any old procedural children to avoid duplicates
+            if (overlayRoot != null)
+            {
+                overlayRoot.SetActive(false);
+                overlayRoot = null;
+            }
+            ClearBlips();
+            titleText = null;
+            signalText = null;
+            coordsText = null;
+            flightSpeedText = null;
+            operatorStatusText = null;
+            controlsPromptText = null;
+            batteryBarFill = null;
+            batteryText = null;
+            lowBatteryWarningBanner = null;
+            radarScopeRect = null;
+            radarSweepArm = null;
+            radarTargetCountText = null;
+            radarBlipContainer = null;
+            threatAlertBanner = null;
+            threatAlertText = null;
+
+            // 5. Clear any old or pre-baked children before building in current language
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
                 DestroyImmediate(transform.GetChild(i).gameObject);
             }
 
             BuildProceduralDroneHUD();
+            builtLanguage = TheLastSignal.Core.GameLocalization.CurrentLanguage;
             VietnameseUiFontUtility.EnsureValidFonts(gameObject);
             Canvas.ForceUpdateCanvases();
         }
@@ -489,22 +566,29 @@ namespace TheLastSignal.UI
             GameObject titleGo = new GameObject("TitleText", typeof(RectTransform), typeof(TextMeshProUGUI));
             titleGo.transform.SetParent(topBar.transform, false);
             titleText = titleGo.GetComponent<TextMeshProUGUI>();
-            titleText.text = "<b><color=#00FFCC>RECON DRONE FEED</color> // <color=#FFFFFF>AIRLOCK CRT TERMINAL</color></b>";
+            titleText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#00FFCC>CAMERA DRONE TRINH SÁT</color> // <color=#FFFFFF>TRẠM CRT AIRLOCK</color></b>",
+                "<b><color=#00FFCC>RECON DRONE FEED</color> // <color=#FFFFFF>AIRLOCK CRT TERMINAL</color></b>");
             titleText.fontSize = 17;
             titleText.alignment = TextAlignmentOptions.Left;
             titleText.textWrappingMode = TextWrappingModes.NoWrap;
+            titleText.enableAutoSizing = true;
+            titleText.fontSizeMin = 12f;
+            titleText.fontSizeMax = 17f;
             titleText.overflowMode = TextOverflowModes.Ellipsis;
             RectTransform titleRt = titleGo.GetComponent<RectTransform>();
             titleRt.anchorMin = new Vector2(0f, 0.5f);
             titleRt.anchorMax = new Vector2(0f, 0.5f);
             titleRt.pivot = new Vector2(0f, 0.5f);
             titleRt.anchoredPosition = new Vector2(30f, 10f);
-            titleRt.sizeDelta = new Vector2(460f, 26f);
+            titleRt.sizeDelta = new Vector2(560f, 26f);
 
             GameObject sigGo = new GameObject("SignalText", typeof(RectTransform), typeof(TextMeshProUGUI));
             sigGo.transform.SetParent(topBar.transform, false);
             signalText = sigGo.GetComponent<TextMeshProUGUI>();
-            signalText.text = "<color=#55CCAA>UPLINK: ACTIVE</color> | FREQ: 864.20 MHz | SIGNAL: <color=#00FFCC>99.2% NOMINAL</color>";
+            signalText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<color=#55CCAA>KẾT NỐI: BẬT</color> | TẦN SỐ: 864.20 MHz | TÍN HIỆU: <color=#00FFCC>99.2% ỔN ĐỊNH</color>",
+                "<color=#55CCAA>UPLINK: ACTIVE</color> | FREQ: 864.20 MHz | SIGNAL: <color=#00FFCC>99.2% NOMINAL</color>");
             signalText.fontSize = 12;
             signalText.color = new Color(0.65f, 0.80f, 0.85f, 1f);
             signalText.textWrappingMode = TextWrappingModes.NoWrap;
@@ -520,7 +604,7 @@ namespace TheLastSignal.UI
             GameObject coordsGo = new GameObject("CoordsText", typeof(RectTransform), typeof(TextMeshProUGUI));
             coordsGo.transform.SetParent(topBar.transform, false);
             coordsText = coordsGo.GetComponent<TextMeshProUGUI>();
-            coordsText.text = "GRID: [X: +00.0 | Y: +00.0]";
+            coordsText.text = TheLastSignal.Core.GameLocalization.Text("TỌA ĐỘ: [X: +00.0 | Y: +00.0]", "GRID: [X: +00.0 | Y: +00.0]");
             coordsText.fontSize = 13;
             coordsText.fontStyle = FontStyles.Bold;
             coordsText.alignment = TextAlignmentOptions.Center;
@@ -535,7 +619,7 @@ namespace TheLastSignal.UI
             GameObject speedGo = new GameObject("SpeedText", typeof(RectTransform), typeof(TextMeshProUGUI));
             speedGo.transform.SetParent(topBar.transform, false);
             flightSpeedText = speedGo.GetComponent<TextMeshProUGUI>();
-            flightSpeedText.text = "VELOCITY: 4.8 m/s [VECTOR ACTIVE]";
+            flightSpeedText.text = TheLastSignal.Core.GameLocalization.Text("VẬN TỐC: 4.8 m/s [HOẠT ĐỘNG]", "VELOCITY: 4.8 m/s [VECTOR ACTIVE]");
             flightSpeedText.fontSize = 12;
             flightSpeedText.alignment = TextAlignmentOptions.Center;
             flightSpeedText.color = new Color(0.55f, 0.75f, 0.85f, 1f);
@@ -554,15 +638,19 @@ namespace TheLastSignal.UI
             battContRt.anchorMax = new Vector2(1f, 0.5f);
             battContRt.pivot = new Vector2(1f, 0.5f);
             battContRt.anchoredPosition = new Vector2(-30f, 0f);
-            battContRt.sizeDelta = new Vector2(280f, 48f);
+            battContRt.sizeDelta = new Vector2(380f, 48f);
 
             GameObject battLabel = new GameObject("BatteryLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
             battLabel.transform.SetParent(battCont.transform, false);
             batteryText = battLabel.GetComponent<TextMeshProUGUI>();
-            batteryText.text = "BATTERY: 100.0% [NOMINAL]";
+            batteryText.text = TheLastSignal.Core.GameLocalization.Text("PIN: 100.0% [ỔN ĐỊNH]", "BATTERY: 100.0% [NOMINAL]");
             batteryText.fontSize = 13;
             batteryText.fontStyle = FontStyles.Bold;
             batteryText.alignment = TextAlignmentOptions.Right;
+            batteryText.textWrappingMode = TextWrappingModes.NoWrap;
+            batteryText.enableAutoSizing = true;
+            batteryText.fontSizeMin = 11f;
+            batteryText.fontSizeMax = 13f;
             batteryText.color = Color.white;
             RectTransform bltRt = battLabel.GetComponent<RectTransform>();
             bltRt.anchorMin = new Vector2(0f, 0.5f);
@@ -611,7 +699,9 @@ namespace TheLastSignal.UI
             GameObject thTextGo = new GameObject("ThreatText", typeof(RectTransform), typeof(TextMeshProUGUI));
             thTextGo.transform.SetParent(threatAlertBanner.transform, false);
             threatAlertText = thTextGo.GetComponent<TextMeshProUGUI>();
-            threatAlertText.text = "<b><color=#FFFFFF>⚠ WARNING: HOSTILE ANOMALY (THE SHADE) DETECTED IN SENSOR RANGE</color></b>";
+            threatAlertText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b><color=#FFFFFF>[!] CẢNH BÁO: PHÁT HIỆN THỰC THỂ THÙ ĐỊCH (THE SHADE) TRONG TẦM RADAR</color></b>",
+                "<b><color=#FFFFFF>[!] WARNING: HOSTILE ANOMALY (THE SHADE) DETECTED IN SENSOR RANGE</color></b>");
             threatAlertText.fontSize = 13;
             threatAlertText.fontStyle = FontStyles.Bold;
             threatAlertText.alignment = TextAlignmentOptions.Center;
@@ -637,7 +727,9 @@ namespace TheLastSignal.UI
             GameObject lbtGo = new GameObject("LowBatteryText", typeof(RectTransform), typeof(TextMeshProUGUI));
             lbtGo.transform.SetParent(lowBatteryWarningBanner.transform, false);
             TextMeshProUGUI lbtText = lbtGo.GetComponent<TextMeshProUGUI>();
-            lbtText.text = "<b>CRITICAL LOW BATTERY // RECALL TO AIRLOCK STATION REQUIRED</b>";
+            lbtText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b>PIN YẾU NGHIÊM TRỌNG // CẦN QUAY VỀ TRẠM AIRLOCK</b>",
+                "<b>CRITICAL LOW BATTERY // RECALL TO AIRLOCK STATION REQUIRED</b>");
             lbtText.fontSize = 12;
             lbtText.alignment = TextAlignmentOptions.Center;
             lbtText.color = Color.white;
@@ -664,8 +756,8 @@ namespace TheLastSignal.UI
             GameObject radarTitleGo = new GameObject("RadarTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
             radarTitleGo.transform.SetParent(radarScopeGo.transform, false);
             TextMeshProUGUI rTitle = radarTitleGo.GetComponent<TextMeshProUGUI>();
-            rTitle.text = "MOTION RADAR // 12m";
-            rTitle.fontSize = 11;
+            rTitle.text = TheLastSignal.Core.GameLocalization.Text("RADAR CHUYỂN ĐỘNG // 12m", "MOTION RADAR // 12m");
+            rTitle.fontSize = 12f;
             rTitle.fontStyle = FontStyles.Bold;
             rTitle.alignment = TextAlignmentOptions.Center;
             rTitle.color = new Color(0.0f, 1f, 0.85f, 1f);
@@ -715,8 +807,8 @@ namespace TheLastSignal.UI
             GameObject radarFooterGo = new GameObject("RadarFooter", typeof(RectTransform), typeof(TextMeshProUGUI));
             radarFooterGo.transform.SetParent(radarScopeGo.transform, false);
             radarTargetCountText = radarFooterGo.GetComponent<TextMeshProUGUI>();
-            radarTargetCountText.text = "TARGETS: [0] IN RANGE";
-            radarTargetCountText.fontSize = 10;
+            radarTargetCountText.text = TheLastSignal.Core.GameLocalization.Text("MỤC TIÊU: [0] TRONG TẦM", "TARGETS: [0] IN RANGE");
+            radarTargetCountText.fontSize = 11.5f;
             radarTargetCountText.alignment = TextAlignmentOptions.Center;
             radarTargetCountText.color = new Color(0.6f, 0.8f, 0.9f, 0.9f);
             RectTransform rftRt = radarFooterGo.GetComponent<RectTransform>();
@@ -753,41 +845,51 @@ namespace TheLastSignal.UI
             GameObject opGo = new GameObject("OperatorStatusText", typeof(RectTransform), typeof(TextMeshProUGUI));
             opGo.transform.SetParent(bottomBar.transform, false);
             operatorStatusText = opGo.GetComponent<TextMeshProUGUI>();
-            operatorStatusText.text = "<color=#00FFCC>PILOT BODY: STATIONARY @ AIRLOCK CONSOLE [VULNERABLE]</color>";
+            operatorStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<color=#00FFCC>NGƯỜI LÁI: ĐỨNG YÊN TẠI TRẠM AIRLOCK [DỄ TỔN THƯƠNG]</color>",
+                "<color=#00FFCC>PILOT BODY: STATIONARY @ AIRLOCK CONSOLE [VULNERABLE]</color>");
             operatorStatusText.fontSize = 13;
             operatorStatusText.fontStyle = FontStyles.Bold;
             operatorStatusText.alignment = TextAlignmentOptions.Left;
             operatorStatusText.textWrappingMode = TextWrappingModes.NoWrap;
-            operatorStatusText.overflowMode = TextOverflowModes.Ellipsis;
+            operatorStatusText.enableAutoSizing = true;
+            operatorStatusText.fontSizeMin = 11f;
+            operatorStatusText.fontSizeMax = 13f;
             RectTransform opRt = opGo.GetComponent<RectTransform>();
             opRt.anchorMin = new Vector2(0f, 0.5f);
             opRt.anchorMax = new Vector2(0f, 0.5f);
             opRt.pivot = new Vector2(0f, 0.5f);
             opRt.anchoredPosition = new Vector2(30f, 0f);
-            opRt.sizeDelta = new Vector2(480f, 30f);
+            opRt.sizeDelta = new Vector2(560f, 30f);
 
             // Right: Flight Controls Prompt
             GameObject ctrlGo = new GameObject("ControlsText", typeof(RectTransform), typeof(TextMeshProUGUI));
             ctrlGo.transform.SetParent(bottomBar.transform, false);
             controlsPromptText = ctrlGo.GetComponent<TextMeshProUGUI>();
-            controlsPromptText.text = "<b>[W A S D]</b>: Flight Vector  |  <b>[MOUSE]</b>: Steer Spotlight  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Exit & Auto-Return to Dock";
+            controlsPromptText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b>[W A S D]</b>: Điều hướng  |  <b>[CHUỘT]</b>: Rọi đèn  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Thoát & Tự quay về trạm",
+                "<b>[W A S D]</b>: Flight Vector  |  <b>[MOUSE]</b>: Steer Spotlight  |  <b><color=#FFAA00>[ESC / SPACE]</color></b>: Exit & Auto-Return to Dock");
             controlsPromptText.fontSize = 13;
             controlsPromptText.alignment = TextAlignmentOptions.Right;
             controlsPromptText.color = Color.white;
             controlsPromptText.textWrappingMode = TextWrappingModes.NoWrap;
-            controlsPromptText.overflowMode = TextOverflowModes.Ellipsis;
+            controlsPromptText.enableAutoSizing = true;
+            controlsPromptText.fontSizeMin = 11f;
+            controlsPromptText.fontSizeMax = 13f;
             RectTransform ctrlRt = ctrlGo.GetComponent<RectTransform>();
             ctrlRt.anchorMin = new Vector2(1f, 0.5f);
             ctrlRt.anchorMax = new Vector2(1f, 0.5f);
             ctrlRt.pivot = new Vector2(1f, 0.5f);
             ctrlRt.anchoredPosition = new Vector2(-30f, 0f);
-            ctrlRt.sizeDelta = new Vector2(640f, 30f);
+            ctrlRt.sizeDelta = new Vector2(760f, 30f);
 
             // 6. Tactical Center Reticle (Disabled by default per user request)
             if (showCenterReticle)
             {
                 CreateTacticalCenterReticle(overlayRoot.transform);
             }
+
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
         }
 
         private void RemoveExistingReticles()

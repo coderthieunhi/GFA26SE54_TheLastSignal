@@ -86,13 +86,15 @@ namespace TheLastSignal.Entities.Player
                 {
                     if (playerHealth != null && playerHealth.IsDead)
                     {
-                        statusLabel.text = "<b><color=#888888>[ELIMINATED]</color></b>";
+                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[BỊ LOẠI]</color></b>", "<b><color=#888888>[ELIMINATED]</color></b>");
                         statusLabel.color = new Color(0.6f, 0.6f, 0.6f, 0.8f);
                     }
                     else if (isStunned)
                     {
                         float flash = 0.65f + 0.35f * Mathf.Sin(Time.time * 18f);
-                        statusLabel.text = $"<b><color=#00E5FF>[EMP STUNNED {stunState.StunRemaining:0.0}s]</color></b>";
+                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text(
+                            $"<b><color=#00E5FF>[CHOÁNG EMP {stunState.StunRemaining:0.0}s]</color></b>",
+                            $"<b><color=#00E5FF>[EMP STUNNED {stunState.StunRemaining:0.0}s]</color></b>");
                         statusLabel.color = new Color(0.1f, 0.9f, 1f, flash);
                     }
                     else
@@ -110,7 +112,7 @@ namespace TheLastSignal.Entities.Player
                 }
                 return;
             }
-            else if (statusLabel != null && (statusLabel.text.Contains("[THE SHADE]") || statusLabel.text.Contains("[EMP STUNNED")))
+            else if (statusLabel != null && (statusLabel.text.Contains("[THE SHADE]") || statusLabel.text.Contains("[EMP STUNNED") || statusLabel.text.Contains("[CHOÁNG EMP")))
             {
                 // Revert to survivor appearance
                 HandleLifeStateChanged(playerHealth != null ? playerHealth.LifeState : PlayerLifeState.Alive);
@@ -125,7 +127,9 @@ namespace TheLastSignal.Entities.Player
                     float p = playerHealth.ReviveProgress;
                     if (statusLabel != null)
                     {
-                        statusLabel.text = $"<b><color=#44FF99>[REVIVING {(p * 100f):0}%]</color></b>";
+                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text(
+                            $"<b><color=#44FF99>[ĐANG CỨU {(p * 100f):0}%]</color></b>",
+                            $"<b><color=#44FF99>[REVIVING {(p * 100f):0}%]</color></b>");
                         statusLabel.color = new Color(0.25f, 1.0f, 0.65f, 1f);
                     }
                     if (fillBarImage != null)
@@ -139,7 +143,7 @@ namespace TheLastSignal.Entities.Player
                     if (statusLabel != null)
                     {
                         float alpha = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
-                        statusLabel.text = "<b><color=#FF2222>[DOWNED]</color></b>";
+                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#FF2222>[GỤC NGÃ]</color></b>", "<b><color=#FF2222>[DOWNED]</color></b>");
                         statusLabel.color = new Color(downedColor.r, downedColor.g, downedColor.b, alpha);
                     }
                     if (fillBarImage != null)
@@ -191,7 +195,7 @@ namespace TheLastSignal.Entities.Player
             switch (state)
             {
                 case PlayerLifeState.Alive:
-                    string nameLabel = playerController != null ? playerController.gameObject.name : "Survivor";
+                    string nameLabel = playerController != null ? playerController.gameObject.name : TheLastSignal.Core.GameLocalization.Text("Người sống sót", "Survivor");
                     statusLabel.text = nameLabel;
                     statusLabel.color = Color.white;
                     if (fillBarImage != null)
@@ -202,7 +206,7 @@ namespace TheLastSignal.Entities.Player
                     break;
 
                 case PlayerLifeState.Downed:
-                    statusLabel.text = "<b><color=#FF2222>[DOWNED]</color></b>";
+                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#FF2222>[GỤC NGÃ]</color></b>", "<b><color=#FF2222>[DOWNED]</color></b>");
                     if (fillBarImage != null)
                     {
                         fillBarImage.fillAmount = 0f;
@@ -211,12 +215,12 @@ namespace TheLastSignal.Entities.Player
                     break;
 
                 case PlayerLifeState.Dead:
-                    statusLabel.text = "<b><color=#888888>[DEAD]</color></b>";
+                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[ĐÃ HY SINH]</color></b>", "<b><color=#888888>[DEAD]</color></b>");
                     if (fillBarImage != null) fillBarImage.fillAmount = 0f;
                     break;
 
                 case PlayerLifeState.Escaped:
-                    statusLabel.text = "<b><color=#2ECC71>[ESCAPED]</color></b>";
+                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#2ECC71>[ĐÃ THOÁT]</color></b>", "<b><color=#2ECC71>[ESCAPED]</color></b>");
                     if (canvasObj != null) canvasObj.SetActive(false);
                     break;
             }
@@ -271,6 +275,8 @@ namespace TheLastSignal.Entities.Player
             GameObject labelObj = new GameObject("Status_Label");
             labelObj.transform.SetParent(canvasObj.transform, false);
             statusLabel = labelObj.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset viFont = TheLastSignal.UI.VietnameseUiFontUtility.GetSharedFont();
+            if (viFont != null) statusLabel.font = viFont;
             statusLabel.alignment = TextAlignmentOptions.Center;
             statusLabel.fontSize = 11;
             statusLabel.fontStyle = FontStyles.Bold;
@@ -281,8 +287,8 @@ namespace TheLastSignal.Entities.Player
             RectTransform labelRect = labelObj.GetComponent<RectTransform>();
             labelRect.anchorMin = new Vector2(0.5f, 0.5f);
             labelRect.anchorMax = new Vector2(0.5f, 0.5f);
-            labelRect.anchoredPosition = new Vector2(0f, 7f);
-            labelRect.sizeDelta = new Vector2(100f, 14f);
+            labelRect.anchoredPosition = new Vector2(0f, 8f);
+            labelRect.sizeDelta = new Vector2(140f, 18f);
         }
 
         private void OnDestroy()

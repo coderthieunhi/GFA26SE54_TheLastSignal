@@ -18,8 +18,8 @@ namespace TheLastSignal.Entities.Stations
     public class DroneStation : InteractableBase
     {
         [Header("Clearance & Prompt Settings")]
-        [SerializeField] private string authorizedPrompt = "<color=#00FFCC>[E]</color> Lái Drone Trinh Sát";
-        [SerializeField] private string restrictedPrompt = "<color=#FF4444>[GIỚI HẠN]</color> Cần vai trò Điều Khiển Drone";
+        [SerializeField] private string authorizedPrompt = "<color=#00FFCC>[E]</color> Pilot Recon Drone";
+        [SerializeField] private string restrictedPrompt = "<color=#FF4444>[RESTRICTED]</color> Requires Drone Operator role";
         [SerializeField] private bool bypassRoleCheckInEditor = true;
 
         [Header("Drone Binding")]
@@ -190,11 +190,16 @@ namespace TheLastSignal.Entities.Stations
                 }
                 else
                 {
-                    string roleName = role.Data != null ? role.Data.displayName : role.Role.ToString();
+                    string roleName = GetLocalizedRoleName(role);
+                    string restricted = GameLocalization.Text(
+                        "<color=#FF4444>[GIỚI HẠN]</color> Cần vai trò Điều Khiển Drone",
+                        "<color=#FF4444>[RESTRICTED]</color> Requires Drone Operator role");
 #if UNITY_EDITOR || DEBUG
-                    return $"{restrictedPrompt} [{roleName}] - Press <color=#FFDD44>[F2]</color> to switch";
+                    return GameLocalization.Text(
+                        $"{restricted} [{roleName}] - Nhấn <color=#FFDD44>[F2]</color> để đổi",
+                        $"{restricted} [{roleName}] - Press <color=#FFDD44>[F2]</color> to switch");
 #else
-                    return restrictedPrompt;
+                    return restricted;
 #endif
                 }
             }
@@ -216,7 +221,23 @@ namespace TheLastSignal.Entities.Stations
 #endif
             }
 
-            return promptMessage;
+            return base.GetInteractionPrompt();
+        }
+
+        private static string GetLocalizedRoleName(PlayerRole role)
+        {
+            if (role == null) return GameLocalization.Text("Không rõ", "Unknown");
+            switch (role.Role)
+            {
+                case SurvivorRole.Engineer:
+                    return GameLocalization.Text("Kỹ Sư", "Engineer");
+                case SurvivorRole.Logistics:
+                    return GameLocalization.Text("Hậu Cần", "Logistics");
+                case SurvivorRole.DroneOperator:
+                    return GameLocalization.Text("Điều Khiển Drone", "Drone Operator");
+                default:
+                    return role.Data != null ? role.Data.displayName : role.Role.ToString();
+            }
         }
 
         public override bool CanInteract(PlayerController player)

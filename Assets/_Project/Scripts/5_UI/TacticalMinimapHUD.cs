@@ -1,5 +1,8 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+using UnityEngine.Tilemaps;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
@@ -12,56 +15,86 @@ using TheLastSignal.Entities.Player;
 namespace TheLastSignal.UI
 {
     /// <summary>
-    /// Top-right Tactical Station Minimap & Objective Directional Compass.
-    /// Helps players orient themselves across USS Aethelwulf's dark decks and evacuate during Meltdown.
+    /// Top-right Tactical Station Minimap baked from the scene's actual Tilemaps (1:1 aspect ratio)
+    /// with real-time StationRepair markers, nearest-objective smart compass, and bilingual support.
     /// Toggleable with [M].
     /// </summary>
     public class TacticalMinimapHUD : MonoBehaviour
     {
-        private struct MapNode
+        private struct MapLabelNode
         {
-            public string Label;
+            public string ViLabel;
+            public string EnLabel;
             public Vector2 WorldPos;
-            public Vector2 RoomSize;
-            public Color Tint;
         }
 
-        private const float WorldMinX = -22f;
-        private const float WorldMaxX = 22f;
-        private const float WorldMinY = -67f;
-        private const float WorldMaxY = 45f;
-
-        private static readonly MapNode[] SchematicRooms =
+        private struct StationBlipEntry
         {
-            new MapNode { Label = "CREW", WorldPos = new Vector2(0f, 39.5f), RoomSize = new Vector2(36f, 22f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "MEDBAY", WorldPos = new Vector2(-14.5f, 25.5f), RoomSize = new Vector2(32f, 22f), Tint = new Color(0.12f, 0.28f, 0.36f, 0.85f) },
-            new MapNode { Label = "NODE A", WorldPos = new Vector2(0f, 28.0f), RoomSize = new Vector2(24f, 18f), Tint = new Color(0.18f, 0.30f, 0.42f, 0.9f) },
-            new MapNode { Label = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f), RoomSize = new Vector2(30f, 20f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "LỐI RA", WorldPos = new Vector2(-16.25f, 13.0f), RoomSize = new Vector2(32f, 20f), Tint = new Color(0.10f, 0.42f, 0.30f, 0.9f) },
-            new MapNode { Label = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f), RoomSize = new Vector2(24f, 20f), Tint = new Color(0.16f, 0.28f, 0.40f, 0.9f) },
-            new MapNode { Label = "MESS", WorldPos = new Vector2(-10.5f, -4.0f), RoomSize = new Vector2(28f, 18f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "NODE B", WorldPos = new Vector2(0f, -6.5f), RoomSize = new Vector2(22f, 18f), Tint = new Color(0.18f, 0.30f, 0.42f, 0.9f) },
-            new MapNode { Label = "VENT", WorldPos = new Vector2(10.0f, -4.0f), RoomSize = new Vector2(26f, 18f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "CARGO", WorldPos = new Vector2(0f, -18.5f), RoomSize = new Vector2(34f, 20f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "NODE C", WorldPos = new Vector2(0f, -34.5f), RoomSize = new Vector2(24f, 18f), Tint = new Color(0.16f, 0.34f, 0.44f, 0.9f) },
-            new MapNode { Label = "LAB", WorldPos = new Vector2(-13.5f, -46.0f), RoomSize = new Vector2(36f, 24f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "RELAY", WorldPos = new Vector2(13.0f, -48.5f), RoomSize = new Vector2(30f, 20f), Tint = new Color(0.14f, 0.24f, 0.36f, 0.85f) },
-            new MapNode { Label = "LÒ P.Ứ", WorldPos = new Vector2(13.0f, -61.5f), RoomSize = new Vector2(32f, 20f), Tint = new Color(0.45f, 0.24f, 0.12f, 0.9f) }
+            public StationRepair Station;
+            public RectTransform Rect;
+            public Image Image;
+        }
+
+        private struct ExitBlipEntry
+        {
+            public ExitZone Zone;
+            public RectTransform Rect;
+            public Image Image;
+        }
+
+        // Uniform 1:1 bounds covering Floor_Tilemap, Wall_Tilemap, and CrewQuarters (-27..25 = 52u wide, -71..49 = 120u tall)
+        private const float DefaultMinX = -27f;
+        private const float DefaultMaxX = 25f;
+        private const float DefaultMinY = -71f;
+        private const float DefaultMaxY = 49f;
+        private const int PixelsPerUnit = 3;
+        private const float PlotWidth = 164f;
+        private const float PlotHeight = 378f;
+
+        private static readonly MapLabelNode[] RoomLabels =
+        {
+            new MapLabelNode { ViLabel = "T.THỦ", EnLabel = "CREW", WorldPos = new Vector2(0f, 43.0f) },
+            new MapLabelNode { ViLabel = "Y TẾ", EnLabel = "MEDBAY", WorldPos = new Vector2(-15.0f, 25.5f) },
+            new MapLabelNode { ViLabel = "NODE A", EnLabel = "NODE A", WorldPos = new Vector2(0f, 28.0f) },
+            new MapLabelNode { ViLabel = "Đ.KHIỂN", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
+            new MapLabelNode { ViLabel = "LỐI RA", EnLabel = "EXIT", WorldPos = new Vector2(-16.25f, 13.0f) },
+            new MapLabelNode { ViLabel = "KHÍ ÁP", EnLabel = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f) },
+            new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "NODE B", EnLabel = "NODE B", WorldPos = new Vector2(0f, -3.0f) },
+            new MapLabelNode { ViLabel = "H.GIÓ", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "KHO HÀNG", EnLabel = "CARGO", WorldPos = new Vector2(0f, -18.5f) },
+            new MapLabelNode { ViLabel = "NODE C", EnLabel = "NODE C", WorldPos = new Vector2(0f, -34.5f) },
+            new MapLabelNode { ViLabel = "P.LAB", EnLabel = "LAB", WorldPos = new Vector2(-13.5f, -46.5f) },
+            new MapLabelNode { ViLabel = "TRẠM PHỤ", EnLabel = "RELAY", WorldPos = new Vector2(13.0f, -48.5f) },
+            new MapLabelNode { ViLabel = "LÒ P.ỨNG", EnLabel = "REACTOR", WorldPos = new Vector2(13.0f, -63.0f) }
         };
 
+        private float worldMinX = DefaultMinX;
+        private float worldMaxX = DefaultMaxX;
+        private float worldMinY = DefaultMinY;
+        private float worldMaxY = DefaultMaxY;
+
         private GameObject cardPanel;
+        private TextMeshProUGUI headerText;
         private RectTransform plotRect;
+        private RawImage mapImage;
+        private Texture2D bakedMapTex;
         private RectTransform playerBlip;
         private RectTransform objectiveBlip;
         private Image objectiveBlipImg;
         private RectTransform compassArrow;
+        private Image compassArrowImg;
         private TextMeshProUGUI compassDistanceText;
 
+        private readonly List<(TextMeshProUGUI txt, MapLabelNode data)> roomLabelTexts = new List<(TextMeshProUGUI, MapLabelNode)>();
+        private readonly List<StationBlipEntry> stationBlips = new List<StationBlipEntry>();
+        private readonly List<ExitBlipEntry> exitBlips = new List<ExitBlipEntry>();
+
         private Transform reactorTarget;
-        private Transform exitTarget;
         private Texture2D runtimeArrowTex;
         private Sprite runtimeArrowSprite;
         private bool userCollapsed = false;
+        private float markersRefreshCooldown = 0f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void EnsureInScene()
@@ -95,10 +128,36 @@ namespace TheLastSignal.UI
             }
         }
 
+        private void OnEnable()
+        {
+            SceneManager.sceneLoaded += HandleSceneLoaded;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void OnDisable()
+        {
+            SceneManager.sceneLoaded -= HandleSceneLoaded;
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+        }
+
         private void OnDestroy()
         {
+            if (bakedMapTex != null) Destroy(bakedMapTex);
             if (runtimeArrowSprite != null) Destroy(runtimeArrowSprite);
             if (runtimeArrowTex != null) Destroy(runtimeArrowTex);
+        }
+
+        private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            reactorTarget = null;
+            BakeMapTextureFromScene();
+            RebuildDynamicMarkers();
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            RefreshLocalizedLabels();
+            UpdateBlipsAndCompass();
         }
 
         private void Update()
@@ -129,11 +188,66 @@ namespace TheLastSignal.UI
             if (cardPanel != null && cardPanel.activeSelf != shouldShow)
             {
                 cardPanel.SetActive(shouldShow);
+                if (shouldShow)
+                {
+                    if (bakedMapTex == null) BakeMapTextureFromScene();
+                    RebuildDynamicMarkers();
+                    RefreshLocalizedLabels();
+                }
             }
 
             if (!shouldShow) return;
 
+            markersRefreshCooldown -= Time.unscaledDeltaTime;
+            if (markersRefreshCooldown <= 0f)
+            {
+                markersRefreshCooldown = 0.35f;
+                UpdateStationAndExitBlips();
+            }
+
             UpdateBlipsAndCompass();
+        }
+
+        private void UpdateStationAndExitBlips()
+        {
+            if (stationBlips.Count == 0 && exitBlips.Count == 0)
+            {
+                RebuildDynamicMarkers();
+            }
+
+            for (int i = 0; i < stationBlips.Count; i++)
+            {
+                StationBlipEntry entry = stationBlips[i];
+                if (entry.Station == null || entry.Rect == null) continue;
+
+                bool show = entry.Station.IsActiveForMatch;
+                if (entry.Rect.gameObject.activeSelf != show)
+                {
+                    entry.Rect.gameObject.SetActive(show);
+                }
+
+                if (show && entry.Image != null)
+                {
+                    entry.Image.color = entry.Station.IsCompleted
+                        ? new Color(0.20f, 0.85f, 0.50f, 0.72f)
+                        : new Color(0.98f, 0.76f, 0.18f, 0.95f);
+                    float size = entry.Station.IsCompleted ? 5f : 6.5f;
+                    entry.Rect.sizeDelta = new Vector2(size, size);
+                }
+            }
+
+            bool evacuating = GameManager.Instance != null && GameManager.Instance.IsEvacuating;
+            for (int i = 0; i < exitBlips.Count; i++)
+            {
+                ExitBlipEntry entry = exitBlips[i];
+                if (entry.Rect == null || entry.Image == null) continue;
+
+                entry.Image.color = evacuating
+                    ? new Color(0.22f, 0.96f, 0.58f, 0.95f)
+                    : new Color(0.20f, 0.65f, 0.45f, 0.45f);
+                float size = evacuating ? 8f : 6f;
+                entry.Rect.sizeDelta = new Vector2(size, size);
+            }
         }
 
         private void UpdateBlipsAndCompass()
@@ -148,7 +262,7 @@ namespace TheLastSignal.UI
             }
 
             bool evacuating = GameManager.Instance != null && GameManager.Instance.IsEvacuating;
-            Vector2 targetPos = ResolveObjectiveWorldPos(evacuating);
+            Vector2 targetPos = ResolveObjectiveWorldPos(playerPos, evacuating, out string targetKind);
 
             if (objectiveBlip != null)
             {
@@ -157,7 +271,12 @@ namespace TheLastSignal.UI
                 objectiveBlip.localScale = new Vector3(pulse, pulse, 1f);
                 if (objectiveBlipImg != null)
                 {
-                    objectiveBlipImg.color = evacuating ? new Color(0.22f, 0.95f, 0.56f, 1f) : new Color(1.0f, 0.72f, 0.16f, 1f);
+                    objectiveBlipImg.color = targetKind switch
+                    {
+                        "EXIT" => new Color(0.22f, 0.96f, 0.58f, 1f),
+                        "REPAIR" => new Color(0.98f, 0.76f, 0.18f, 1f),
+                        _ => new Color(1.0f, 0.45f, 0.16f, 1f)
+                    };
                 }
             }
 
@@ -165,31 +284,86 @@ namespace TheLastSignal.UI
             float dist = delta.magnitude;
             if (compassArrow != null && dist > 0.1f)
             {
-                // Arrow sprite points UP (+Y), so subtract 90 degrees from atan2
                 float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg - 90f;
                 compassArrow.localRotation = Quaternion.Euler(0f, 0f, angle);
             }
 
+            Color statusColor = targetKind switch
+            {
+                "EXIT" => new Color(0.32f, 0.96f, 0.65f, 1f),
+                "REPAIR" => new Color(0.98f, 0.80f, 0.28f, 1f),
+                _ => new Color(1.0f, 0.56f, 0.24f, 1f)
+            };
+
+            if (compassArrowImg != null) compassArrowImg.color = statusColor;
+
             if (compassDistanceText != null)
             {
-                string label = evacuating ? "LỐI RA" : "LÒ P.ỨNG";
+                string label = targetKind switch
+                {
+                    "EXIT" => GameLocalization.Text("LỐI RA", "EXIT"),
+                    "REPAIR" => GameLocalization.Text("TRẠM SỬA", "REPAIR"),
+                    _ => GameLocalization.Text("LÒ P.ỨNG", "REACTOR")
+                };
                 compassDistanceText.text = $"{label}: {Mathf.RoundToInt(dist)}m";
-                compassDistanceText.color = evacuating ? new Color(0.32f, 0.96f, 0.65f, 1f) : new Color(1.0f, 0.80f, 0.30f, 1f);
+                compassDistanceText.color = statusColor;
             }
         }
 
-        private Vector2 ResolveObjectiveWorldPos(bool evacuating)
+        private Vector2 ResolveObjectiveWorldPos(Vector2 playerPos, bool evacuating, out string targetKind)
         {
             if (evacuating)
             {
-                if (exitTarget == null)
+                targetKind = "EXIT";
+                Vector2 bestPos = new Vector2(-16.25f, 13f);
+                float bestDistSqr = float.MaxValue;
+                for (int i = 0; i < exitBlips.Count; i++)
                 {
-                    ExitZone ez = FindAnyObjectByType<ExitZone>(FindObjectsInactive.Include);
-                    if (ez != null) exitTarget = ez.transform;
+                    ExitZone ez = exitBlips[i].Zone;
+                    if (ez == null || !ez.gameObject.activeInHierarchy) continue;
+                    Vector2 p = ez.transform.position;
+                    float d = (p - playerPos).sqrMagnitude;
+                    if (d < bestDistSqr)
+                    {
+                        bestDistSqr = d;
+                        bestPos = p;
+                    }
                 }
-                return exitTarget != null ? (Vector2)exitTarget.position : new Vector2(-16.25f, 13f);
+                return bestPos;
             }
 
+            // Stage 1a: if repairs still remain, point to nearest incomplete active repair station
+            bool repairsPending = GameManager.Instance != null &&
+                                  GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs;
+            if (repairsPending)
+            {
+                Vector2 nearestStationPos = Vector2.zero;
+                float bestStationSqr = float.MaxValue;
+                bool foundStation = false;
+
+                for (int i = 0; i < stationBlips.Count; i++)
+                {
+                    StationRepair st = stationBlips[i].Station;
+                    if (st == null || !st.IsActiveForMatch || st.IsCompleted) continue;
+                    Vector2 p = st.transform.position;
+                    float d = (p - playerPos).sqrMagnitude;
+                    if (d < bestStationSqr)
+                    {
+                        bestStationSqr = d;
+                        nearestStationPos = p;
+                        foundStation = true;
+                    }
+                }
+
+                if (foundStation)
+                {
+                    targetKind = "REPAIR";
+                    return nearestStationPos;
+                }
+            }
+
+            // Stage 1b: repairs done -> head to Reactor Core
+            targetKind = "REACTOR";
             if (reactorTarget == null)
             {
                 ReactorCoreInteractionProxy proxy = FindAnyObjectByType<ReactorCoreInteractionProxy>(FindObjectsInactive.Include);
@@ -203,18 +377,18 @@ namespace TheLastSignal.UI
                     if (rx != null) reactorTarget = rx.transform;
                 }
             }
-            return reactorTarget != null ? (Vector2)reactorTarget.position : new Vector2(13f, -61.5f);
+            return reactorTarget != null ? (Vector2)reactorTarget.position : new Vector2(13f, -64f);
         }
 
         private Vector2 WorldToPlotPos(Vector2 worldPos)
         {
             if (plotRect == null) return Vector2.zero;
-            float w = plotRect.rect.width > 10f ? plotRect.rect.width : 194f;
-            float h = plotRect.rect.height > 10f ? plotRect.rect.height : 226f;
+            float w = plotRect.rect.width > 10f ? plotRect.rect.width : PlotWidth;
+            float h = plotRect.rect.height > 10f ? plotRect.rect.height : PlotHeight;
 
-            float nx = Mathf.Clamp01((worldPos.x - WorldMinX) / (WorldMaxX - WorldMinX));
-            float ny = Mathf.Clamp01((worldPos.y - WorldMinY) / (WorldMaxY - WorldMinY));
-            return new Vector2((nx - 0.5f) * (w - 14f), (ny - 0.5f) * (h - 14f));
+            float nx = Mathf.Clamp01((worldPos.x - worldMinX) / Mathf.Max(1f, worldMaxX - worldMinX));
+            float ny = Mathf.Clamp01((worldPos.y - worldMinY) / Mathf.Max(1f, worldMaxY - worldMinY));
+            return new Vector2((nx - 0.5f) * w, (ny - 0.5f) * h);
         }
 
         private void BuildMinimapUi()
@@ -228,9 +402,9 @@ namespace TheLastSignal.UI
             cRt.anchorMin = new Vector2(1f, 1f);
             cRt.anchorMax = new Vector2(1f, 1f);
             cRt.pivot = new Vector2(1f, 1f);
-            cRt.anchoredPosition = new Vector2(-24f, -20f);
-            cRt.sizeDelta = new Vector2(214f, 294f);
-            cardPanel.GetComponent<Image>().color = new Color(0.045f, 0.075f, 0.125f, 0.88f);
+            cRt.anchoredPosition = new Vector2(-20f, -18f);
+            cRt.sizeDelta = new Vector2(PlotWidth + 20f, PlotHeight + 62f);
+            cardPanel.GetComponent<Image>().color = new Color(0.038f, 0.062f, 0.105f, 0.90f);
             Outline outline = cardPanel.AddComponent<Outline>();
             outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.50f);
             outline.effectDistance = new Vector2(1.5f, -1.5f);
@@ -243,76 +417,69 @@ namespace TheLastSignal.UI
             hRt.anchorMax = new Vector2(1f, 1f);
             hRt.pivot = new Vector2(0.5f, 1f);
             hRt.anchoredPosition = new Vector2(0f, -6f);
-            hRt.sizeDelta = new Vector2(-16f, 20f);
-            TextMeshProUGUI hdrTxt = hdrGo.AddComponent<TextMeshProUGUI>();
-            if (sharedFont != null) hdrTxt.font = sharedFont;
-            hdrTxt.text = "SƠ ĐỒ TRẠM <color=#64748B>[M]</color>";
-            hdrTxt.fontSize = 11.5f;
-            hdrTxt.fontStyle = FontStyles.Bold;
-            hdrTxt.color = new Color(0.22f, 0.74f, 0.97f, 1f);
-            hdrTxt.alignment = TextAlignmentOptions.Center;
+            hRt.sizeDelta = new Vector2(-14f, 20f);
+            headerText = hdrGo.AddComponent<TextMeshProUGUI>();
+            if (sharedFont != null) headerText.font = sharedFont;
+            headerText.fontSize = 12.5f;
+            headerText.fontStyle = FontStyles.Bold;
+            headerText.color = new Color(0.22f, 0.74f, 0.97f, 1f);
+            headerText.alignment = TextAlignmentOptions.Center;
 
-            // Schematic Plot Canvas
-            GameObject plotGo = new GameObject("SchematicPlot", typeof(RectTransform), typeof(Image));
+            // Baked 1:1 Tilemap Plot
+            GameObject plotGo = new GameObject("SchematicPlot", typeof(RectTransform), typeof(RawImage));
             plotGo.transform.SetParent(cardPanel.transform, false);
             plotRect = plotGo.GetComponent<RectTransform>();
             plotRect.anchorMin = new Vector2(0.5f, 0.5f);
             plotRect.anchorMax = new Vector2(0.5f, 0.5f);
             plotRect.pivot = new Vector2(0.5f, 0.5f);
             plotRect.anchoredPosition = new Vector2(0f, 2f);
-            plotRect.sizeDelta = new Vector2(194f, 226f);
-            plotGo.GetComponent<Image>().color = new Color(0.02f, 0.035f, 0.065f, 0.95f);
+            plotRect.sizeDelta = new Vector2(PlotWidth, PlotHeight);
+            mapImage = plotGo.GetComponent<RawImage>();
+            mapImage.color = Color.white;
 
-            // Corridor spines
-            CreateCorridorBar(plotRect, new Vector2(0f, 39.5f), new Vector2(0f, -34.5f), 4f);
-            CreateCorridorBar(plotRect, new Vector2(-16.25f, 13f), new Vector2(0f, 13f), 4f);
-            CreateCorridorBar(plotRect, new Vector2(-14.5f, 28f), new Vector2(14.5f, 28f), 4f);
-            CreateCorridorBar(plotRect, new Vector2(-10.5f, -4f), new Vector2(10f, -4f), 4f);
-            CreateCorridorBar(plotRect, new Vector2(-13.5f, -47f), new Vector2(13f, -47f), 5f);
-            CreateCorridorBar(plotRect, new Vector2(13f, -47f), new Vector2(13f, -61.5f), 5f);
+            BakeMapTextureFromScene();
 
-            // Room nodes
-            for (int i = 0; i < SchematicRooms.Length; i++)
+            // Compact Room Labels at actual room coordinates
+            roomLabelTexts.Clear();
+            for (int i = 0; i < RoomLabels.Length; i++)
             {
-                MapNode node = SchematicRooms[i];
-                GameObject roomGo = new GameObject($"Node_{node.Label}", typeof(RectTransform), typeof(Image));
-                roomGo.transform.SetParent(plotRect, false);
-                RectTransform rRt = roomGo.GetComponent<RectTransform>();
-                rRt.anchoredPosition = WorldToPlotPos(node.WorldPos);
-                rRt.sizeDelta = node.RoomSize;
-                roomGo.GetComponent<Image>().color = node.Tint;
-
-                GameObject lblGo = new GameObject("Lbl", typeof(RectTransform));
-                lblGo.transform.SetParent(roomGo.transform, false);
+                MapLabelNode node = RoomLabels[i];
+                GameObject lblGo = new GameObject($"Lbl_{node.EnLabel}", typeof(RectTransform));
+                lblGo.transform.SetParent(plotRect, false);
                 RectTransform lRt = lblGo.GetComponent<RectTransform>();
-                lRt.anchorMin = Vector2.zero;
-                lRt.anchorMax = Vector2.one;
-                lRt.offsetMin = Vector2.zero;
-                lRt.offsetMax = Vector2.zero;
+                lRt.anchoredPosition = WorldToPlotPos(node.WorldPos);
+                lRt.sizeDelta = new Vector2(66f, 14f);
+
                 TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
                 if (sharedFont != null) tmp.font = sharedFont;
-                tmp.text = node.Label;
-                tmp.fontSize = 7.5f;
+                tmp.fontSize = 8.5f;
                 tmp.fontStyle = FontStyles.Bold;
-                tmp.color = new Color(0.88f, 0.94f, 1f, 0.85f);
+                tmp.color = new Color(0.82f, 0.91f, 0.98f, 0.72f);
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.raycastTarget = false;
+                roomLabelTexts.Add((tmp, node));
             }
 
             // Objective Blip
             GameObject objGo = new GameObject("ObjectiveBlip", typeof(RectTransform), typeof(Image));
             objGo.transform.SetParent(plotRect, false);
             objectiveBlip = objGo.GetComponent<RectTransform>();
-            objectiveBlip.sizeDelta = new Vector2(11f, 11f);
+            objectiveBlip.sizeDelta = new Vector2(10f, 10f);
             objectiveBlipImg = objGo.GetComponent<Image>();
-            objectiveBlipImg.color = new Color(1.0f, 0.72f, 0.16f, 1f);
+            objectiveBlipImg.color = new Color(0.98f, 0.76f, 0.18f, 1f);
+            objectiveBlipImg.raycastTarget = false;
 
-            // Player Blip
-            GameObject pGo = new GameObject("PlayerBlip", typeof(RectTransform), typeof(Image));
+            // Player Blip (always rendered on top)
+            GameObject pGo = new GameObject("PlayerBlip", typeof(RectTransform), typeof(Image), typeof(Outline));
             pGo.transform.SetParent(plotRect, false);
             playerBlip = pGo.GetComponent<RectTransform>();
-            playerBlip.sizeDelta = new Vector2(9f, 9f);
-            pGo.GetComponent<Image>().color = new Color(0.15f, 0.95f, 1.0f, 1f);
+            playerBlip.sizeDelta = new Vector2(8f, 8f);
+            Image pImg = pGo.GetComponent<Image>();
+            pImg.color = new Color(0.15f, 0.95f, 1.0f, 1f);
+            pImg.raycastTarget = false;
+            Outline pOut = pGo.GetComponent<Outline>();
+            pOut.effectColor = Color.white;
+            pOut.effectDistance = new Vector2(1f, -1f);
 
             // Bottom Compass Row
             GameObject compRow = new GameObject("CompassRow", typeof(RectTransform));
@@ -322,7 +489,7 @@ namespace TheLastSignal.UI
             compRt.anchorMax = new Vector2(1f, 0f);
             compRt.pivot = new Vector2(0.5f, 0f);
             compRt.anchoredPosition = new Vector2(0f, 7f);
-            compRt.sizeDelta = new Vector2(-18f, 24f);
+            compRt.sizeDelta = new Vector2(-16f, 24f);
 
             GameObject arrowGo = new GameObject("Arrow", typeof(RectTransform), typeof(Image));
             arrowGo.transform.SetParent(compRow.transform, false);
@@ -330,44 +497,200 @@ namespace TheLastSignal.UI
             compassArrow.anchorMin = new Vector2(0f, 0.5f);
             compassArrow.anchorMax = new Vector2(0f, 0.5f);
             compassArrow.pivot = new Vector2(0.5f, 0.5f);
-            compassArrow.anchoredPosition = new Vector2(14f, 0f);
-            compassArrow.sizeDelta = new Vector2(16f, 16f);
-            Image arrowImg = arrowGo.GetComponent<Image>();
-            arrowImg.sprite = CreateArrowSprite();
-            arrowImg.color = new Color(0.98f, 0.78f, 0.22f, 1f);
+            compassArrow.anchoredPosition = new Vector2(12f, 0f);
+            compassArrow.sizeDelta = new Vector2(15f, 15f);
+            compassArrowImg = arrowGo.GetComponent<Image>();
+            compassArrowImg.sprite = CreateArrowSprite();
+            compassArrowImg.color = new Color(0.98f, 0.78f, 0.22f, 1f);
 
             GameObject distGo = new GameObject("DistanceText", typeof(RectTransform));
             distGo.transform.SetParent(compRow.transform, false);
             RectTransform distRt = distGo.GetComponent<RectTransform>();
             distRt.anchorMin = new Vector2(0f, 0f);
             distRt.anchorMax = new Vector2(1f, 1f);
-            distRt.offsetMin = new Vector2(30f, 0f);
+            distRt.offsetMin = new Vector2(26f, 0f);
             distRt.offsetMax = Vector2.zero;
             compassDistanceText = distGo.AddComponent<TextMeshProUGUI>();
             if (sharedFont != null) compassDistanceText.font = sharedFont;
-            compassDistanceText.text = "LÒ P.ỨNG: --m";
-            compassDistanceText.fontSize = 12f;
+            compassDistanceText.fontSize = 12.5f;
             compassDistanceText.fontStyle = FontStyles.Bold;
             compassDistanceText.color = new Color(1.0f, 0.80f, 0.30f, 1f);
             compassDistanceText.alignment = TextAlignmentOptions.MidlineLeft;
+
+            RebuildDynamicMarkers();
+            RefreshLocalizedLabels();
             cardPanel.SetActive(false);
         }
 
-        private void CreateCorridorBar(Transform parent, Vector2 fromWorld, Vector2 toWorld, float thickness)
+        private void RefreshLocalizedLabels()
         {
-            Vector2 a = WorldToPlotPos(fromWorld);
-            Vector2 b = WorldToPlotPos(toWorld);
-            Vector2 mid = (a + b) * 0.5f;
-            Vector2 diff = b - a;
-            float len = diff.magnitude;
+            if (headerText != null)
+            {
+                headerText.text = GameLocalization.Text("SƠ ĐỒ TRẠM <color=#64748B>[M]</color>", "STATION MAP <color=#64748B>[M]</color>");
+            }
 
-            GameObject go = new GameObject("Corridor", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchoredPosition = mid;
-            rt.sizeDelta = new Vector2(len, thickness);
-            rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(diff.y, diff.x) * Mathf.Rad2Deg);
-            go.GetComponent<Image>().color = new Color(0.10f, 0.18f, 0.28f, 0.8f);
+            for (int i = 0; i < roomLabelTexts.Count; i++)
+            {
+                var (tmp, node) = roomLabelTexts[i];
+                if (tmp != null)
+                {
+                    tmp.text = GameLocalization.Text(node.ViLabel, node.EnLabel);
+                }
+            }
+        }
+
+        private void RebuildDynamicMarkers()
+        {
+            if (plotRect == null) return;
+
+            for (int i = 0; i < stationBlips.Count; i++)
+            {
+                if (stationBlips[i].Rect != null) Destroy(stationBlips[i].Rect.gameObject);
+            }
+            stationBlips.Clear();
+
+            for (int i = 0; i < exitBlips.Count; i++)
+            {
+                if (exitBlips[i].Rect != null) Destroy(exitBlips[i].Rect.gameObject);
+            }
+            exitBlips.Clear();
+
+            StationRepair[] stations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
+            for (int i = 0; i < stations.Length; i++)
+            {
+                StationRepair st = stations[i];
+                if (st == null) continue;
+
+                GameObject go = new GameObject($"Blip_Station_{st.name}", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(plotRect, false);
+                RectTransform rt = go.GetComponent<RectTransform>();
+                rt.anchoredPosition = WorldToPlotPos(st.transform.position);
+                rt.sizeDelta = new Vector2(6f, 6f);
+
+                Image img = go.GetComponent<Image>();
+                img.color = new Color(0.98f, 0.76f, 0.18f, 0.95f);
+                img.raycastTarget = false;
+                go.SetActive(st.IsActiveForMatch);
+
+                stationBlips.Add(new StationBlipEntry { Station = st, Rect = rt, Image = img });
+            }
+
+            ExitZone[] exits = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+            for (int i = 0; i < exits.Length; i++)
+            {
+                ExitZone ez = exits[i];
+                if (ez == null) continue;
+
+                GameObject go = new GameObject($"Blip_Exit_{ez.name}", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(plotRect, false);
+                RectTransform rt = go.GetComponent<RectTransform>();
+                rt.anchoredPosition = WorldToPlotPos(ez.transform.position);
+                rt.sizeDelta = new Vector2(6f, 6f);
+
+                Image img = go.GetComponent<Image>();
+                img.color = new Color(0.20f, 0.65f, 0.45f, 0.45f);
+                img.raycastTarget = false;
+
+                exitBlips.Add(new ExitBlipEntry { Zone = ez, Rect = rt, Image = img });
+            }
+
+            if (objectiveBlip != null) objectiveBlip.SetAsLastSibling();
+            if (playerBlip != null) playerBlip.SetAsLastSibling();
+        }
+
+        private void BakeMapTextureFromScene()
+        {
+            if (bakedMapTex != null)
+            {
+                Destroy(bakedMapTex);
+                bakedMapTex = null;
+            }
+
+            worldMinX = DefaultMinX;
+            worldMaxX = DefaultMaxX;
+            worldMinY = DefaultMinY;
+            worldMaxY = DefaultMaxY;
+
+            int gridW = Mathf.RoundToInt(worldMaxX - worldMinX);
+            int gridH = Mathf.RoundToInt(worldMaxY - worldMinY);
+            int texW = gridW * PixelsPerUnit;
+            int texH = gridH * PixelsPerUnit;
+
+            bakedMapTex = new Texture2D(texW, texH, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            Color32 bgCol = new Color32(7, 13, 24, 245);
+            Color32 floorCol = new Color32(24, 46, 74, 245);
+            Color32 wallCol = new Color32(78, 128, 168, 255);
+
+            Color32[] pixels = new Color32[texW * texH];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = bgCol;
+
+            Tilemap[] tilemaps = FindObjectsByType<Tilemap>(FindObjectsInactive.Exclude);
+            // Pass 1: paint floors
+            for (int t = 0; t < tilemaps.Length; t++)
+            {
+                Tilemap tm = tilemaps[t];
+                if (tm == null || !tm.gameObject.activeInHierarchy) continue;
+                if (!tm.name.ToLowerInvariant().Contains("floor")) continue;
+                PaintTilemapCells(tm, pixels, texW, texH, floorCol);
+            }
+
+            // Pass 2: paint walls on top so corridors and doorways read sharply
+            for (int t = 0; t < tilemaps.Length; t++)
+            {
+                Tilemap tm = tilemaps[t];
+                if (tm == null || !tm.gameObject.activeInHierarchy) continue;
+                if (!tm.name.ToLowerInvariant().Contains("wall")) continue;
+                PaintTilemapCells(tm, pixels, texW, texH, wallCol);
+            }
+
+            bakedMapTex.SetPixels32(pixels);
+            bakedMapTex.Apply();
+
+            if (mapImage != null)
+            {
+                mapImage.texture = bakedMapTex;
+            }
+        }
+
+        private void PaintTilemapCells(Tilemap tm, Color32[] pixels, int texW, int texH, Color32 color)
+        {
+            tm.CompressBounds();
+            BoundsInt bounds = tm.cellBounds;
+            Vector3 halfCell = tm.layoutGrid != null ? tm.layoutGrid.cellSize * 0.5f : new Vector3(0.5f, 0.5f, 0f);
+
+            for (int y = bounds.yMin; y < bounds.yMax; y++)
+            {
+                for (int x = bounds.xMin; x < bounds.xMax; x++)
+                {
+                    Vector3Int cell = new Vector3Int(x, y, 0);
+                    if (!tm.HasTile(cell)) continue;
+
+                    Vector3 worldCenter = tm.CellToWorld(cell) + halfCell;
+                    int gx = Mathf.FloorToInt(worldCenter.x - worldMinX);
+                    int gy = Mathf.FloorToInt(worldCenter.y - worldMinY);
+                    if (gx < 0 || gy < 0) continue;
+
+                    int px0 = gx * PixelsPerUnit;
+                    int py0 = gy * PixelsPerUnit;
+                    for (int dy = 0; dy < PixelsPerUnit; dy++)
+                    {
+                        int py = py0 + dy;
+                        if (py < 0 || py >= texH) continue;
+                        int rowOffset = py * texW;
+                        for (int dx = 0; dx < PixelsPerUnit; dx++)
+                        {
+                            int px = px0 + dx;
+                            if (px < 0 || px >= texW) continue;
+                            pixels[rowOffset + px] = color;
+                        }
+                    }
+                }
+            }
         }
 
         private Sprite CreateArrowSprite()
