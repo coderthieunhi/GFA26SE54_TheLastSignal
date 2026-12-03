@@ -24,16 +24,30 @@ namespace TheLastSignal.Systems.Comms
         private bool isSpeaking = false;
         private float currentVoiceLevel = 0f;
 
-        private const float SilenceTimeoutSeconds = 0.22f;
+        private const float SilenceTimeoutSeconds = 0.48f;
 
         public bool IsSpeaking => isSpeaking;
         public float CurrentVoiceLevel => currentVoiceLevel;
 
         public event Action<bool, float> OnSpeakingStateChanged;
 
+        private static bool IsDedicatedHeadless =>
+            SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
+            TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer;
+
         private void Awake()
         {
+            if (IsDedicatedHeadless)
+            {
+                enabled = false;
+                return;
+            }
             EnsureAudioComponents();
+        }
+
+        private void OnDisable()
+        {
+            StopVoice();
         }
 
         private void OnDestroy()
@@ -85,6 +99,7 @@ namespace TheLastSignal.Systems.Comms
                 src.rolloffMode = AudioRolloffMode.Linear;
                 src.minDistance = 2f;
                 src.maxDistance = 25f;
+                src.dopplerLevel = 0f;
 
                 AudioHighPassFilter hp = slotGo.GetComponent<AudioHighPassFilter>();
                 if (hp == null) hp = slotGo.AddComponent<AudioHighPassFilter>();
@@ -97,20 +112,19 @@ namespace TheLastSignal.Systems.Comms
                 voiceStreamSources[i] = src;
             }
 
-            // Dedicated AudioSource for squelch radio chirps so they don't interrupt voice stream
+            // Dedicated AudioSource for squelch radio chirps matching voice rolloff & radio filter
             Transform fxChild = transform.Find("RadioEffectsSource");
-            if (fxChild != null)
-            {
-                radioEffectsAudioSource = fxChild.GetComponent<AudioSource>();
-            }
-            else
-            {
-                GameObject fxGo = new GameObject("RadioEffectsSource");
-                fxGo.transform.SetParent(transform, false);
-                radioEffectsAudioSource = fxGo.AddComponent<AudioSource>();
-                radioEffectsAudioSource.playOnAwake = false;
-                radioEffectsAudioSource.spatialBlend = 0.30f;
-            }
+            GameObject fxGo = fxChild != null ? fxChild.gameObject : new GameObject("RadioEffectsSource");
+            if (fxChild == null) fxGo.transform.SetParent(transform, false);
+
+            radioEffectsAudioSource = fxGo.GetComponent<AudioSource>();
+            if (radioEffectsAudioSource == null) radioEffectsAudioSource = fxGo.AddComponent<AudioSource>();
+            radioEffectsAudioSource.playOnAwake = false;
+            radioEffectsAudioSource.spatialBlend = 0.30f;
+            radioEffectsAudioSource.rolloffMode = AudioRolloffMode.Linear;
+            radioEffectsAudioSource.minDistance = 2f;
+            radioEffectsAudioSource.maxDistance = 25f;
+            radioEffectsAudioSource.dopplerLevel = 0f;
         }
 
         private void Update()
@@ -121,10 +135,10 @@ namespace TheLastSignal.Systems.Comms
                 currentVoiceLevel = 0f;
                 OnSpeakingStateChanged?.Invoke(false, 0f);
 
-                // Play channel closing squelch burst
+                // Play channel closing squelch burst at restrained level
                 if (radioEffectsAudioSource != null)
                 {
-                    radioEffectsAudioSource.PlayOneShot(VoiceAudioSynthesizer.GetRadioChirpOffClip(), 0.75f);
+                    radioEffectsAudioSource.PlayOneShot(VoiceAudioSynthesizer.GetRadioChirpOffClip(), 0.32f);
                 }
             }
         }
@@ -134,7 +148,9 @@ namespace TheLastSignal.Systems.Comms
         /// </summary>
         public void PlayVoiceChunk(float[] samples, int sampleRate)
         {
+            if (IsDedicatedHeadless) return;
             if (samples == null || samples.Length == 0) return;
+            if (sampleRate < 8000 || sampleRate > 48000) return;
 
             EnsureAudioComponents();
 
@@ -144,7 +160,7 @@ namespace TheLastSignal.Systems.Comms
                 isSpeaking = true;
                 if (radioEffectsAudioSource != null)
                 {
-                    radioEffectsAudioSource.PlayOneShot(VoiceAudioSynthesizer.GetRadioChirpOnClip(), 0.70f);
+                    radioEffectsAudioSource.PlayOneShot(VoiceAudioSynthesizer.GetRadioChirpOnClip(), 0.30f);
                 }
                 // Small jitter buffer of 40ms to avoid underrun
                 nextPlayDspTime = AudioSettings.dspTime + 0.040;
@@ -154,8 +170,14 @@ namespace TheLastSignal.Systems.Comms
             currentVoiceLevel = VoiceAudioSynthesizer.CalculateRms(samples, samples.Length);
             OnSpeakingStateChanged?.Invoke(true, currentVoiceLevel);
 
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.ApplyChunkEdgeTaper(samples, Mathf.Min(48, samples.Length / 4));
+
             int slot = nextStreamIndex;
             nextStreamIndex = (nextStreamIndex + 1) % StreamSlotCount;
+
+            AudioSource src = voiceStreamSources[slot];
+            src.Stop();
+            src.clip = null;
 
             AudioClip reusable = voiceClipPool[slot];
             if (reusable == null || reusable.samples != samples.Length || reusable.frequency != sampleRate)
@@ -175,8 +197,6 @@ namespace TheLastSignal.Systems.Comms
                 nextPlayDspTime = currentDsp + 0.010;
             }
 
-            AudioSource src = voiceStreamSources[slot];
-            src.Stop();
             src.clip = reusable;
             src.PlayScheduled(nextPlayDspTime);
 

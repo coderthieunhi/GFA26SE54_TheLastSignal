@@ -73,6 +73,9 @@ namespace TheLastSignal.Core
         private readonly NetworkVariable<int> networkRequiredRepairs = new NetworkVariable<int>(
             6, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<int> networkMatchGeneration = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         private ReactorCoreConsole reactorConsoleCache;
 
         public int RepairedMachinesCount => networkRepairedMachines.Value;
@@ -94,12 +97,14 @@ namespace TheLastSignal.Core
             networkEvacuationSeconds.OnValueChanged += HandleEvacuationSecondsChanged;
             networkRepairedMachines.OnValueChanged += HandleRepairProgressChanged;
             networkRequiredRepairs.OnValueChanged += HandleRepairProgressChanged;
+            networkMatchGeneration.OnValueChanged += HandleMatchGenerationChanged;
 
             if (!IsServer)
             {
                 // Late-join / non-Host safety net: apply whatever the Host has already replicated right
                 // now, in case a NetworkVariable's already-synced initial value doesn't itself raise
                 // OnValueChanged on this peer.
+                GameManager.Instance?.ApplyMatchResetFromNetwork();
                 GameManager.Instance?.ApplyReplicatedSessionState(networkSessionState.Value);
                 GameManager.Instance?.ApplyReplicatedObjective(networkObjectivePhase.Value, networkObjectiveStatus.Value);
                 GameManager.Instance?.ApplyReplicatedEvacuationSeconds(networkEvacuationSeconds.Value);
@@ -119,6 +124,7 @@ namespace TheLastSignal.Core
             networkEvacuationSeconds.OnValueChanged -= HandleEvacuationSecondsChanged;
             networkRepairedMachines.OnValueChanged -= HandleRepairProgressChanged;
             networkRequiredRepairs.OnValueChanged -= HandleRepairProgressChanged;
+            networkMatchGeneration.OnValueChanged -= HandleMatchGenerationChanged;
 
             if (Instance == this)
             {
@@ -160,13 +166,15 @@ namespace TheLastSignal.Core
 
             if (state == GameSessionState.GameStart)
             {
-                // A new session is starting: reset reactor & shared machine repair progress
+                // A new session is starting: reset reactor, evac timer & shared machine repair progress
                 networkReactorActivated.Value = false;
+                networkEvacuationSeconds.Value = 0f;
                 networkRepairedMachines.Value = 0;
                 if (GameManager.Instance != null)
                 {
                     networkRequiredRepairs.Value = Mathf.Max(1, GameManager.Instance.RequiredRepairs);
                 }
+                networkMatchGeneration.Value++;
             }
         }
 
@@ -224,7 +232,7 @@ namespace TheLastSignal.Core
             for (int i = 0; i < exits.Length; i++)
             {
                 if (exits[i] == null) continue;
-                if (((Vector2)player.transform.position - (Vector2)exits[i].transform.position).sqrMagnitude <= 12.0f)
+                if (exits[i].IsPointInsideOrNear(player.transform.position, 1.5f))
                 {
                     nearAnyExit = true;
                     break;
@@ -440,10 +448,18 @@ namespace TheLastSignal.Core
 
         private void HandleRepairProgressChanged(int previous, int current)
         {
-            OnRepairProgressChanged?.Invoke(networkRepairedMachines.Value, networkRequiredRepairs.Value);
             if (!IsServer)
             {
+                OnRepairProgressChanged?.Invoke(networkRepairedMachines.Value, networkRequiredRepairs.Value);
                 GameManager.Instance?.ApplyReplicatedRepairProgress(networkRepairedMachines.Value, networkRequiredRepairs.Value);
+            }
+        }
+
+        private void HandleMatchGenerationChanged(int previous, int current)
+        {
+            if (!IsServer)
+            {
+                GameManager.Instance?.ApplyMatchResetFromNetwork();
             }
         }
     }

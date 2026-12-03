@@ -85,6 +85,18 @@ namespace TheLastSignal.Systems.Comms
             }
 
             voiceEmitter.OnSpeakingStateChanged += HandleRemoteSpeakingStateChanged;
+            if (playerHealth != null)
+            {
+                playerHealth.OnLifeStateChanged += HandlePlayerLifeStateChanged;
+            }
+        }
+
+        private void HandlePlayerLifeStateChanged(PlayerLifeState newState)
+        {
+            if (newState != PlayerLifeState.Alive)
+            {
+                voiceEmitter?.StopVoice();
+            }
         }
 
         private void HandleRemoteSpeakingStateChanged(bool speaking, float level)
@@ -113,6 +125,11 @@ namespace TheLastSignal.Systems.Comms
 
         private void InitializeVoiceRecorder()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
             if (voiceRecorder == null)
             {
                 voiceRecorder = new VoiceRecorder();
@@ -126,13 +143,18 @@ namespace TheLastSignal.Systems.Comms
             base.OnNetworkDespawn();
         }
 
-        private void OnDestroy()
+        public override void OnDestroy()
         {
+            if (playerHealth != null)
+            {
+                playerHealth.OnLifeStateChanged -= HandlePlayerLifeStateChanged;
+            }
             if (voiceEmitter != null)
             {
                 voiceEmitter.OnSpeakingStateChanged -= HandleRemoteSpeakingStateChanged;
             }
             DisposeVoiceRecorder();
+            base.OnDestroy();
         }
 
         private void DisposeVoiceRecorder()
@@ -147,9 +169,14 @@ namespace TheLastSignal.Systems.Comms
 
         public bool IsPlayerIncapacitated => playerHealth != null && !playerHealth.IsAlive;
 
+        private float lastServerChatTime = -10f;
+
         private bool CanTransmitNow()
         {
             if (RoomLobbyUI.IsLobbyVisible) return false;
+            if (PauseMenuUI.IsPaused) return false;
+            if (HUDManager.IsEndMatchVisible) return false;
+            if (HUDManager.IsAnyGameplayModalOpen) return false;
             if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return false;
             if (IsMonster || IsPlayerIncapacitated) return false;
             return true;
@@ -278,11 +305,23 @@ namespace TheLastSignal.Systems.Comms
         [ServerRpc]
         private void SubmitChatMessageServerRpc(string message, ServerRpcParams rpcParams = default)
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+
             // Strict Server-Authoritative check: Reject if sender is Monster or dead/downed
             if ((playerController != null && playerController.IsMonster) || IsPlayerIncapacitated)
             {
                 Debug.LogWarning($"<color=orange>[SurvivorCommsAgent]</color> Server rejected chat from ineligible sender (ClientId={rpcParams.Receive.SenderClientId}).");
                 return;
+            }
+
+            if (string.IsNullOrWhiteSpace(message)) return;
+            if (Time.unscaledTime - lastServerChatTime < 0.25f) return;
+            lastServerChatTime = Time.unscaledTime;
+
+            string cleanMsg = message.Trim();
+            if (cleanMsg.Length > 120)
+            {
+                cleanMsg = cleanMsg.Substring(0, 120);
             }
 
             string senderName = GetFormattedSenderName();
@@ -306,14 +345,14 @@ namespace TheLastSignal.Systems.Comms
                 }
             };
 
-            ReceiveChatMessageClientRpc(senderName, message, slot, targetParams);
+            ReceiveChatMessageClientRpc(senderName, cleanMsg, slot, targetParams);
         }
 
         [ClientRpc]
         private void ReceiveChatMessageClientRpc(string senderName, string message, int slotIndex, ClientRpcParams clientRpcParams = default)
         {
-            // Client-side guard (defense-in-depth)
-            if (IsMonster) return;
+            // Client-side guard (defense-in-depth): filter against the LOCAL player's Monster state
+            if (PlayerController.Local != null && PlayerController.Local.IsMonster) return;
 
             OnGlobalChatMessageReceived?.Invoke(senderName, message, slotIndex);
         }
@@ -411,8 +450,19 @@ namespace TheLastSignal.Systems.Comms
         [ServerRpc(Delivery = RpcDelivery.Unreliable)]
         private void SubmitVoicePacketServerRpc(byte[] voiceData, int sampleCount, int sampleRate, ServerRpcParams rpcParams = default)
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+
             // Strict Server-Authoritative check: Reject if sender is Monster or incapacitated
             if ((playerController != null && playerController.IsMonster) || IsPlayerIncapacitated)
+            {
+                return;
+            }
+
+            if (voiceData == null || voiceData.Length < 2 || (voiceData.Length & 1) != 0 || voiceData.Length > 8192)
+            {
+                return;
+            }
+            if (sampleRate < 8000 || sampleRate > 48000)
             {
                 return;
             }
@@ -437,8 +487,10 @@ namespace TheLastSignal.Systems.Comms
         [ClientRpc(Delivery = RpcDelivery.Unreliable)]
         private void ReceiveVoicePacketClientRpc(byte[] voiceData, int sampleCount, int sampleRate, ClientRpcParams clientRpcParams = default)
         {
-            // Client-side guard: Monster cannot hear human radio
-            if (IsMonster) return;
+            // Client-side guard: local Monster cannot hear human radio
+            if (PlayerController.Local != null && PlayerController.Local.IsMonster) return;
+            if (voiceData == null || voiceData.Length < 2 || (voiceData.Length & 1) != 0 || voiceData.Length > 8192) return;
+            if (sampleRate < 8000 || sampleRate > 48000) return;
 
             float[] samples = VoiceAudioSynthesizer.Pcm16ToFloat(voiceData, voiceData.Length);
             if (voiceEmitter != null)
@@ -471,17 +523,16 @@ namespace TheLastSignal.Systems.Comms
                 }
             }
 
-            // 2. Fallback to ConnectedClientsList
+            // 2. Check ConnectedClientsList for spawned non-Monster PlayerObjects
             IReadOnlyList<NetworkClient> clients = NetworkManager.Singleton.ConnectedClientsList;
             for (int i = 0; i < clients.Count; i++)
             {
                 NetworkClient c = clients[i];
                 if (c.ClientId == excludeClientId) continue;
 
-                if (c.PlayerObject != null && c.PlayerObject.TryGetComponent(out PlayerController ctrl))
+                if (c.PlayerObject == null || !c.PlayerObject.TryGetComponent(out PlayerController ctrl) || ctrl.IsMonster)
                 {
-                    // Exclude monster roles
-                    if (ctrl.IsMonster) continue;
+                    continue;
                 }
 
                 if (!survivors.Contains(c.ClientId))

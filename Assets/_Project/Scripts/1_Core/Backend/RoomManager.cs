@@ -230,6 +230,11 @@ namespace TheLastSignal.Core.Backend
                 OnError?.Invoke(ex.Message);
                 return false;
             }
+            catch (Exception ex)
+            {
+                OnError?.Invoke(GameLocalization.Text($"Không thể cập nhật trạng thái sẵn sàng: {ex.Message}", $"Could not update ready state: {ex.Message}"));
+                return false;
+            }
         }
 
         /// <summary>
@@ -336,6 +341,11 @@ namespace TheLastSignal.Core.Backend
                 while (!task.IsCompleted)
                 {
                     yield return null;
+                }
+
+                if (!IsInRoom || isStartingMatch)
+                {
+                    yield break;
                 }
 
                 if (task.IsFaulted)

@@ -51,6 +51,9 @@ namespace TheLastSignal.Entities.Environment
 
         private readonly Dictionary<ulong, int> serverSessionStartSteps = new Dictionary<ulong, int>();
         private bool hasNotifiedCompletion = false;
+        private System.Action<bool, int, bool> pendingClientStepCallback;
+
+        public event System.Action<string> OnLockDenied;
 
         public float Progress => IsSpawned ? progress.Value : offlineProgress;
         public bool IsCompleted => IsSpawned ? completed.Value : offlineCompleted;
@@ -337,6 +340,37 @@ namespace TheLastSignal.Entities.Environment
             return true;
         }
 
+        public void AdvanceRepairStepAsync(PlayerController player, System.Action<bool, int, bool> onOutcome)
+        {
+            if (!IsSpawned || IsServer)
+            {
+                bool ok = AdvanceRepairStep(player, out bool completedNow);
+                onOutcome?.Invoke(ok, CompletedSteps, completedNow);
+                return;
+            }
+
+            if (!IsActiveForMatch)
+            {
+                onOutcome?.Invoke(false, CompletedSteps, false);
+                return;
+            }
+
+            if (IsCompleted)
+            {
+                onOutcome?.Invoke(true, CompletedSteps, true);
+                return;
+            }
+
+            if (!IsEligibleLivingSurvivor(player, out _))
+            {
+                onOutcome?.Invoke(false, CompletedSteps, false);
+                return;
+            }
+
+            pendingClientStepCallback = onOutcome;
+            AdvanceStepRpc();
+        }
+
         private static bool HasSevereSanityPenalty(PlayerController player)
         {
             if (player == null || player.IsMonster) return false;
@@ -381,11 +415,16 @@ namespace TheLastSignal.Entities.Environment
         private void ClaimLockRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (IsCompleted || !IsActiveForMatch) return;
+            if ((GameManager.Instance != null && !GameManager.Instance.IsPlaying) || IsCompleted || !IsActiveForMatch)
+            {
+                SendLockDenied(sender, "Station unavailable.");
+                return;
+            }
 
             if (!TryGetValidatedSender(sender, out _))
             {
                 Debug.LogWarning($"[StationRepair] Server rejected ClaimLockRpc from client {sender} on '{taskLocation.StationDisplayName}'.");
+                SendLockDenied(sender, "Out of range or ineligible.");
                 return;
             }
 
@@ -394,6 +433,25 @@ namespace TheLastSignal.Entities.Environment
                 activeRepairerClientId.Value = sender;
                 serverSessionStartSteps[sender] = completedSteps.Value;
             }
+            else
+            {
+                SendLockDenied(sender, "Station is currently in use by another survivor.");
+            }
+        }
+
+        private void SendLockDenied(ulong clientId, string reason)
+        {
+            var rpcParams = new ClientRpcParams
+            {
+                Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } }
+            };
+            NotifyLockDeniedClientRpc(reason, rpcParams);
+        }
+
+        [ClientRpc]
+        private void NotifyLockDeniedClientRpc(string reason, ClientRpcParams rpcParams = default)
+        {
+            OnLockDenied?.Invoke(reason);
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -411,17 +469,35 @@ namespace TheLastSignal.Entities.Environment
         private void AdvanceStepRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (IsCompleted || !IsActiveForMatch) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying)
+            {
+                SendStepOutcome(sender, false, completedSteps.Value, IsCompleted);
+                return;
+            }
+
+            if (!IsActiveForMatch)
+            {
+                SendStepOutcome(sender, false, completedSteps.Value, false);
+                return;
+            }
+
+            if (IsCompleted)
+            {
+                SendStepOutcome(sender, true, completedSteps.Value, true);
+                return;
+            }
 
             if (!TryGetValidatedSender(sender, out PlayerController requester))
             {
                 Debug.LogWarning($"[StationRepair] Server rejected AdvanceStepRpc from client {sender} on '{taskLocation.StationDisplayName}': invalid state/role/range.");
+                SendStepOutcome(sender, false, completedSteps.Value, false);
                 return;
             }
 
             if (activeRepairerClientId.Value != ulong.MaxValue && activeRepairerClientId.Value != sender)
             {
                 Debug.LogWarning($"[StationRepair] Server rejected AdvanceStepRpc from client {sender}: lock held by {activeRepairerClientId.Value}.");
+                SendStepOutcome(sender, false, completedSteps.Value, false);
                 return;
             }
 
@@ -431,6 +507,24 @@ namespace TheLastSignal.Entities.Environment
             bool finished = EvaluateFinishedForPlayer(requester, next, startSteps);
 
             ServerApplyStep(next, finished);
+            SendStepOutcome(sender, true, completedSteps.Value, IsCompleted);
+        }
+
+        private void SendStepOutcome(ulong clientId, bool accepted, int confirmedSteps, bool stationCompleted)
+        {
+            var rpcParams = new ClientRpcParams
+            {
+                Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } }
+            };
+            NotifyStepOutcomeClientRpc(accepted, confirmedSteps, stationCompleted, rpcParams);
+        }
+
+        [ClientRpc]
+        private void NotifyStepOutcomeClientRpc(bool accepted, int confirmedSteps, bool stationCompleted, ClientRpcParams rpcParams = default)
+        {
+            var cb = pendingClientStepCallback;
+            pendingClientStepCallback = null;
+            cb?.Invoke(accepted, confirmedSteps, stationCompleted);
         }
 
         private void ServerApplyStep(int nextSteps, bool finished)
@@ -723,6 +817,9 @@ namespace TheLastSignal.Entities.Environment
 
         public void ResetRepairState()
         {
+            hasNotifiedCompletion = false;
+            serverSessionStartSteps.Clear();
+            pendingClientStepCallback = null;
             engineerSessionStartSteps = -1;
             offlineProgress = 0f;
             offlineCompleted = false;

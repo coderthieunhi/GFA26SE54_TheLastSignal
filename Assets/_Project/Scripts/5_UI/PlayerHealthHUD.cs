@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
 
@@ -203,6 +204,9 @@ namespace TheLastSignal.UI
             UpdateCenterLowStaminaCue();
         }
 
+        private bool wasCriticalStamina = false;
+        private float lastStaminaGaspTime = -10f;
+
         private void UpdateCenterLowStaminaCue()
         {
             if (centerStaminaTrack == null || centerStaminaFill == null) return;
@@ -224,6 +228,14 @@ namespace TheLastSignal.UI
             {
                 centerStaminaTrack.SetActive(shouldShow);
             }
+
+            bool isCritical = shouldShow && ratio <= 0.12f;
+            if (isCritical && !wasCriticalStamina && Time.unscaledTime - lastStaminaGaspTime >= 2.6f)
+            {
+                lastStaminaGaspTime = Time.unscaledTime;
+                GameAudioDirector.PlayStaminaGasp();
+            }
+            wasCriticalStamina = isCritical;
 
             if (shouldShow)
             {

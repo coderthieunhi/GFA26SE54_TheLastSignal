@@ -4,6 +4,7 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Environment;
@@ -151,6 +152,11 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         private void TryUseAbility(PlayerRole role, PlayerController controller)
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying)
+            {
+                return;
+            }
+
             if (role == null || controller == null)
             {
                 return;
@@ -232,7 +238,11 @@ namespace TheLastSignal.Entities.Player
         {
             if (IsNetworkSessionActive && IsSpawned)
             {
-                NotifyAbilityFeedbackClientRpc(message, success);
+                var rpcParams = new ClientRpcParams
+                {
+                    Send = new ClientRpcSendParams { TargetClientIds = new[] { OwnerClientId } }
+                };
+                NotifyAbilityFeedbackClientRpc(message, success, rpcParams);
             }
             else
             {
@@ -241,7 +251,7 @@ namespace TheLastSignal.Entities.Player
         }
 
         [ClientRpc]
-        private void NotifyAbilityFeedbackClientRpc(string message, bool success)
+        private void NotifyAbilityFeedbackClientRpc(string message, bool success, ClientRpcParams rpcParams = default)
         {
             if (!IsOwner) return;
             OnAbilityFeedback?.Invoke(message, success);
@@ -260,11 +270,11 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            // Audio discharge at EMP pulse origin
+            // Audio discharge at EMP pulse origin (z = 0 planar 3D spatialization)
             AudioClip empClip = ShadeAudioSynthesizer.GetEmpStunClip();
             if (empClip != null)
             {
-                AudioSource.PlayClipAtPoint(empClip, new Vector3(origin.x, origin.y, 0f), 0.90f);
+                ProceduralAudioUtility.PlayWorldOneShot(empClip, origin, 0.72f, 1f, 3.0f, 22.0f);
             }
 
             // Subtle tactile screen shake
@@ -454,14 +464,14 @@ namespace TheLastSignal.Entities.Player
         private bool IsOccludedByWall(Vector2 from, Vector2 to)
         {
             LayerMask wallLayer = lightingConfig != null ? lightingConfig.WallLayer : (LayerMask)0;
-            LayerMask interactableLayer = LayerMask.GetMask("Interactable");
-            LayerMask combinedMask = wallLayer | interactableLayer;
-            if (combinedMask.value == 0)
+            if (wallLayer.value == 0)
             {
                 wallLayer = LayerMask.GetMask("Obstacle", "Wall", "Walls");
             }
+            LayerMask interactableLayer = LayerMask.GetMask("Interactable");
+            LayerMask combinedMask = wallLayer | interactableLayer;
 
-            if (wallLayer.value == 0)
+            if (combinedMask.value == 0)
             {
                 return false;
             }

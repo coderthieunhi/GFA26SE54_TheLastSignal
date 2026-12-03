@@ -5,6 +5,7 @@ using TMPro;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 
 namespace TheLastSignal.UI.Tasks
 {
@@ -36,8 +37,8 @@ namespace TheLastSignal.UI.Tasks
         [SerializeField] private TextMeshProUGUI operatorRoleText;
         [SerializeField] private TextMeshProUGUI progressSummaryText;
         [SerializeField] private TextMeshProUGUI nextSubTaskText;
-        [SerializeField] private Image[] pipelineLeds = new Image[5];
-        [SerializeField] private TextMeshProUGUI[] pipelineLedLabels = new TextMeshProUGUI[5];
+        [SerializeField] private Image[] pipelineLeds = new Image[6];
+        [SerializeField] private TextMeshProUGUI[] pipelineLedLabels = new TextMeshProUGUI[6];
         [SerializeField] private Button continueButton;
         [SerializeField] private Button exitButton;
 
@@ -197,12 +198,23 @@ namespace TheLastSignal.UI.Tasks
                     $"NEXT SUB-TASK: <color=#00E5FF><b>{nextTaskName}</b></color>");
             }
 
-            // Update 5-stage pipeline indicator
+            // Update pipeline indicator (supports 3, 4, 5, or 6 sub-task quotas dynamically)
             if (pipelineLeds != null)
             {
+                int visibleLeds = Mathf.Clamp(targetSteps, 1, pipelineLeds.Length);
+                float spacing = visibleLeds >= 6 ? 105f : 120f;
+                float startX = -((visibleLeds - 1) * spacing * 0.5f);
+
                 for (int i = 0; i < pipelineLeds.Length; i++)
                 {
                     if (pipelineLeds[i] == null) continue;
+
+                    bool show = i < visibleLeds;
+                    pipelineLeds[i].gameObject.SetActive(show);
+                    if (!show) continue;
+
+                    RectTransform ledRt = pipelineLeds[i].rectTransform;
+                    ledRt.anchoredPosition = new Vector2(startX + i * spacing, -12);
 
                     if (i < currentSteps)
                     {
@@ -255,7 +267,7 @@ namespace TheLastSignal.UI.Tasks
             if (!isDisplaying) return;
             isDisplaying = false;
 
-            PlaySfx(clickClip);
+            ProceduralAudioUtility.PlayUiOneShot(clickClip, 0.72f);
 
             if (rootPanel != null)
             {
@@ -274,7 +286,7 @@ namespace TheLastSignal.UI.Tasks
             if (!isDisplaying) return;
             isDisplaying = false;
 
-            PlaySfx(clickClip);
+            ProceduralAudioUtility.PlayUiOneShot(clickClip, 0.72f);
 
             if (rootPanel != null)
             {
@@ -307,10 +319,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -329,33 +338,31 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && clip != null)
             {
-                audioSource.PlayOneShot(clip, 0.75f);
+                audioSource.PlayOneShot(clip, 0.72f);
             }
         }
 
         private static AudioClip CreateChordTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.45f;
+            const int sampleRate = 44100;
+            const float duration = 0.45f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Clamp01((duration - t) / duration);
-                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.35f +
-                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.35f +
-                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.35f) * env;
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.28f +
+                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.27f +
+                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.25f) * env;
             }
-            AudioClip clip = AudioClip.Create("IntermissionChord", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("IntermissionChord", data, sampleRate, 0.005f, 0.045f, 0.80f);
         }
 
         private static AudioClip CreateTickTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.04f;
+            const int sampleRate = 44100;
+            const float duration = 0.04f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
@@ -364,9 +371,7 @@ namespace TheLastSignal.UI.Tasks
                 float env = 1f - (t / duration);
                 data[i] = Mathf.Sin(2f * Mathf.PI * 1200f * t) * 0.35f * env;
             }
-            AudioClip clip = AudioClip.Create("IntermissionTick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("IntermissionTick", data, sampleRate, 0.002f, 0.008f, 0.68f);
         }
 
         public void EnsureCanvasSorting()
@@ -521,13 +526,13 @@ namespace TheLastSignal.UI.Tasks
             rolet.alignment = TextAlignmentOptions.Center;
             rolet.color = new Color(0.85f, 0.90f, 0.95f, 1f);
 
-            // 5-Stage Pipeline Indicator Box
-            Image[] leds = new Image[5];
-            TextMeshProUGUI[] ledLabels = new TextMeshProUGUI[5];
+            // 6-Stage Pipeline Indicator Box
+            Image[] leds = new Image[6];
+            TextMeshProUGUI[] ledLabels = new TextMeshProUGUI[6];
             float spacing = 120f;
             float startX = -240f;
 
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
             {
                 GameObject ledGo = new GameObject($"PipelineLed_{i}", typeof(RectTransform), typeof(Image));
                 ledGo.transform.SetParent(centerHousing.transform, false);

@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.UI
@@ -105,15 +106,22 @@ namespace TheLastSignal.UI
                 VietnameseUiFontUtility.EnsureValidFonts(terminalPanel);
             }
 
+            GameAudioDirector.PlayTerminalOpen();
+
             if (pulseCoroutine != null) StopCoroutine(pulseCoroutine);
             pulseCoroutine = StartCoroutine(PulseStatusIndicator());
         }
 
         public void CloseTerminal()
         {
+            bool wasOpen = IsOpen;
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(false);
+            }
+            if (wasOpen)
+            {
+                GameAudioDirector.PlayTerminalClose();
             }
 
             if (pulseCoroutine != null)

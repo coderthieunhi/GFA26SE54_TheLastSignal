@@ -43,7 +43,12 @@ namespace TheLastSignal.UI
 
         // UI references (tự động tạo qua code nếu để trống trong Inspector)
         private static RoomLobbyUI activeInstance;
-        public static bool IsLobbyVisible => activeInstance != null && activeInstance.gameObject.activeInHierarchy;
+        public static bool IsLobbyVisible =>
+            activeInstance != null &&
+            (activeInstance.gameObject.activeInHierarchy ||
+             (activeInstance.legacyLobbyPanel != null &&
+              activeInstance.legacyLobbyPanel.activeInHierarchy &&
+              (GameManager.Instance == null || !GameManager.Instance.IsPlaying)));
 
         private MainMenuBackdropAudio backdropAudio;
         private Image backdropDimmer;
@@ -478,7 +483,11 @@ namespace TheLastSignal.UI
         {
             if (lockedPlayer != null)
             {
-                lockedPlayer.SetControlEnabled(true);
+                bool netRunning = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+                if (!netRunning)
+                {
+                    lockedPlayer.SetControlEnabled(true);
+                }
                 lockedPlayer = null;
             }
         }
@@ -683,6 +692,8 @@ namespace TheLastSignal.UI
             RefreshRoomView(room);
         }
 
+        private Coroutine directConnectTimeoutCoroutine;
+
         private void HandleMatchStarting(RoomDto room)
         {
             SetBusy(true, L("Trận đấu đang bắt đầu! Đang kết nối vào máy chủ...", "Match starting! Connecting to game server..."));
@@ -710,10 +721,35 @@ namespace TheLastSignal.UI
                     ShowErrorMessage(L($"Không thể kích hoạt kết nối tới {host}:{port}.", $"Failed to start connection to {host}:{port}."));
                     SetBusy(false);
                 }
+                else
+                {
+                    if (directConnectTimeoutCoroutine != null) StopCoroutine(directConnectTimeoutCoroutine);
+                    directConnectTimeoutCoroutine = StartCoroutine(DirectConnectTimeoutRoutine());
+                }
             }
-            else if (NetworkManager.Singleton != null)
+            else
             {
-                NetworkManager.Singleton.StartClient();
+                Debug.LogError("[RoomLobbyUI] NetworkManagerExt is missing in scene; cannot connect.");
+                ShowErrorMessage(L("Thiếu thành phần NetworkManagerExt trong scene.", "NetworkManagerExt is missing in this scene."));
+                SetBusy(false);
+            }
+        }
+
+        private IEnumerator DirectConnectTimeoutRoutine()
+        {
+            yield return new WaitForSecondsRealtime(15f);
+            directConnectTimeoutCoroutine = null;
+            if (isBusy)
+            {
+                Debug.LogWarning("[RoomLobbyUI] Direct connect timed out after 15s.");
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+                {
+                    isIntentionalShutdown = true;
+                    try { networkManagerExt?.Shutdown(); }
+                    finally { isIntentionalShutdown = false; }
+                }
+                SetBusy(false);
+                ShowErrorMessage(L("Hết thời gian kết nối tới máy chủ trận đấu.", "Connection to game server timed out."));
             }
         }
 
@@ -731,8 +767,22 @@ namespace TheLastSignal.UI
 
         private void HandleNetcodeConnected(ulong clientId)
         {
+            if (NetworkManager.Singleton != null &&
+                clientId != NetworkManager.Singleton.LocalClientId &&
+                !NetworkManager.Singleton.IsServer)
+            {
+                return;
+            }
+
+            if (directConnectTimeoutCoroutine != null)
+            {
+                StopCoroutine(directConnectTimeoutCoroutine);
+                directConnectTimeoutCoroutine = null;
+            }
+
             Debug.Log($"[RoomLobbyUI] Netcode đã kết nối thành công! ClientId: {clientId}");
-            // Khi đã kết nối thành công vào game, ẩn toàn bộ UI Lobby để vào game
+            SetBusy(false);
+            lockedPlayer = null;
             gameObject.SetActive(false);
         }
 
@@ -745,10 +795,37 @@ namespace TheLastSignal.UI
             {
                 return;
             }
+            if (NetworkManager.Singleton != null &&
+                !NetworkManager.Singleton.IsServer &&
+                clientId != NetworkManager.Singleton.LocalClientId &&
+                clientId != 0)
+            {
+                return;
+            }
 
-            Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId}");
+            if (directConnectTimeoutCoroutine != null)
+            {
+                StopCoroutine(directConnectTimeoutCoroutine);
+                directConnectTimeoutCoroutine = null;
+            }
+
+            string reason = NetworkManager.Singleton != null ? NetworkManager.Singleton.DisconnectReason : string.Empty;
+            Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId} ({reason})");
+
+            isIntentionalShutdown = true;
+            try { networkManagerExt?.Shutdown(); }
+            finally { isIntentionalShutdown = false; }
+
+            if (roomManager != null && roomManager.IsInRoom)
+            {
+                _ = roomManager.LeaveRoomAsync();
+            }
+
             gameObject.SetActive(true);
-            ShowErrorMessage(L("Đã mất kết nối tới máy chủ trận đấu.", "Disconnected from game server."));
+            ShowOnlineMenuView();
+            ShowErrorMessage(string.IsNullOrEmpty(reason)
+                ? L("Đã mất kết nối tới máy chủ trận đấu.", "Disconnected from game server.")
+                : reason);
             SetBusy(false);
         }
 
@@ -819,6 +896,10 @@ namespace TheLastSignal.UI
                 BuildRuntimeUi();
                 pendingVolume = savedVol;
                 pendingFullscreen = savedFs;
+                if (prevView == MenuScreenView.Settings)
+                {
+                    AudioListener.volume = pendingVolume;
+                }
                 if (volumeSlider != null)
                 {
                     volumeSlider.SetValueWithoutNotify(pendingVolume);
@@ -831,6 +912,10 @@ namespace TheLastSignal.UI
                 if (joinCodeInputField != null && !string.IsNullOrEmpty(savedJoinCode)) joinCodeInputField.text = savedJoinCode;
                 RefreshSoloSetupSelectionVisuals();
                 ShowView(prevView);
+                if (prevView == MenuScreenView.RoomLobby && roomManager != null && roomManager.CurrentRoom != null)
+                {
+                    RefreshRoomView(roomManager.CurrentRoom);
+                }
             }
             finally
             {

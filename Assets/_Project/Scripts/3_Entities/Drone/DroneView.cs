@@ -53,6 +53,8 @@ namespace TheLastSignal.Entities.Drone
         private float lastPingTime;
         private float lastLowBatteryWarnTime;
         private Sprite proceduralDroneSprite;
+        private bool hasInitializedFlightAudio;
+        private bool lastFlightAudioActive;
 
         private void Awake()
         {
@@ -255,26 +257,20 @@ namespace TheLastSignal.Entities.Drone
                 GameObject motorGo = new GameObject("Audio_MotorHum");
                 motorGo.transform.SetParent(transform, false);
                 motorAudioSource = motorGo.AddComponent<AudioSource>();
-                motorAudioSource.loop = true;
-                motorAudioSource.playOnAwake = false;
-                motorAudioSource.spatialBlend = 1.0f; // 3D spatialized sound for tactical positioning
-                motorAudioSource.rolloffMode = AudioRolloffMode.Linear;
-                motorAudioSource.minDistance = 2.0f;
-                motorAudioSource.maxDistance = 14.0f;
-                motorAudioSource.volume = 0.35f;
-                motorAudioSource.clip = DroneAudioSynthesizer.GetMotorHumClip();
             }
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(motorAudioSource, 2.0f, 16.0f);
+            motorAudioSource.loop = true;
+            motorAudioSource.volume = 0.28f;
+            if (motorAudioSource.clip == null) motorAudioSource.clip = DroneAudioSynthesizer.GetMotorHumClip();
 
             if (sfxAudioSource == null)
             {
                 GameObject sfxGo = new GameObject("Audio_SFX");
                 sfxGo.transform.SetParent(transform, false);
                 sfxAudioSource = sfxGo.AddComponent<AudioSource>();
-                sfxAudioSource.loop = false;
-                sfxAudioSource.playOnAwake = false;
-                sfxAudioSource.spatialBlend = 0.2f;
-                sfxAudioSource.volume = 0.5f;
             }
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(sfxAudioSource, 2.0f, 18.0f);
+            sfxAudioSource.volume = 0.55f;
         }
 
         private void OnEnable()
@@ -331,6 +327,10 @@ namespace TheLastSignal.Entities.Drone
                 spotlightLight2D.enabled = active;
             }
 
+            bool playTransitionSfx = hasInitializedFlightAudio && lastFlightAudioActive != active;
+            hasInitializedFlightAudio = true;
+            lastFlightAudioActive = active;
+
             if (active)
             {
                 if (motorAudioSource != null && !motorAudioSource.isPlaying)
@@ -338,9 +338,9 @@ namespace TheLastSignal.Entities.Drone
                     motorAudioSource.Play();
                 }
 
-                if (sfxAudioSource != null)
+                if (playTransitionSfx && sfxAudioSource != null)
                 {
-                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalEngageClip(), 0.6f);
+                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalEngageClip(), 0.55f);
                 }
             }
             else
@@ -350,9 +350,9 @@ namespace TheLastSignal.Entities.Drone
                     motorAudioSource.Stop();
                 }
 
-                if (sfxAudioSource != null)
+                if (playTransitionSfx && sfxAudioSource != null)
                 {
-                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalDisengageClip(), 0.5f);
+                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalDisengageClip(), 0.48f);
                 }
             }
         }
@@ -397,6 +397,38 @@ namespace TheLastSignal.Entities.Drone
             if (sfxAudioSource != null)
             {
                 sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetCollisionBumpClip(), 0.55f);
+            }
+        }
+
+        public void PlayFlashBurstSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetFlashBurstClip(), 0.72f);
+            }
+        }
+
+        public void PlayDoorOverrideSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetDoorOverrideClip(), 0.62f);
+            }
+        }
+
+        public void PlayJamGlitchSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetJamGlitchClip(), 0.78f);
+            }
+        }
+
+        public void PlayAccessDeniedSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetAccessDeniedClip(), 0.52f);
             }
         }
 
@@ -532,6 +564,7 @@ namespace TheLastSignal.Entities.Drone
 
             // Update world-space battery bar at all times (flying, returning, or recharging at dock)
             UpdateBatteryBarVisuals();
+            UpdateTacticalStatusVisuals();
 
             if (!controller.IsFlightActive) return;
 
@@ -576,6 +609,54 @@ namespace TheLastSignal.Entities.Drone
                     {
                         rotorProps[i].Rotate(0f, 0f, (i % 2 == 0 ? 1f : -1f) * rotorDelta);
                     }
+                }
+            }
+        }
+
+        private void UpdateTacticalStatusVisuals()
+        {
+            if (controller == null) return;
+
+            bool jammed = controller.IsJammed;
+            bool uvBurst = controller.IsFlashBurstActive;
+            bool flight = controller.IsFlightActive;
+
+            if (spotlightLight2D != null)
+            {
+                spotlightLight2D.enabled = flight && !jammed;
+                if (uvBurst)
+                {
+                    float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 28f);
+                    spotlightLight2D.intensity = 3.25f * pulse;
+                    spotlightLight2D.pointLightOuterRadius = 11.2f;
+                    spotlightLight2D.pointLightOuterAngle = 76f;
+                    spotlightLight2D.pointLightInnerAngle = 40f;
+                    spotlightLight2D.color = new Color(0.55f, 0.94f, 1.0f, 1f);
+                }
+                else
+                {
+                    spotlightLight2D.intensity = 1.6f;
+                    spotlightLight2D.pointLightOuterRadius = 8.5f;
+                    spotlightLight2D.pointLightOuterAngle = 48f;
+                    spotlightLight2D.pointLightInnerAngle = 20f;
+                    spotlightLight2D.color = new Color(0.85f, 0.95f, 1.0f, 1f);
+                }
+            }
+
+            if (chassisRenderer != null)
+            {
+                if (jammed)
+                {
+                    float spark = (Mathf.Sin(Time.time * 36f) + 1f) * 0.5f;
+                    chassisRenderer.color = Color.Lerp(new Color(1f, 0.25f, 0.25f, 1f), new Color(1f, 0.85f, 0.4f, 1f), spark);
+                }
+                else if (uvBurst)
+                {
+                    chassisRenderer.color = new Color(0.80f, 0.98f, 1.0f, 1f);
+                }
+                else
+                {
+                    chassisRenderer.color = Color.white;
                 }
             }
         }

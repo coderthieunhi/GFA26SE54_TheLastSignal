@@ -59,7 +59,7 @@ namespace TheLastSignal.UI
             new MapLabelNode { ViLabel = "Đ.KHIỂN", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
             new MapLabelNode { ViLabel = "LỐI RA", EnLabel = "EXIT", WorldPos = new Vector2(-16.25f, 13.0f) },
             new MapLabelNode { ViLabel = "KHÍ ÁP", EnLabel = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f) },
-            new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-15.0f, -4.5f) },
             new MapLabelNode { ViLabel = "NODE B", EnLabel = "NODE B", WorldPos = new Vector2(0f, -3.0f) },
             new MapLabelNode { ViLabel = "H.GIÓ", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
             new MapLabelNode { ViLabel = "KHO HÀNG", EnLabel = "CARGO", WorldPos = new Vector2(0f, -18.5f) },
@@ -102,11 +102,18 @@ namespace TheLastSignal.UI
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
             if (FindAnyObjectByType<TacticalMinimapHUD>(FindObjectsInactive.Include) != null) return;
 
-            GameObject hudGo = GameObject.Find("HUD_Canvas");
+            GameObject hudGo = HUDManager.Instance != null ? HUDManager.Instance.gameObject : GameObject.Find("HUD_Canvas");
             if (hudGo == null)
             {
-                Canvas c = FindAnyObjectByType<Canvas>();
-                if (c != null) hudGo = c.gameObject;
+                Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include);
+                for (int i = 0; i < canvases.Length; i++)
+                {
+                    if (canvases[i] != null && canvases[i].name != "LobbyCanvas")
+                    {
+                        hudGo = canvases[i].gameObject;
+                        break;
+                    }
+                }
             }
             if (hudGo != null)
             {

@@ -56,10 +56,11 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
-#if UNITY_EDITOR || DEBUG
-            bool isLocal = !IsNetworkSessionActive || (IsSpawned && IsOwner);
-            if (isLocal &&
-                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+#if UNITY_EDITOR
+            if (IsNetworkSessionActive) return;
+            if (TryGetComponent(out PlayerController pc) && pc.IsMonster) return;
+
+            if (!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
                 !TheLastSignal.UI.PauseMenuUI.IsPaused &&
                 !TheLastSignal.UI.HUDManager.IsAnyGameplayModalOpen &&
                 !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
@@ -72,14 +73,7 @@ namespace TheLastSignal.Entities.Player
                     SurvivorRole.DroneOperator => SurvivorRole.Logistics,
                     _ => SurvivorRole.Engineer
                 };
-                if (IsNetworkSessionActive && !IsServer)
-                {
-                    RequestSwitchRoleServerRpc(nextRole);
-                }
-                else
-                {
-                    ServerAssignRole(nextRole);
-                }
+                ServerAssignRole(nextRole);
                 Debug.Log($"<color=cyan>[PlayerRole DEBUG]</color> Switched role to: <b>{nextRole}</b>");
             }
 #endif
@@ -88,10 +82,7 @@ namespace TheLastSignal.Entities.Player
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void RequestSwitchRoleServerRpc(SurvivorRole newRole, RpcParams rpcParams = default)
         {
-#if UNITY_EDITOR || DEBUG
-            if (rpcParams.Receive.SenderClientId != OwnerClientId) return;
-            ServerAssignRole(newRole);
-#endif
+            Debug.LogWarning("[PlayerRole] Rejected RequestSwitchRoleServerRpc: runtime role switching is disabled in networked matches.");
         }
 
         /// <summary>Server-only (and the offline-fallback writer). Called once by GameManager.AssignRoles

@@ -2,6 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Audio;
+using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.Juice
 {
@@ -54,6 +56,12 @@ namespace TheLastSignal.Juice
         private IEnumerator ExecuteBrownoutSequence()
         {
             _isBrownoutActive = true;
+            bool listenerNear = PlayerController.Local == null ||
+                ((Vector2)PlayerController.Local.transform.position - (Vector2)transform.position).sqrMagnitude <= 16f * 16f;
+            if (listenerNear)
+            {
+                GameAudioDirector.PlayFacilityBrownout(false);
+            }
 
             // 1. Initial warning stutter (2 rapid micro-drops)
             for (int i = 0; i < 2; i++)
@@ -70,6 +78,10 @@ namespace TheLastSignal.Juice
 
             // 3. Electrical surge recovery
             SetIntensityMultiplier(1.25f);
+            if (listenerNear)
+            {
+                GameAudioDirector.PlayFacilityBrownout(true);
+            }
             yield return new WaitForSeconds(0.12f);
 
             // 4. Settle back to normal

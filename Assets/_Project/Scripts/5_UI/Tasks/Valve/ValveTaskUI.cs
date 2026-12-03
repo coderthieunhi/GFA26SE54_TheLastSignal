@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -82,6 +83,10 @@ namespace TheLastSignal.UI.Tasks
         private float lastActiveTurnTime = 0f;
         private float previousMouseAngle = 0f;
         private float wheelVisualRotation = 0f;
+        private float lastValveSfxTime = -10f;
+        private bool wasInSafeZone = false;
+        private bool wasOverPressure = false;
+        private AudioClip steamBleedClip;
 
         // Needle rotation angles corresponding to 0 PSI and 100 PSI on GaugeDial
         private const float NeedleMinAngle = 135f;
@@ -124,6 +129,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (proceduralTurnClip != null) { Destroy(proceduralTurnClip); proceduralTurnClip = null; }
             if (proceduralCompleteClip != null) { Destroy(proceduralCompleteClip); proceduralCompleteClip = null; }
+            if (steamBleedClip != null) { Destroy(steamBleedClip); steamBleedClip = null; }
         }
 
         private void Update()
@@ -169,6 +175,18 @@ namespace TheLastSignal.UI.Tasks
             currentPressure = Mathf.Clamp(currentPressure, 0f, 100f);
 
             bool inSafeZone = currentPressure >= minSafePressure && currentPressure <= maxSafePressure;
+            bool overPressure = currentPressure > maxSafePressure;
+
+            if (inSafeZone && !wasInSafeZone)
+            {
+                PlaySteamZoneCue(false);
+            }
+            else if (overPressure && !wasOverPressure)
+            {
+                PlaySteamZoneCue(true);
+            }
+            wasInSafeZone = inSafeZone;
+            wasOverPressure = overPressure;
 
             if (inSafeZone)
             {
@@ -947,32 +965,9 @@ namespace TheLastSignal.UI.Tasks
             }
             AudioClip doneClip = successSfx ?? proceduralCompleteClip ?? CreateValveCompleteTone();
             if (doneClip != null)
+            if (doneClip != null && !AudioListener.pause)
             {
-                if (audioSource != null)
-                {
-                    audioSource.spatialBlend = 0f;
-                    audioSource.pitch = 1.0f;
-                    audioSource.volume = 0.65f;
-                    audioSource.PlayOneShot(doneClip, 0.65f);
-                }
-                else
-                {
-                    AudioListener listener = UnityEngine.Object.FindAnyObjectByType<AudioListener>();
-                    if (listener != null)
-                    {
-                        if (!listener.TryGetComponent(out AudioSource listenerSrc))
-                        {
-                            listenerSrc = listener.gameObject.AddComponent<AudioSource>();
-                        }
-                        if (listenerSrc != null)
-                        {
-                            listenerSrc.spatialBlend = 0f;
-                            listenerSrc.pitch = 1.0f;
-                            listenerSrc.volume = 0.65f;
-                            listenerSrc.PlayOneShot(doneClip, 0.65f);
-                        }
-                    }
-                }
+                ProceduralAudioUtility.PlayUiOneShot(doneClip, 0.72f, 1f);
             }
 
             yield return new WaitForSeconds(0.6f);
@@ -991,6 +986,12 @@ namespace TheLastSignal.UI.Tasks
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
+            wasInSafeZone = false;
+            wasOverPressure = false;
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -1052,14 +1053,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-                audioSource.volume = 0.35f;
-                audioSource.pitch = 1f;
-                audioSource.enabled = true;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -1081,10 +1075,25 @@ namespace TheLastSignal.UI.Tasks
             {
                 proceduralCompleteClip = CreateValveCompleteTone();
             }
+            if (steamBleedClip == null)
+            {
+                steamBleedClip = CreateSteamBleedClip();
+            }
+        }
+
+        private void PlaySteamZoneCue(bool overPressure)
+        {
+            if (steamBleedClip == null || AudioListener.pause) return;
+            ProceduralAudioUtility.PlayUiOneShot(steamBleedClip, overPressure ? 0.34f : 0.24f, overPressure ? 1.25f : 0.85f);
         }
 
         private void PlayValveTurnSound()
         {
+            if (AudioListener.pause) return;
+            float now = Time.unscaledTime;
+            if (now - lastValveSfxTime < 0.065f) return;
+            lastValveSfxTime = now;
+
             EnsureAudioSources();
             if (valveTurnSfx == null)
             {
@@ -1097,35 +1106,8 @@ namespace TheLastSignal.UI.Tasks
             AudioClip clip = valveTurnSfx ?? proceduralTurnClip;
             if (clip == null) return;
 
-            float pitch = UnityEngine.Random.Range(0.96f, 1.04f);
-
-            // 1. Play directly on Panel AudioSource with comfortable tactile volume (0.35)
-            if (audioSource != null)
-            {
-                audioSource.spatialBlend = 0f;
-                audioSource.pitch = pitch;
-                audioSource.volume = 0.35f;
-                audioSource.PlayOneShot(clip, 0.35f);
-            }
-            else
-            {
-                // Fallback only if Panel AudioSource is missing
-                AudioListener listener = UnityEngine.Object.FindAnyObjectByType<AudioListener>();
-                if (listener != null)
-                {
-                    if (!listener.TryGetComponent(out AudioSource listenerSrc))
-                    {
-                        listenerSrc = listener.gameObject.AddComponent<AudioSource>();
-                    }
-                    if (listenerSrc != null)
-                    {
-                        listenerSrc.spatialBlend = 0f;
-                        listenerSrc.pitch = pitch;
-                        listenerSrc.volume = 0.35f;
-                        listenerSrc.PlayOneShot(clip, 0.35f);
-                    }
-                }
-            }
+            float pitch = UnityEngine.Random.Range(0.96f, 1.05f);
+            ProceduralAudioUtility.PlayUiOneShot(clip, 0.45f, pitch);
         }
 
         /// <summary>
@@ -1134,38 +1116,51 @@ namespace TheLastSignal.UI.Tasks
         /// </summary>
         private static AudioClip CreateValveRatchetTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.14f;
+            const int sampleRate = 44100;
+            const float duration = 0.14f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
-            System.Random rng = new System.Random(1337);
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.55f);
 
-                // Rich metallic gear ratchet harmonics:
-                // Heavy body clank (340Hz) + high teeth resonance (860Hz & 1720Hz)
-                float thud = Mathf.Sin(2f * Mathf.PI * 340f * t) * 0.40f;
-                float ring = Mathf.Sin(2f * Mathf.PI * 860f * t) * 0.40f +
-                             Mathf.Sin(2f * Mathf.PI * 1720f * t) * 0.25f;
+                float thud = Mathf.Sin(2f * Mathf.PI * 340f * t) * 0.38f;
+                float ring = Mathf.Sin(2f * Mathf.PI * 860f * t) * 0.36f +
+                             Mathf.Sin(2f * Mathf.PI * 1720f * t) * 0.22f;
 
-                // Sharp initial metallic tooth contact snap (first 10ms)
-                float snap = (t < 0.010f) ? ((float)rng.NextDouble() * 2f - 1f) * 0.45f : 0f;
-
-                data[i] = Mathf.Clamp((thud + ring + snap) * env, -1f, 1f);
+                float snap = (t < 0.010f) ? ProceduralAudioUtility.HashNoise(i, 1337) * 0.35f : 0f;
+                data[i] = (thud + ring + snap) * env;
             }
 
-            AudioClip clip = AudioClip.Create("ValveRatchetClick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ValveRatchetClick", data, sampleRate, 0.002f, 0.02f, 0.78f);
+        }
+
+        private static AudioClip CreateSteamBleedClip()
+        {
+            const int sampleRate = 44100;
+            const float duration = 0.14f;
+            int samples = (int)(sampleRate * duration);
+            float[] data = new float[samples];
+            float lp = 0f;
+
+            for (int i = 0; i < samples; i++)
+            {
+                float progress = (float)i / samples;
+                float env = Mathf.Sin(Mathf.PI * progress);
+                float white = ProceduralAudioUtility.HashNoise(i, 5153);
+                lp = lp * 0.70f + white * 0.30f;
+                data[i] = lp * env * 0.65f;
+            }
+
+            return ProceduralAudioUtility.BuildClip("ValveSteamBleed", data, sampleRate, 0.008f, 0.03f, 0.62f);
         }
 
         private static AudioClip CreateValveCompleteTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.75f;
+            const int sampleRate = 44100;
+            const float duration = 0.75f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
 
@@ -1174,18 +1169,15 @@ namespace TheLastSignal.UI.Tasks
                 float t = (float)i / sampleRate;
                 float env = Mathf.Clamp01((duration - t) / duration);
 
-                // Rich resonant major chord chime (C5 + G5 + C6) with low hydraulic sub-thud
-                float thud = Mathf.Sin(2f * Mathf.PI * 90f * t) * Mathf.Exp(-t * 12f) * 0.45f;
-                float f1 = Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.25f;
-                float f2 = Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.20f;
-                float f3 = Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.15f;
+                float thud = Mathf.Sin(2f * Mathf.PI * 90f * t) * Mathf.Exp(-t * 12f) * 0.42f;
+                float f1 = Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.24f;
+                float f2 = Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.19f;
+                float f3 = Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.14f;
 
-                data[i] = Mathf.Clamp((thud + (f1 + f2 + f3) * env) * 0.95f, -1f, 1f);
+                data[i] = thud + (f1 + f2 + f3) * env;
             }
 
-            AudioClip clip = AudioClip.Create("ValveCompleteHydraulicChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ValveCompleteHydraulicChime", data, sampleRate, 0.005f, 0.06f, 0.80f);
         }
 
         #endregion

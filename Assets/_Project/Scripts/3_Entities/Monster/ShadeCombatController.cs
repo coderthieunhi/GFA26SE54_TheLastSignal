@@ -4,6 +4,7 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Environment.Interactables;
 using TheLastSignal.Entities.Player;
@@ -190,7 +191,9 @@ namespace TheLastSignal.Entities.Monster
 
         private void CheckDebugToggleHotkey()
         {
-#if UNITY_EDITOR || DEBUG
+#if UNITY_EDITOR
+            if (IsNetworkSessionActive) return;
+
             if (RoomLobbyUI.IsLobbyVisible ||
                 PauseMenuUI.IsPaused ||
                 HUDManager.IsAnyGameplayModalOpen ||
@@ -200,8 +203,6 @@ namespace TheLastSignal.Entities.Monster
             {
                 return;
             }
-
-            if (IsNetworkSessionActive && !IsOwner) return;
 
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
@@ -234,16 +235,17 @@ namespace TheLastSignal.Entities.Monster
             Vector2 pos = transform.position;
             bool inSafeLight = SafeLightJunction.IsPositionInSafeZone(pos, out float safeDebuff);
             bool inSubstationLight = ContestedPowerSubstation.IsPositionInPoweredZone(pos, out float substationDebuff);
+            bool inDroneUvFlash = DroneController.IsFlashBurstHittingPosition(pos, out float droneUvDebuff);
             bool inSceneLight = LightingController.Current != null
                 ? LightingController.Current.IsLit(pos)
                 : LightingController.EvaluateSceneLightSources(pos);
 
-            isInStrongLight = inSafeLight || inSubstationLight;
+            isInStrongLight = inSafeLight || inSubstationLight || inDroneUvFlash;
             isExposedToLight = isInStrongLight || inSceneLight;
 
             if (isInStrongLight)
             {
-                float strongDebuff = Mathf.Min(0.60f, Mathf.Min(safeDebuff, substationDebuff));
+                float strongDebuff = Mathf.Min(0.60f, Mathf.Min(safeDebuff, Mathf.Min(substationDebuff, droneUvDebuff)));
                 playerController.SpeedMultiplier = Mathf.Clamp(strongDebuff, 0.35f, 0.65f);
             }
             else if (isExposedToLight)
@@ -349,6 +351,8 @@ namespace TheLastSignal.Entities.Monster
         [ServerRpc]
         private void PerformClawSlashServerRpc(Vector2 origin, Vector2 aimDir)
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+
             if (playerController == null || !playerController.IsMonster || IsStunned || (playerHealth != null && !playerHealth.IsAlive))
             {
                 Debug.LogWarning("[ShadeCombatController] Server rejected Claw Slash: Shade is stunned, dead, or not Monster.");
@@ -363,18 +367,69 @@ namespace TheLastSignal.Entities.Monster
 
             serverNextSlashTime = Time.time + slashCooldown;
             Vector2 authoritativeOrigin = transform.position;
-            if ((origin - authoritativeOrigin).sqrMagnitude > 2.25f)
+            if (float.IsNaN(origin.x) || float.IsNaN(origin.y) || float.IsInfinity(origin.x) || float.IsInfinity(origin.y) ||
+                (origin - authoritativeOrigin).sqrMagnitude > 2.25f)
             {
                 origin = authoritativeOrigin;
             }
 
+            if (float.IsNaN(aimDir.x) || float.IsNaN(aimDir.y) || float.IsInfinity(aimDir.x) || float.IsInfinity(aimDir.y) ||
+                aimDir.sqrMagnitude < 0.0001f)
+            {
+                aimDir = playerController.FacingDirection.sqrMagnitude > 0.001f ? playerController.FacingDirection.normalized : Vector2.down;
+            }
+            else
+            {
+                aimDir.Normalize();
+            }
+
             ResolveClawSlashHit(origin, aimDir);
+        }
+
+        private bool IsSlashOccluded(Vector2 from, Vector2 to)
+        {
+            if ((to - from).sqrMagnitude < 0.04f) return false;
+            RaycastHit2D[] blockers = Physics2D.LinecastAll(from, to, obstacleLayer);
+            for (int i = 0; i < blockers.Length; i++)
+            {
+                Collider2D col = blockers[i].collider;
+                if (col == null || col.isTrigger || col.gameObject == gameObject) continue;
+                if (col.GetComponent<PlayerController>() != null || col.GetComponentInParent<PlayerController>() != null) continue;
+
+                DoorController door = col.GetComponentInParent<DoorController>();
+                if (door != null)
+                {
+                    if (!door.IsOpen) return true;
+                    continue;
+                }
+
+                return true;
+            }
+            return false;
+        }
+
+        private void SendTargetHitImpulse(PlayerController targetPc, Vector2 hitDir, float force, float staggerDuration, float slowMultiplier)
+        {
+            if (targetPc == null) return;
+            if (IsNetworkSessionActive && targetPc.IsSpawned && !targetPc.IsOwner)
+            {
+                var rpcParams = new ClientRpcParams
+                {
+                    Send = new ClientRpcSendParams { TargetClientIds = new[] { targetPc.OwnerClientId } }
+                };
+                targetPc.ApplyHitImpulseClientRpc(hitDir, force, staggerDuration, slowMultiplier, rpcParams);
+            }
+            else
+            {
+                targetPc.ApplyHitImpulse(hitDir, force, staggerDuration, slowMultiplier);
+            }
         }
 
         private void ResolveClawSlashHit(Vector2 origin, Vector2 aimDir)
         {
             Vector2 attackCenter = origin + (aimDir * (slashRange * 0.55f));
             Collider2D[] hits = Physics2D.OverlapCircleAll(attackCenter, slashRange * 0.65f);
+            var hitTargets = new System.Collections.Generic.HashSet<PlayerHealth>();
 
             bool hitAnySurvivor = false;
             for (int i = 0; i < hits.Length; i++)
@@ -382,16 +437,17 @@ namespace TheLastSignal.Entities.Monster
                 Collider2D col = hits[i];
                 if (col.gameObject == gameObject) continue;
 
-                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>();
-                if (targetHealth == null)
-                {
-                    targetHealth = col.GetComponentInParent<PlayerHealth>();
-                }
+                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
 
-                if (targetHealth != null && !targetHealth.IsDead && !targetHealth.IsEscaped)
+                if (targetHealth != null && !targetHealth.IsDead && !targetHealth.IsEscaped && hitTargets.Add(targetHealth))
                 {
                     // Ignore fellow monster
                     if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster)
+                    {
+                        continue;
+                    }
+
+                    if (IsSlashOccluded(origin, targetHealth.transform.position))
                     {
                         continue;
                     }
@@ -408,7 +464,7 @@ namespace TheLastSignal.Entities.Monster
                         // Apply visceral hit impulse and stagger slow to Survivor
                         if (targetHealth.TryGetComponent(out PlayerController targetPc))
                         {
-                            targetPc.ApplyHitImpulse(hitDir, force: 3.2f, staggerDuration: 0.25f, slowMultiplier: 0.35f);
+                            SendTargetHitImpulse(targetPc, hitDir, force: 3.2f, staggerDuration: 0.25f, slowMultiplier: 0.35f);
                         }
                     }
                     else if (targetHealth.IsDowned)
@@ -420,10 +476,25 @@ namespace TheLastSignal.Entities.Monster
                         // Apply small jolt to downed player
                         if (targetHealth.TryGetComponent(out PlayerController targetPc))
                         {
-                            targetPc.ApplyHitImpulse(hitDir, force: 1.5f, staggerDuration: 0.15f, slowMultiplier: 0.1f);
+                            SendTargetHitImpulse(targetPc, hitDir, force: 1.5f, staggerDuration: 0.15f, slowMultiplier: 0.1f);
                         }
                     }
                 }
+            }
+
+            // Counter-play: The Shade can slash an airborne/deployed Recon Drone to jam it and force recall
+            var hitDrones = new System.Collections.Generic.HashSet<DroneController>();
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider2D col = hits[i];
+                if (col == null || col.gameObject == gameObject) continue;
+                DroneController drone = col.GetComponent<DroneController>() ?? col.GetComponentInParent<DroneController>();
+                if (drone == null || !hitDrones.Add(drone)) continue;
+                if ((!drone.IsFlightActive && drone.IsAtDockStation) || drone.IsJammed) continue;
+                if (IsSlashOccluded(origin, drone.transform.position)) continue;
+
+                drone.ApplyShadeJam();
+                hitAnySurvivor = true;
             }
 
             // Broadcast visual and sound effect to all clients
@@ -508,12 +579,15 @@ namespace TheLastSignal.Entities.Monster
             }
 
             float actualDist = minDist < dashDistance ? Mathf.Max(0.2f, minDist - 0.1f) : dashDistance;
-            return startPos + (dashDir * actualDist);
+            Vector2 candidateEnd = startPos + (dashDir * actualDist);
+            return TheLastSignal.Systems.Monster.ShadeNavMeshWorld.ClampDashBeforeAirlock(startPos, candidateEnd, 0.30f);
         }
 
         [ServerRpc]
         private void PerformShadowDashServerRpc(Vector2 startPos, Vector2 dashDir)
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+
             if (playerController == null || !playerController.IsMonster || IsStunned || (playerHealth != null && !playerHealth.IsAlive))
             {
                 Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: Shade is stunned, dead, or not Monster.");
@@ -526,11 +600,31 @@ namespace TheLastSignal.Entities.Monster
                 return;
             }
 
-            serverNextDashTime = Time.time + dashCooldown;
             Vector2 authoritativeStart = transform.position;
-            if ((startPos - authoritativeStart).sqrMagnitude > 2.25f)
+            bool serverInStrongLight = SafeLightJunction.IsPositionInSafeZone(authoritativeStart, out _)
+                || ContestedPowerSubstation.IsPositionInPoweredZone(authoritativeStart, out _)
+                || DroneController.IsFlashBurstHittingPosition(authoritativeStart, out _);
+            if (serverInStrongLight)
+            {
+                Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: Shade is suppressed in strong light.");
+                return;
+            }
+
+            serverNextDashTime = Time.time + dashCooldown;
+            if (float.IsNaN(startPos.x) || float.IsNaN(startPos.y) || float.IsInfinity(startPos.x) || float.IsInfinity(startPos.y) ||
+                (startPos - authoritativeStart).sqrMagnitude > 2.25f)
             {
                 startPos = authoritativeStart;
+            }
+
+            if (float.IsNaN(dashDir.x) || float.IsNaN(dashDir.y) || float.IsInfinity(dashDir.x) || float.IsInfinity(dashDir.y) ||
+                dashDir.sqrMagnitude < 0.0001f)
+            {
+                dashDir = playerController.FacingDirection.sqrMagnitude > 0.001f ? playerController.FacingDirection.normalized : Vector2.down;
+            }
+            else
+            {
+                dashDir.Normalize();
             }
 
             Vector2 targetPos = ComputeDashTargetPos(startPos, dashDir);
@@ -559,13 +653,14 @@ namespace TheLastSignal.Entities.Monster
         private void ApplyDashLandingShockwave(Vector2 landingPos, Vector2 dashDir)
         {
             Collider2D[] colliders = Physics2D.OverlapCircleAll(landingPos, 0.95f);
+            var hitTargets = new System.Collections.Generic.HashSet<PlayerHealth>();
             for (int i = 0; i < colliders.Length; i++)
             {
                 Collider2D col = colliders[i];
                 if (col.gameObject == gameObject) continue;
 
                 PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
-                if (targetHealth != null && !targetHealth.IsDead && !targetHealth.IsEscaped)
+                if (targetHealth != null && !targetHealth.IsDead && !targetHealth.IsEscaped && hitTargets.Add(targetHealth))
                 {
                     if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster)
                     {
@@ -577,7 +672,7 @@ namespace TheLastSignal.Entities.Monster
 
                     if (targetHealth.TryGetComponent(out PlayerController targetPc))
                     {
-                        targetPc.ApplyHitImpulse(pushDir, force: 2.8f, staggerDuration: 0.35f, slowMultiplier: 0.40f);
+                        SendTargetHitImpulse(targetPc, pushDir, force: 2.8f, staggerDuration: 0.35f, slowMultiplier: 0.40f);
                         Debug.Log($"<color=red>[The Shade]</color> Shadow Dash Landing Shockwave pushed & staggered Survivor {targetHealth.name}!");
                     }
                 }

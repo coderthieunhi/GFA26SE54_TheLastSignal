@@ -13,7 +13,7 @@ namespace TheLastSignal.Systems.Comms
     {
         public const int SampleRate = 16000;
         public const int ChunkSize = 960; // 60ms chunks at 16kHz
-        private const float NoiseGateThreshold = 0.004f;
+        private const float NoiseGateThreshold = 0.025f;
 
         private string selectedDevice = null;
         private AudioClip recordingClip = null;
@@ -23,6 +23,9 @@ namespace TheLastSignal.Systems.Comms
         private float currentVoiceLevel = 0f;
 
         private readonly float[] sampleBuffer = new float[SampleRate]; // Up to 1s capacity to survive frame hitches
+        private readonly float[] chunkScratch = new float[ChunkSize];
+        private float[] readScratch = new float[ChunkSize * 4];
+        private float[] wrapScratch = new float[ChunkSize * 2];
         private int bufferedSampleCount = 0;
 
         public bool IsHardwareAvailable => isInitialized;
@@ -37,10 +40,10 @@ namespace TheLastSignal.Systems.Comms
 
         public VoiceRecorder()
         {
-            InitializeMicrophone();
+            CheckHardwareAvailability();
         }
 
-        private void InitializeMicrophone()
+        private void CheckHardwareAvailability()
         {
             if (Microphone.devices == null || Microphone.devices.Length == 0)
             {
@@ -50,15 +53,17 @@ namespace TheLastSignal.Systems.Comms
             }
 
             selectedDevice = Microphone.devices[0];
-            // Start 1-second circular buffer. Keeping it running eliminates OS driver latency on PTT press.
+            isInitialized = true;
+        }
+
+        private bool EnsureCaptureStarted()
+        {
+            if (!isInitialized || string.IsNullOrEmpty(selectedDevice)) return false;
+            if (recordingClip != null && Microphone.IsRecording(selectedDevice)) return true;
+
             recordingClip = Microphone.Start(selectedDevice, true, 1, SampleRate);
             lastSamplePosition = Microphone.GetPosition(selectedDevice);
-            isInitialized = recordingClip != null;
-
-            if (isInitialized)
-            {
-                Debug.Log($"<color=cyan>[VoiceRecorder]</color> Initialized microphone '{selectedDevice}' at {SampleRate}Hz.");
-            }
+            return recordingClip != null;
         }
 
         /// <summary>
@@ -67,12 +72,26 @@ namespace TheLastSignal.Systems.Comms
         /// <param name="allowTransmit">Set to false if player is The Shade or comms are blocked.</param>
         public void Update(bool allowTransmit)
         {
-            if (!isInitialized || recordingClip == null) return;
+            if (!isInitialized) return;
 
             // 1. Read Push-to-Talk input (V Key)
             bool pttPressed = Keyboard.current != null && Keyboard.current.vKey.isPressed;
 
             isPushToTalkActive = pttPressed && allowTransmit;
+            if (!isPushToTalkActive && recordingClip == null)
+            {
+                bufferedSampleCount = 0;
+                currentVoiceLevel = 0f;
+                return;
+            }
+
+            if (isPushToTalkActive && !EnsureCaptureStarted())
+            {
+                isPushToTalkActive = false;
+                return;
+            }
+
+            if (recordingClip == null) return;
 
             int currentSamplePos = Microphone.GetPosition(selectedDevice);
             if (currentSamplePos < 0) return;
@@ -95,23 +114,36 @@ namespace TheLastSignal.Systems.Comms
                 return;
             }
 
-            // Read available samples from circular clip
-            float[] temp = new float[samplesAvailable];
+            // Read available samples from circular clip without per-frame GC spikes
+            if (readScratch.Length < samplesAvailable) readScratch = new float[samplesAvailable];
             if (lastSamplePosition + samplesAvailable <= SampleRate)
             {
-                recordingClip.GetData(temp, lastSamplePosition);
+                if (readScratch.Length == samplesAvailable)
+                {
+                    recordingClip.GetData(readScratch, lastSamplePosition);
+                }
+                else
+                {
+                    if (wrapScratch.Length != samplesAvailable) wrapScratch = new float[samplesAvailable];
+                    recordingClip.GetData(wrapScratch, lastSamplePosition);
+                    Array.Copy(wrapScratch, 0, readScratch, 0, samplesAvailable);
+                }
             }
             else
             {
                 // Wrap-around read
                 int part1 = SampleRate - lastSamplePosition;
                 int part2 = samplesAvailable - part1;
-                float[] temp1 = new float[part1];
-                float[] temp2 = new float[part2];
-                recordingClip.GetData(temp1, lastSamplePosition);
-                recordingClip.GetData(temp2, 0);
-                Array.Copy(temp1, 0, temp, 0, part1);
-                Array.Copy(temp2, 0, temp, part1, part2);
+                if (wrapScratch.Length != part1) wrapScratch = new float[part1];
+                recordingClip.GetData(wrapScratch, lastSamplePosition);
+                Array.Copy(wrapScratch, 0, readScratch, 0, part1);
+
+                if (part2 > 0)
+                {
+                    float[] part2Buf = new float[part2];
+                    recordingClip.GetData(part2Buf, 0);
+                    Array.Copy(part2Buf, 0, readScratch, part1, part2);
+                }
             }
 
             lastSamplePosition = currentSamplePos;
@@ -122,7 +154,7 @@ namespace TheLastSignal.Systems.Comms
                 int copyCount = Math.Min(samplesAvailable, sampleBuffer.Length - bufferedSampleCount);
                 if (copyCount > 0)
                 {
-                    Array.Copy(temp, 0, sampleBuffer, bufferedSampleCount, copyCount);
+                    Array.Copy(readScratch, 0, sampleBuffer, bufferedSampleCount, copyCount);
                     bufferedSampleCount += copyCount;
                 }
             }
@@ -130,8 +162,7 @@ namespace TheLastSignal.Systems.Comms
             // Dispatch full chunks of ChunkSize (60ms)
             while (bufferedSampleCount >= ChunkSize)
             {
-                float[] chunk = new float[ChunkSize];
-                Array.Copy(sampleBuffer, 0, chunk, 0, ChunkSize);
+                Array.Copy(sampleBuffer, 0, chunkScratch, 0, ChunkSize);
 
                 // Shift remaining samples down cleanly
                 bufferedSampleCount -= ChunkSize;
@@ -140,13 +171,13 @@ namespace TheLastSignal.Systems.Comms
                     Array.Copy(sampleBuffer, ChunkSize, sampleBuffer, 0, bufferedSampleCount);
                 }
 
-                float rms = VoiceAudioSynthesizer.CalculateRms(chunk, ChunkSize);
+                float rms = VoiceAudioSynthesizer.CalculateRms(chunkScratch, ChunkSize);
                 currentVoiceLevel = rms;
 
                 // Send chunk if above noise gate
                 if (rms >= NoiseGateThreshold)
                 {
-                    byte[] pcmData = VoiceAudioSynthesizer.FloatToPcm16(chunk, ChunkSize);
+                    byte[] pcmData = VoiceAudioSynthesizer.FloatToPcm16(chunkScratch, ChunkSize);
                     OnVoiceChunkReady?.Invoke(pcmData, ChunkSize, SampleRate, rms);
                 }
             }

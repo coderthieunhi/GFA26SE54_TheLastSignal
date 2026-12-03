@@ -64,7 +64,6 @@ namespace TheLastSignal.UI
                 HUDManager.IsAnyGameplayModalOpen ||
                 SurvivorChatUI.IsTyping ||
                 DroneController.IsLocalOperatorFlying ||
-                localPlayer.IsMonster ||
                 (PlayerHealth.Local != null && !PlayerHealth.Local.IsAlive) ||
                 !localPlayer.ControlEnabled ||
                 localPlayer.IsMovementLocked ||
@@ -102,7 +101,7 @@ namespace TheLastSignal.UI
                         }
                     }
 
-                    if (string.IsNullOrEmpty(prompt) && GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.Gameplay)
+                    if (string.IsNullOrEmpty(prompt) && !localPlayer.IsMonster && GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.Gameplay)
                     {
                         var reactor = hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>()
                             ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor;

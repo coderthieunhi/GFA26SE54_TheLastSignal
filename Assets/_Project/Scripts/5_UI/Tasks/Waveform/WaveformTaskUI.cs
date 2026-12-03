@@ -2,6 +2,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -278,11 +279,13 @@ namespace TheLastSignal.UI.Tasks
             }
 
             // Start looping radio static sound
+            lastTuneTickTime = -10f;
+            wasInLockZone = false;
             if (staticAudioSource != null && radioStaticClip != null)
             {
                 staticAudioSource.clip = radioStaticClip;
                 staticAudioSource.loop = true;
-                staticAudioSource.volume = 0.30f;
+                staticAudioSource.volume = 0.28f;
                 staticAudioSource.Play();
             }
         }
@@ -290,6 +293,7 @@ namespace TheLastSignal.UI.Tasks
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            wasInLockZone = false;
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -302,6 +306,10 @@ namespace TheLastSignal.UI.Tasks
             if (staticAudioSource != null)
             {
                 staticAudioSource.Stop();
+            }
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.Stop();
             }
 
             if (rootPanel != null)
@@ -355,6 +363,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 if (frequencySlider != null) frequencySlider.SetValueWithoutNotify(playerFrequency);
                 if (amplitudeSlider != null) amplitudeSlider.SetValueWithoutNotify(playerAmplitude);
+                PlayThrottledTuneTick();
                 ApplyValuesToWaveform();
             }
         }
@@ -381,6 +390,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (isFinished) return;
             playerFrequency = val;
+            PlayThrottledTuneTick();
             ApplyValuesToWaveform();
         }
 
@@ -388,6 +398,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (isFinished) return;
             playerAmplitude = val;
+            PlayThrottledTuneTick();
             ApplyValuesToWaveform();
         }
 
@@ -434,6 +445,11 @@ namespace TheLastSignal.UI.Tasks
 
             // Lock tolerance window: Frequency within ~0.24 kHz, Amplitude within ~0.10 V
             bool inLockZone = (fDiff <= 0.24f) && (aDiff <= 0.10f);
+            if (inLockZone && !wasInLockZone && tickClip != null && !AudioListener.pause)
+            {
+                ProceduralAudioUtility.PlayUiOneShot(tickClip, 0.42f, 1.32f);
+            }
+            wasInLockZone = inLockZone;
 
             if (inLockZone)
             {
@@ -569,6 +585,9 @@ namespace TheLastSignal.UI.Tasks
 
         #region Audio Synthesis
 
+        private float lastTuneTickTime = -10f;
+        private bool wasInLockZone = false;
+
         private void EnsureAudioSources()
         {
             AudioSource[] sources = GetComponents<AudioSource>();
@@ -590,8 +609,8 @@ namespace TheLastSignal.UI.Tasks
                 staticAudioSource = gameObject.AddComponent<AudioSource>();
             }
 
-            sfxAudioSource.playOnAwake = false;
-            staticAudioSource.playOnAwake = false;
+            ProceduralAudioUtility.Configure2DSource(sfxAudioSource, false);
+            ProceduralAudioUtility.Configure2DSource(staticAudioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -612,11 +631,20 @@ namespace TheLastSignal.UI.Tasks
             }
         }
 
+        private void PlayThrottledTuneTick()
+        {
+            if (tickClip == null || AudioListener.pause) return;
+            float now = Time.unscaledTime;
+            if (now - lastTuneTickTime < 0.065f) return;
+            lastTuneTickTime = now;
+            ProceduralAudioUtility.PlayUiOneShot(tickClip, 0.24f, UnityEngine.Random.Range(0.95f, 1.06f));
+        }
+
         private void PlayTickSound()
         {
-            if (sfxAudioSource != null && tickClip != null)
+            if (tickClip != null && !AudioListener.pause)
             {
-                sfxAudioSource.PlayOneShot(tickClip, 0.4f);
+                ProceduralAudioUtility.PlayUiOneShot(tickClip, 0.36f, 1f);
             }
         }
 
@@ -624,25 +652,27 @@ namespace TheLastSignal.UI.Tasks
         {
             if (sfxAudioSource != null && lockSuccessClip != null)
             {
-                sfxAudioSource.PlayOneShot(lockSuccessClip, 0.8f);
+                sfxAudioSource.PlayOneShot(lockSuccessClip, 0.78f);
             }
         }
 
         private static AudioClip CreateRadioNoiseClip()
         {
-            int sampleRate = 22050;
-            float duration = 1.5f;
+            const int sampleRate = 22050;
+            const float duration = 1.5f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
-            System.Random rand = new System.Random(1337);
             float lastVal = 0f;
 
             for (int i = 0; i < samples; i++)
             {
-                float white = (float)(rand.NextDouble() * 2.0 - 1.0);
-                lastVal = (lastVal * 0.72f) + (white * 0.28f);
-                data[i] = lastVal * 0.35f;
+                float white = ProceduralAudioUtility.HashNoise(i, 1337);
+                lastVal = (lastVal * 0.74f) + (white * 0.26f);
+                data[i] = lastVal * 0.38f;
             }
+
+            ProceduralAudioUtility.CrossfadeLoopSeams(data, 1536);
+            ProceduralAudioUtility.NormalizePeak(data, 0.45f);
 
             AudioClip clip = AudioClip.Create("RadioNoiseLoop", samples, 1, sampleRate, false);
             clip.SetData(data, 0);
@@ -651,30 +681,28 @@ namespace TheLastSignal.UI.Tasks
 
         private static AudioClip CreateChimeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.65f;
+            const int sampleRate = 44100;
+            const float duration = 0.65f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = Mathf.Clamp01((duration - t) / duration);
-                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.20f) * env;
+                float env = 1f - Mathf.Pow(t / duration, 0.8f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.25f +
+                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.25f +
+                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.23f +
+                           Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.16f) * env;
             }
 
-            AudioClip clip = AudioClip.Create("WaveLockChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("WaveLockChime", data, sampleRate, 0.005f, 0.055f, 0.80f);
         }
 
         private static AudioClip CreateTickClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.04f;
+            const int sampleRate = 44100;
+            const float duration = 0.04f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
 
@@ -685,9 +713,7 @@ namespace TheLastSignal.UI.Tasks
                 data[i] = Mathf.Sin(2f * Mathf.PI * 1400f * t) * 0.35f * env;
             }
 
-            AudioClip clip = AudioClip.Create("TunerTick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("TunerTick", data, sampleRate, 0.002f, 0.008f, 0.65f);
         }
 
         #endregion

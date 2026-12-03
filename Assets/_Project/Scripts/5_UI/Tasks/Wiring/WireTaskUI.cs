@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -1483,9 +1484,10 @@ namespace TheLastSignal.UI.Tasks
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
                 "<color=#00FF7F><b>>>> ĐIỆN ÁP HỆ THỐNG ỔN ĐỊNH // ĐÃ KHÓA RƠ-LE <<<</b></color>",
                 "<color=#00FF7F><b>>>> SYSTEM VOLTAGE NOMINAL // CIRCUIT RELAYS LOCKED <<<</b></color>"));
-            PlaySfx(taskCompletedSfx ?? proceduralCompleteClip);
+            yield return new WaitForSeconds(0.12f);
+            PlaySfx(taskCompletedSfx ?? proceduralCompleteClip, 0.78f);
 
-            yield return new WaitForSeconds(0.9f);
+            yield return new WaitForSeconds(0.8f);
 
             // Notify station
             if (activeTaskLocation != null)
@@ -1503,6 +1505,10 @@ namespace TheLastSignal.UI.Tasks
         {
             StopAllCoroutines();
             isFaultLocked = false;
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             // Clean up any in-progress dragged wire if interrupted mid-drag (ESC / Downed)
             foreach (var lp in leftPoints)
@@ -1545,10 +1551,7 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
 
             if (proceduralConnectClip == null)
             {
@@ -1569,21 +1572,52 @@ namespace TheLastSignal.UI.Tasks
             {
                 proceduralMismatchClip = CreateMismatchTone();
             }
+
+            if (proceduralDragClip == null)
+            {
+                proceduralDragClip = CreateTone(420f, 0.045f, 0.25f);
+            }
         }
 
-        private void PlaySfx(AudioClip clip)
+        private AudioClip proceduralDragClip;
+
+        public void PlayDragStartSfx()
+        {
+            if (proceduralDragClip != null && !AudioListener.pause)
+            {
+                ProceduralAudioUtility.PlayUiOneShot(proceduralDragClip, 0.30f, 1.05f);
+            }
+        }
+
+        public void PlaySocketHoverSfx(bool compatible)
+        {
+            if (proceduralDragClip != null && !AudioListener.pause)
+            {
+                ProceduralAudioUtility.PlayUiOneShot(proceduralDragClip, 0.20f, compatible ? 1.35f : 0.72f);
+            }
+        }
+
+        public void PlaySnapBackSfx()
+        {
+            if (proceduralDragClip != null && !AudioListener.pause)
+            {
+                ProceduralAudioUtility.PlayUiOneShot(proceduralDragClip, 0.24f, 0.78f);
+            }
+        }
+
+        private void PlaySfx(AudioClip clip, float volume = 0.75f)
         {
             if (audioSource == null) return;
             AudioClip target = clip ?? proceduralConnectClip;
             if (target != null)
             {
-                audioSource.PlayOneShot(target);
+                audioSource.PlayOneShot(target, volume);
             }
         }
 
-        private static AudioClip CreateTone(float frequency, float duration, float volume = 0.5f)
+        private static AudioClip CreateTone(float frequency, float duration, float volume = 0.45f)
         {
-            int sampleRate = 44100;
+            const int sampleRate = 44100;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
@@ -1594,66 +1628,60 @@ namespace TheLastSignal.UI.Tasks
                 else if (t > duration - 0.04f) envelope = (duration - t) / 0.04f;
                 data[i] = Mathf.Sin(2f * Mathf.PI * frequency * t) * volume * envelope;
             }
-            AudioClip clip = AudioClip.Create($"WireTone_{frequency}", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip($"WireTone_{frequency:F0}", data, sampleRate, 0.003f, 0.02f, 0.75f);
         }
 
         private static AudioClip CreateChimeTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.6f;
+            const int sampleRate = 44100;
+            const float duration = 0.6f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = Mathf.Clamp01((duration - t) / duration);
-                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.35f +
-                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.35f +
-                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.35f) * env;
+                float env = 1f - Mathf.Pow(t / duration, 0.8f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.28f +
+                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.26f +
+                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.24f) * env;
             }
-            AudioClip clip = AudioClip.Create("WiringCompleteChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("WiringCompleteChime", data, sampleRate, 0.005f, 0.055f, 0.80f);
         }
 
         private static AudioClip CreateOverloadTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.45f;
+            const int sampleRate = 44100;
+            const float duration = 0.45f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
+            float phase = 0f;
             for (int i = 0; i < samples; i++)
             {
-                float t = (float)i / sampleRate;
-                float env = Mathf.Clamp01((duration - t) / duration);
-                float freq = Mathf.Lerp(180f, 42f, t / duration);
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * freq * t)) * 0.4f;
-                float noise = (Random.value * 2f - 1f) * 0.35f;
-                data[i] = Mathf.Clamp((wave + noise) * env * 0.75f, -1f, 1f);
+                float progress = (float)i / samples;
+                float env = 1f - progress;
+                float freq = Mathf.Lerp(180f, 48f, progress);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
+                float wave = ProceduralAudioUtility.SoftSquare(phase) * 0.42f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 9203) * 0.26f;
+                data[i] = (wave + noise) * env * 0.75f;
             }
-            AudioClip clip = AudioClip.Create("WireOverloadTone", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("WireOverloadTone", data, sampleRate, 0.005f, 0.05f, 0.76f);
         }
 
         private static AudioClip CreateMismatchTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.15f;
+            const int sampleRate = 44100;
+            const float duration = 0.16f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Sin(Mathf.PI * (t / duration));
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 160f * t)) * 0.3f;
+                float wave = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 160f * t) * 0.34f;
                 data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create("WireMismatchTone", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("WireMismatchTone", data, sampleRate, 0.004f, 0.025f, 0.68f);
         }
 
         #endregion

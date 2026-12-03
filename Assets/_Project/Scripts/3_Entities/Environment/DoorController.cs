@@ -33,6 +33,13 @@ namespace TheLastSignal.Entities.Environment
     {
         private static readonly Dictionary<string, DoorController> doorRegistry = new Dictionary<string, DoorController>();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetDoorRegistry()
+        {
+            doorRegistry.Clear();
+            lastGlobalDoorAudioTime = -10f;
+        }
+
         public static DoorController GetDoor(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
@@ -75,6 +82,7 @@ namespace TheLastSignal.Entities.Environment
         private static Sprite sharedVaporSprite;
         private static AudioClip sharedOpenClip;
         private static AudioClip sharedCloseClip;
+        private static float lastGlobalDoorAudioTime = -10f;
 
         public event System.Action<DoorState> OnStateChanged;
 
@@ -85,6 +93,7 @@ namespace TheLastSignal.Entities.Environment
             get => doorName;
             set => doorName = value;
         }
+        public string DisplayName => DisplayDoorName;
 
         private string DisplayDoorName => string.IsNullOrEmpty(doorName)
             ? TheLastSignal.Core.GameLocalization.Text("Cửa", "Door")
@@ -97,6 +106,7 @@ namespace TheLastSignal.Entities.Environment
 
         public bool IsNodeBControlledDoor =>
             controlledByNodeBOnly ||
+            doorName == "Door_Airlock_South" ||
             doorName == "Door_CargoHold_North" ||
             doorName == "Door_MessHall" ||
             doorName == "Door_VentShaft";
@@ -318,6 +328,32 @@ namespace TheLastSignal.Entities.Environment
             return ((Vector2)client.PlayerObject.transform.position - (Vector2)transform.position).sqrMagnitude <= range * range;
         }
 
+        /// <summary>
+        /// Authoritatively toggles a manual door when triggered remotely by the Recon Drone.
+        /// Rejects Node-B locked doors; handles both Netcode and offline single-player cleanly.
+        /// </summary>
+        public bool ServerToggleFromDrone()
+        {
+            if (IsNodeBControlledDoor)
+            {
+                return false;
+            }
+
+            if (IsSpawned)
+            {
+                if (!IsServer) return false;
+                networkState.Value = networkState.Value == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+            }
+            else
+            {
+                localState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+                ApplyState(playFeedback: true);
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
+            }
+
+            return true;
+        }
+
         /// <summary>Host-only direct setter, kept for any future Host-side tooling that needs to force a state.</summary>
         public void SetState(DoorState state)
         {
@@ -355,8 +391,10 @@ namespace TheLastSignal.Entities.Environment
 
         private void HandleNetworkStateChanged(DoorState previous, DoorState current)
         {
-            ApplyState(playFeedback: previous != current);
-            if (IsSpawned && previous != current)
+            bool isLiveGameplay = TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying;
+            bool feedback = previous != current && isLiveGameplay;
+            ApplyState(playFeedback: feedback);
+            if (IsSpawned && feedback)
             {
                 TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
             }
@@ -376,11 +414,7 @@ namespace TheLastSignal.Entities.Environment
                 }
             }
 
-            audioSource.playOnAwake = false;
-            audioSource.spatialBlend = 0.7f;
-            audioSource.minDistance = 2f;
-            audioSource.maxDistance = 14f;
-            audioSource.rolloffMode = AudioRolloffMode.Linear;
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(audioSource, 2f, 16f);
 
             if (sharedOpenClip == null) sharedOpenClip = BuildDoorOpenClip();
             if (sharedCloseClip == null) sharedCloseClip = BuildDoorCloseClip();
@@ -425,21 +459,22 @@ namespace TheLastSignal.Entities.Environment
             const float duration = 0.32f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
-            System.Random rng = new System.Random(4107);
+            float pServo = 0f;
+            float lp = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float latch = t < 0.045f ? Mathf.Sin(2f * Mathf.PI * 240f * t) * Mathf.Exp(-t * 55f) * 0.45f : 0f;
                 float hissEnv = Mathf.Clamp01(t / 0.03f) * Mathf.Exp(-Mathf.Max(0f, t - 0.02f) * 7.5f);
-                float hiss = (float)(rng.NextDouble() * 2.0 - 1.0) * hissEnv * 0.24f;
-                float servo = Mathf.Sin(2f * Mathf.PI * (110f + t * 140f) * t) * Mathf.Exp(-t * 9f) * 0.14f;
-                data[i] = Mathf.Clamp(latch + hiss + servo, -0.8f, 0.8f);
+                lp = lp * 0.65f + TheLastSignal.Core.Audio.ProceduralAudioUtility.HashNoise(i, 4107u) * 0.35f;
+                float hiss = lp * hissEnv * 0.24f;
+                pServo += 2f * Mathf.PI * (110f + t * 140f) / sampleRate;
+                float servo = Mathf.Sin(pServo) * Mathf.Exp(-t * 9f) * 0.14f;
+                data[i] = latch + hiss + servo;
             }
 
-            AudioClip clip = AudioClip.Create("DoorOpenSFX", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip("DoorOpenSFX", data, sampleRate, 0.004f, 0.02f, 0.78f);
         }
 
         private static AudioClip BuildDoorCloseClip()
@@ -448,22 +483,21 @@ namespace TheLastSignal.Entities.Environment
             const float duration = 0.28f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
-            System.Random rng = new System.Random(8219);
+            float lp = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float slide = (float)(rng.NextDouble() * 2.0 - 1.0) * Mathf.Exp(-t * 14f) * 0.14f;
+                lp = lp * 0.68f + TheLastSignal.Core.Audio.ProceduralAudioUtility.HashNoise(i, 8219u) * 0.32f;
+                float slide = lp * Mathf.Exp(-t * 14f) * 0.16f;
                 float slamT = Mathf.Max(0f, t - 0.055f);
                 float slam = t >= 0.055f
                     ? (Mathf.Sin(2f * Mathf.PI * 82f * slamT) * 0.55f + Mathf.Sin(2f * Mathf.PI * 195f * slamT) * 0.25f) * Mathf.Exp(-slamT * 24f)
                     : 0f;
-                data[i] = Mathf.Clamp(slide + slam, -0.85f, 0.85f);
+                data[i] = slide + slam;
             }
 
-            AudioClip clip = AudioClip.Create("DoorCloseSFX", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip("DoorCloseSFX", data, sampleRate, 0.004f, 0.015f, 0.80f);
         }
 
         private void PushOverlappingActorsOutOfDoorway()
@@ -477,10 +511,16 @@ namespace TheLastSignal.Entities.Environment
             {
                 Collider2D hit = hits[i];
                 if (hit == null || hit == physicalCollider || hit.isTrigger) continue;
-                if (hit.GetComponentInParent<PlayerController>() == null &&
-                    hit.GetComponentInParent<TheLastSignal.Entities.Monster.ShadeAIController>() == null)
+                PlayerController pc = hit.GetComponentInParent<PlayerController>();
+                var ai = hit.GetComponentInParent<TheLastSignal.Entities.Monster.ShadeAIController>();
+                if (pc == null && ai == null)
                 {
                     continue;
+                }
+                if (IsSpawned)
+                {
+                    if (pc != null && !pc.IsOwner) continue;
+                    if (ai != null && !IsServer) continue;
                 }
 
                 Transform root = hit.attachedRigidbody != null ? hit.attachedRigidbody.transform : hit.transform;
@@ -624,10 +664,15 @@ namespace TheLastSignal.Entities.Environment
             {
                 EnsureAudioSetup();
                 AudioClip clip = isOpen ? sharedOpenClip : sharedCloseClip;
-                if (audioSource != null && clip != null)
+                if (clip != null)
                 {
-                    audioSource.pitch = Random.Range(0.96f, 1.04f);
-                    audioSource.PlayOneShot(clip, 0.55f);
+                    bool burstStacked = Time.unscaledTime - lastGlobalDoorAudioTime < 0.05f;
+                    lastGlobalDoorAudioTime = Time.unscaledTime;
+                    if (!burstStacked)
+                    {
+                        TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayWorldOneShot(
+                            clip, transform.position, 0.50f, Random.Range(0.96f, 1.04f), 2.0f, 16.0f);
+                    }
                 }
 
                 if (isOpen)

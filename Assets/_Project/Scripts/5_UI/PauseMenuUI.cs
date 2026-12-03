@@ -72,11 +72,15 @@ namespace TheLastSignal.UI
         private void OnDisable()
         {
             RestoreTimeScale();
+            AudioListener.pause = false;
+            PlayerPrefs.Save();
         }
 
         private void OnDestroy()
         {
             RestoreTimeScale();
+            AudioListener.pause = false;
+            PlayerPrefs.Save();
             if (Instance == this)
             {
                 Instance = null;
@@ -138,6 +142,7 @@ namespace TheLastSignal.UI
             if (!isOnline)
             {
                 Time.timeScale = 0f;
+                AudioListener.pause = true;
             }
 
             if (PlayerController.Local != null)
@@ -175,8 +180,12 @@ namespace TheLastSignal.UI
             }
 
             RestoreTimeScale();
+            AudioListener.pause = false;
+            PlayerPrefs.Save();
 
-            if (restoreControl && PlayerController.Local != null && (GameManager.Instance == null || GameManager.Instance.IsPlaying))
+            if (restoreControl && PlayerController.Local != null &&
+                (GameManager.Instance == null || GameManager.Instance.IsPlaying) &&
+                (!PlayerController.Local.TryGetComponent(out PlayerHealth health) || (!health.IsDead && !health.IsEscaped)))
             {
                 PlayerController.Local.SetControlEnabled(true);
             }
@@ -297,7 +306,10 @@ namespace TheLastSignal.UI
                 float clamped = Mathf.Clamp01(v);
                 AudioListener.volume = clamped;
                 PlayerPrefs.SetFloat(MainMenuBackdropAudio.VolumePrefKey, clamped);
-                PlayerPrefs.Save();
+                if (clamped > 0.01f)
+                {
+                    PlayerPrefs.SetFloat(MainMenuBackdropAudio.UnmutedVolumePrefKey, clamped);
+                }
                 if (volumeValueText != null) volumeValueText.text = $"{Mathf.RoundToInt(clamped * 100f)}%";
             });
 

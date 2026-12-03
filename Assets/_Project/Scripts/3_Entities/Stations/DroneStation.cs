@@ -20,7 +20,7 @@ namespace TheLastSignal.Entities.Stations
         [Header("Clearance & Prompt Settings")]
         [SerializeField] private string authorizedPrompt = "<color=#00FFCC>[E]</color> Pilot Recon Drone";
         [SerializeField] private string restrictedPrompt = "<color=#FF4444>[RESTRICTED]</color> Requires Drone Operator role";
-        [SerializeField] private bool bypassRoleCheckInEditor = true;
+        [SerializeField] private bool bypassRoleCheckInEditor = false;
 
         [Header("Drone Binding")]
         [SerializeField] private DroneController droneController;
@@ -39,21 +39,15 @@ namespace TheLastSignal.Entities.Stations
         private Coroutine alertFlashRoutine;
         private Coroutine terminalPulseRoutine;
         private bool hasInitialDockAligned = false;
+        private float lastDeniedSfxTime = -10f;
 
         private void Awake()
         {
             promptMessage = authorizedPrompt;
 
-            if (audioSource == null)
-            {
-                audioSource = GetComponent<AudioSource>();
-                if (audioSource == null)
-                {
-                    audioSource = gameObject.AddComponent<AudioSource>();
-                    audioSource.playOnAwake = false;
-                    audioSource.spatialBlend = 0.5f;
-                }
-            }
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null) audioSource = gameObject.AddComponent<AudioSource>();
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(audioSource, 2.0f, 16.0f);
 
             FindOrCreateConsoleLight();
             FindOrCreateDockStation();
@@ -178,13 +172,26 @@ namespace TheLastSignal.Entities.Stations
 #endif
                 if (canUse)
                 {
-                    if (droneController != null && droneController.IsReturningToDock)
+                    if (droneController != null)
                     {
-                        Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
-                        float dist = Vector2.Distance(droneController.transform.position, dockP);
+                        string batteryReadout = $"{droneController.CurrentBattery:0}/{droneController.MaxBattery:0}";
+                        if (droneController.IsJammed)
+                        {
+                            return GameLocalization.Text(
+                                $"<color=#FF4444>[NHIỄU TÍN HIỆU: {Mathf.CeilToInt(droneController.JamRemaining)}s]</color> Không thể kết nối Drone ({batteryReadout})",
+                                $"<color=#FF4444>[SIGNAL JAMMED: {Mathf.CeilToInt(droneController.JamRemaining)}s]</color> Drone Uplink Blocked ({batteryReadout})");
+                        }
+                        if (droneController.IsReturningToDock)
+                        {
+                            Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
+                            float dist = Vector2.Distance(droneController.transform.position, dockP);
+                            return GameLocalization.Text(
+                                $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m | Pin {batteryReadout})",
+                                $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m | Bat {batteryReadout})");
+                        }
                         return GameLocalization.Text(
-                            $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)",
-                            $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m)");
+                            $"<color=#00FFCC>[E]</color> Lái Drone Trinh Sát (Pin: {batteryReadout})",
+                            $"<color=#00FFCC>[E]</color> Pilot Recon Drone (Bat: {batteryReadout})");
                     }
                     return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
                 }
@@ -242,10 +249,10 @@ namespace TheLastSignal.Entities.Stations
 
         public override bool CanInteract(PlayerController player)
         {
-            if (player == null) return false;
+            if (player == null || player.IsMonster) return false;
 
-            // Player can interact as long as they are close enough and not downed
-            if (player.TryGetComponent(out PlayerHealth health) && health.IsDowned)
+            // Player can interact as long as they are close enough and alive
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
             {
                 return false;
             }
@@ -295,7 +302,17 @@ namespace TheLastSignal.Entities.Stations
                 // Authorized Drone Operator!
                 EnsureDroneController();
 
-                if (droneController.CurrentOperator != null && droneController.CurrentOperator != player)
+                if (droneController.IsJammed)
+                {
+                    PlayAccessDeniedFeedback(player);
+                    TheLastSignal.UI.HUDManager.ShowToast(
+                        GameLocalization.Text(
+                            $"DRONE ĐANG BỊ THE SHADE PHÁ NHIỄU ({Mathf.CeilToInt(droneController.JamRemaining)}s)",
+                            $"DRONE JAMMED BY THE SHADE ({Mathf.CeilToInt(droneController.JamRemaining)}s)"),
+                        new Color(1f, 0.25f, 0.25f, 1f),
+                        3.0f);
+                }
+                else if (droneController.CurrentOperator != null && droneController.CurrentOperator != player)
                 {
                     // Console is currently occupied by another operator!
                     PlayAccessDeniedFeedback(player);
@@ -328,9 +345,10 @@ namespace TheLastSignal.Entities.Stations
 
         private void PlayAccessDeniedFeedback(PlayerController player)
         {
-            if (audioSource != null)
+            if (audioSource != null && Time.unscaledTime - lastDeniedSfxTime >= 0.35f)
             {
-                audioSource.PlayOneShot(DroneAudioSynthesizer.GetAccessDeniedClip(), 0.7f);
+                lastDeniedSfxTime = Time.unscaledTime;
+                audioSource.PlayOneShot(DroneAudioSynthesizer.GetAccessDeniedClip(), 0.50f);
             }
 
             string roleName = "Unknown";
