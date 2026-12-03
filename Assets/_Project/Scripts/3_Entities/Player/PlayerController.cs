@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Entities.Camera;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Environment;
 
@@ -101,6 +102,8 @@ namespace TheLastSignal.Entities.Player
         }
 
         // Network synchronization variables (Owner writable, replicated to all peers)
+        private readonly NetworkVariable<int> netSlotIndex = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<Vector2> netFacingDirection = new NetworkVariable<Vector2>(
             Vector2.down, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<bool> netIsMoving = new NetworkVariable<bool>(
@@ -113,6 +116,7 @@ namespace TheLastSignal.Entities.Player
         private PlayerStamina playerStamina;
         private bool isSprintHeld = false;
         private float sprintNoiseTimer = 0f;
+        private float footstepTimer = 0.2f;
         private float lastPingServerTime = -10f;
         private const float SprintSpeedMultiplier = 1.24f;
         private const float SprintNoiseInterval = 0.65f;
@@ -168,6 +172,21 @@ namespace TheLastSignal.Entities.Player
                 preStaggerSpeedMultiplier = speedMultiplier;
             }
             staggerCoroutine = StartCoroutine(HitStaggerRoutine(impulseDirection.normalized * force, staggerDuration, slowMultiplier));
+        }
+
+        [ClientRpc]
+        public void ApplyHitImpulseClientRpc(Vector2 impulseDirection, float force, float staggerDuration, float slowMultiplier, ClientRpcParams rpcParams = default)
+        {
+            ApplyHitImpulse(impulseDirection, force, staggerDuration, slowMultiplier);
+        }
+
+        [ClientRpc]
+        public void ResetForNewMatchClientRpc(Vector2 spawnPos)
+        {
+            if (IsOwner || !IsSpawned)
+            {
+                ResetState(spawnPos);
+            }
         }
 
         private IEnumerator HitStaggerRoutine(Vector2 initialKnockback, float duration, float slowFactor)
@@ -240,7 +259,7 @@ namespace TheLastSignal.Entities.Player
 
         private void Awake()
         {
-            if (!IsNetworkSessionActive || IsOwner)
+            if (!IsNetworkSessionActive && _local == null)
             {
                 Local = this;
             }
@@ -349,8 +368,31 @@ namespace TheLastSignal.Entities.Player
         {
             base.OnNetworkSpawn();
 
-            int slot = ResolveUniqueNetworkSlot();
-            BindSlot(slot);
+            if (IsServer)
+            {
+                int slot;
+                if (GameManager.Instance != null &&
+                    GameManager.Instance.TryGetApprovedPlayerInfo(OwnerClientId, out int approvedSlot, out _) &&
+                    approvedSlot >= 0 && approvedSlot < PlayerSpawnPoint.MaxSlots &&
+                    !IsSlotInUse(approvedSlot))
+                {
+                    slot = approvedSlot;
+                }
+                else
+                {
+                    slot = ResolveUniqueNetworkSlot();
+                }
+
+                netSlotIndex.Value = slot;
+                BindSlot(slot);
+                GameManager.Instance?.NotifyNetworkPlayerSpawned(this);
+            }
+            else
+            {
+                netSlotIndex.OnValueChanged += HandleNetSlotIndexChanged;
+                BindSlot(netSlotIndex.Value);
+                GameManager.Instance?.NotifyNetworkPlayerSpawned(this);
+            }
 
             if (!IsOwner)
             {
@@ -374,11 +416,17 @@ namespace TheLastSignal.Entities.Player
             SetControlEnabled(true);
             TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
             TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
+        }
 
-            // Story 3.5: doors and the reactor console are now Host-authoritative via their own
-            // NetworkVariables (DoorController, NetworkGameState) — those replicate automatically to
-            // newly-spawned clients as part of NGO's own spawn payload, so no manual per-player sync is
-            // needed here anymore (this used to call SyncAllDoorsToClient).
+        private void HandleNetSlotIndexChanged(int previousSlot, int newSlot)
+        {
+            BindSlot(newSlot);
+            if (!IsOwner && !IsServer)
+            {
+                Vector2 spawnPos = ResolveNetworkSpawnPosition(slotIndex);
+                transform.position = new Vector3(spawnPos.x, spawnPos.y, transform.position.z);
+                lastRemotePosition = transform.position;
+            }
         }
 
         /// <summary>
@@ -389,6 +437,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public override void OnNetworkDespawn()
         {
+            netSlotIndex.OnValueChanged -= HandleNetSlotIndexChanged;
             if (Local == this)
             {
                 Local = null;
@@ -397,6 +446,21 @@ namespace TheLastSignal.Entities.Player
             // TODO: drop/clear this player's held item once the Inventory/Pin system exists. No such
             // system exists yet (out of scope for Story 3.6), so there is nothing to drop right now.
             base.OnNetworkDespawn();
+        }
+
+        private bool IsSlotInUse(int candidateSlot)
+        {
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == this || !other.IsSpawned) continue;
+                if (other.SlotIndex == candidateSlot)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public override void OnDestroy()
@@ -451,6 +515,10 @@ namespace TheLastSignal.Entities.Player
             if (newState != PlayerLifeState.Alive)
             {
                 CancelActiveReviveChannel();
+                if ((!IsNetworkSessionActive || IsServer) && TryGetComponent(out PlayerFlashlight pf))
+                {
+                    pf.ServerForceSetEnabled(false);
+                }
             }
 
             if (newState == PlayerLifeState.Escaped)
@@ -712,6 +780,12 @@ namespace TheLastSignal.Entities.Player
                 sanityState.ResetSanity();
             }
 
+            if (IsSpawned && IsOwner)
+            {
+                if (netIsMoving.Value) netIsMoving.Value = false;
+                if (netIsSprinting.Value) netIsSprinting.Value = false;
+            }
+
             BindLocalCamera();
         }
 
@@ -756,6 +830,7 @@ namespace TheLastSignal.Entities.Player
                 float speedSqr = (currentPos - lastRemotePosition).sqrMagnitude / (dt * dt);
                 isRemoteMoving = speedSqr > 0.01f;
                 lastRemotePosition = currentPos;
+                UpdateFootstepAudio(dt, false);
                 return;
             }
 
@@ -788,9 +863,10 @@ namespace TheLastSignal.Entities.Player
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 CurrentInteractable = null;
-                if (IsSpawned && IsOwner && netIsSprinting.Value)
+                if (IsSpawned && IsOwner)
                 {
-                    netIsSprinting.Value = false;
+                    if (netIsMoving.Value) netIsMoving.Value = false;
+                    if (netIsSprinting.Value) netIsSprinting.Value = false;
                 }
                 return;
             }
@@ -798,6 +874,7 @@ namespace TheLastSignal.Entities.Player
             ReadMovementInput();
             UpdateInteractionDetection();
             HandleInteractionInput();
+            UpdateFootstepAudio(Time.deltaTime, true);
 
             if (IsSprinting)
             {
@@ -837,6 +914,31 @@ namespace TheLastSignal.Entities.Player
                     netFacingDirection.Value = facingDirection;
                     netFacing.Value = facing;
                 }
+            }
+        }
+
+        private void UpdateFootstepAudio(float dt, bool isLocalPlayer)
+        {
+            if (IsMonster) return;
+            if (playerHealth != null && !playerHealth.IsAlive) return;
+            if (isLocalPlayer && (UI.RoomLobbyUI.IsLobbyVisible || UI.PauseMenuUI.IsPaused || (GameManager.Instance != null && !GameManager.Instance.IsPlaying)))
+            {
+                return;
+            }
+
+            bool moving = IsMoving;
+            if (!moving)
+            {
+                footstepTimer = Mathf.Min(footstepTimer, 0.14f);
+                return;
+            }
+
+            bool sprinting = IsSprinting;
+            footstepTimer -= dt;
+            if (footstepTimer <= 0f)
+            {
+                footstepTimer = sprinting ? 0.27f : 0.40f;
+                GameAudioDirector.PlayFootstep(transform.position, isLocalPlayer, sprinting);
             }
         }
 
@@ -979,6 +1081,11 @@ namespace TheLastSignal.Entities.Player
 
         private void FixedUpdate()
         {
+            if (IsSpawned && !IsOwner)
+            {
+                return;
+            }
+
             if (playerHealth != null && playerHealth.IsEscaped)
             {
                 if (rb != null)
@@ -1108,6 +1215,10 @@ namespace TheLastSignal.Entities.Player
             }
 
             Vector2 targetPosition = rb.position + moveDelta + (knockbackVelocity * Time.fixedDeltaTime);
+            if (IsMonster && TheLastSignal.Systems.Monster.ShadeNavMeshWorld.IsPositionInAirlock(targetPosition, 0.28f))
+            {
+                targetPosition = TheLastSignal.Systems.Monster.ShadeNavMeshWorld.ClampOutsideAirlock(targetPosition, rb.position, 0.28f);
+            }
             rb.MovePosition(targetPosition);
         }
 
@@ -1274,14 +1385,36 @@ namespace TheLastSignal.Entities.Player
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void RequestTacticalPingServerRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration)
         {
+            if (IsMonster) return;
+            if (playerHealth != null && (playerHealth.IsDead || playerHealth.IsEscaped)) return;
+            if (float.IsNaN(worldPos.x) || float.IsNaN(worldPos.y) || float.IsInfinity(worldPos.x) || float.IsInfinity(worldPos.y)) return;
+            if (!System.Enum.IsDefined(typeof(TheLastSignal.UI.TacticalPingType), (int)pingTypeRaw)) return;
             if (Time.unscaledTime - lastPingServerTime < 1.0f) return;
+
             lastPingServerTime = Time.unscaledTime;
             float clampedDuration = Mathf.Clamp(duration, 1.5f, 8.0f);
-            BroadcastTacticalPingClientRpc(worldPos, pingTypeRaw, senderLabel, clampedDuration);
+
+            if (NetworkManager.Singleton == null) return;
+            var targets = new System.Collections.Generic.List<ulong>();
+            var clients = NetworkManager.Singleton.ConnectedClientsList;
+            for (int i = 0; i < clients.Count; i++)
+            {
+                NetworkClient client = clients[i];
+                if (client.PlayerObject == null) continue;
+                if (client.PlayerObject.TryGetComponent(out PlayerController pc) && pc.IsMonster) continue;
+                targets.Add(client.ClientId);
+            }
+            if (targets.Count == 0) return;
+
+            ClientRpcParams rpcParams = new ClientRpcParams
+            {
+                Send = new ClientRpcSendParams { TargetClientIds = targets }
+            };
+            BroadcastTacticalPingClientRpc(worldPos, pingTypeRaw, senderLabel, clampedDuration, rpcParams);
         }
 
-        [Rpc(SendTo.Everyone)]
-        private void BroadcastTacticalPingClientRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration)
+        [ClientRpc]
+        private void BroadcastTacticalPingClientRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration, ClientRpcParams rpcParams = default)
         {
             if (Local != null && Local.IsMonster) return;
             var pingType = (TheLastSignal.UI.TacticalPingType)pingTypeRaw;

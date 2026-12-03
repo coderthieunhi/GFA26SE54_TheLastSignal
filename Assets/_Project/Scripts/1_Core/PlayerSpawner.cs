@@ -106,22 +106,61 @@ namespace TheLastSignal.Core
         /// </summary>
         private void AdoptNetworkedPlayers()
         {
+            CollectSpawnPoints();
             PlayerController[] players = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
             for (int i = 0; i < players.Length; i++)
             {
-                if (players[i] == null) continue;
-                if (players[i].IsSpawned)
+                PlayerController pc = players[i];
+                if (pc == null) continue;
+                if (pc.IsSpawned)
                 {
-                    players[i].gameObject.SetActive(true);
-                    spawnedPlayers.Add(players[i]);
+                    pc.gameObject.SetActive(true);
+                    spawnedPlayers.Add(pc);
+
+                    if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
+                    {
+                        if (pc.TryGetComponent(out PlayerHealth health))
+                        {
+                            health.ResetHealth();
+                        }
+                        if (pc.TryGetComponent(out PlayerSanityState sanity))
+                        {
+                            sanity.ResetSanity();
+                        }
+                        if (pc.TryGetComponent(out ShadeStunState stun))
+                        {
+                            stun.ServerClearStun();
+                        }
+                        if (pc.TryGetComponent(out PlayerFlashlight fl))
+                        {
+                            fl.ServerForceSetEnabled(false);
+                        }
+                        Vector2 spawnPos = ResolveSpawnPosition(pc.SlotIndex);
+                        pc.ResetForNewMatchClientRpc(spawnPos);
+                    }
                 }
                 else
                 {
                     // Disable stale offline scene Player so it never duplicates the local networked avatar
-                    players[i].gameObject.SetActive(false);
+                    pc.gameObject.SetActive(false);
                 }
             }
         }
+
+        public void DisableUnspawnedOfflinePlayers()
+        {
+            PlayerController[] players = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
+            for (int i = 0; i < players.Length; i++)
+            {
+                PlayerController pc = players[i];
+                if (pc != null && !pc.IsSpawned)
+                {
+                    pc.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        public Vector2 ResolvePlayerSpawnPosition(int slot) => ResolveSpawnPosition(slot);
 
         public void ResetSpawnedPlayers()
         {

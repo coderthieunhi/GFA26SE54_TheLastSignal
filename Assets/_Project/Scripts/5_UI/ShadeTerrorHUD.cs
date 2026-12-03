@@ -2,6 +2,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
@@ -120,7 +121,18 @@ namespace TheLastSignal.UI
             bool isPlaying = GameManager.Instance == null || GameManager.Instance.IsPlaying;
             bool isEvacuating = GameManager.Instance != null && GameManager.Instance.IsEvacuating;
 
-            if (isEvacuating && !wasEvacuatingLastFrame && !RoomLobbyUI.IsLobbyVisible)
+            PlayerController local = PlayerController.Local;
+            PlayerHealth localHealth = local != null ? local.GetComponent<PlayerHealth>() : null;
+
+            bool isLivingSurvivor =
+                local != null &&
+                !local.IsMonster &&
+                (localHealth == null || localHealth.IsAlive) &&
+                isPlaying &&
+                !RoomLobbyUI.IsLobbyVisible &&
+                !HUDManager.IsEndMatchVisible;
+
+            if (isEvacuating && !wasEvacuatingLastFrame && isLivingSurvivor)
             {
                 wasEvacuatingLastFrame = true;
                 TriggerEvacuationAlert();
@@ -130,17 +142,7 @@ namespace TheLastSignal.UI
                 wasEvacuatingLastFrame = false;
             }
 
-            PlayerController local = PlayerController.Local;
-            PlayerHealth localHealth = local != null ? local.GetComponent<PlayerHealth>() : null;
-
-            bool activeSurvivor =
-                local != null &&
-                !local.IsMonster &&
-                (localHealth == null || localHealth.IsAlive) &&
-                isPlaying &&
-                !RoomLobbyUI.IsLobbyVisible &&
-                !PauseMenuUI.IsPaused &&
-                !HUDManager.IsEndMatchVisible;
+            bool activeSurvivor = isLivingSurvivor && !PauseMenuUI.IsPaused;
 
             if (!activeSurvivor)
             {
@@ -162,7 +164,7 @@ namespace TheLastSignal.UI
                 SetEdgeAlpha(visualPulse * 0.15f);
                 SetWarningBannerVisible(false);
                 dubPending = false;
-                beatTimer = 0f;
+                beatTimer = Mathf.MoveTowards(beatTimer, 0f, Time.unscaledDeltaTime * 2f);
                 return;
             }
 
@@ -175,7 +177,7 @@ namespace TheLastSignal.UI
             {
                 beatTimer = 0f;
                 visualPulse = 1f;
-                PlayHeartbeatClip(heartbeatLubClip, Mathf.Lerp(0.14f, 0.70f, intensity));
+                PlayHeartbeatClip(heartbeatLubClip, Mathf.Lerp(0.14f, 0.52f, intensity));
                 dubPending = true;
                 dubCountdown = Mathf.Clamp(beatPeriod * 0.24f, 0.10f, 0.22f);
             }
@@ -187,7 +189,7 @@ namespace TheLastSignal.UI
                 {
                     dubPending = false;
                     visualPulse = Mathf.Max(visualPulse, 0.72f);
-                    PlayHeartbeatClip(heartbeatDubClip, Mathf.Lerp(0.10f, 0.52f, intensity));
+                    PlayHeartbeatClip(heartbeatDubClip, Mathf.Lerp(0.10f, 0.38f, intensity));
                 }
             }
 
@@ -426,19 +428,19 @@ namespace TheLastSignal.UI
             int samples = Mathf.Max(256, Mathf.RoundToInt(sampleRate * duration));
             float[] data = new float[samples];
             float phase = 0f;
+            float overtonePhase = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)samples;
                 float freq = Mathf.Lerp(startFreq, endFreq, t);
                 phase += (2f * Mathf.PI * freq) / sampleRate;
+                overtonePhase += (2f * Mathf.PI * (freq * 1.85f)) / sampleRate;
                 float env = Mathf.Sin(Mathf.Min(1f, t * 8f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 2.2f);
-                data[i] = Mathf.Sin(phase) * env * 0.85f;
+                data[i] = (Mathf.Sin(phase) * 0.78f + Mathf.Sin(overtonePhase) * 0.22f) * env;
             }
 
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.005f, 0.015f, 0.80f);
         }
 
         private static AudioClip CreateEvacKlaxonClip()
@@ -447,24 +449,26 @@ namespace TheLastSignal.UI
             const float duration = 1.65f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
+            float p1 = 0f;
+            float p2 = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float sec = i / (float)sampleRate;
-                // 3 short urgent pulses across 1.65s
+                // 3 short urgent pulses across 1.65s with smooth frequency glide (zero phase click)
                 float cyclePos = sec % 0.55f;
                 float env = cyclePos < 0.34f
                     ? Mathf.Sin(Mathf.Clamp01(cyclePos / 0.34f) * Mathf.PI)
                     : 0f;
-                float freq = cyclePos < 0.17f ? 620f : 490f;
-                float s = Mathf.Sin(2f * Mathf.PI * freq * sec) * 0.5f
-                        + Mathf.Sin(2f * Mathf.PI * freq * 1.5f * sec) * 0.25f;
+                float glide = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((cyclePos - 0.14f) / 0.06f));
+                float freq = Mathf.Lerp(620f, 490f, glide);
+                p1 += 2f * Mathf.PI * freq / sampleRate;
+                p2 += 2f * Mathf.PI * (freq * 1.5f) / sampleRate;
+                float s = Mathf.Sin(p1) * 0.50f + Mathf.Sin(p2) * 0.22f;
                 data[i] = s * env * 0.55f;
             }
 
-            AudioClip clip = AudioClip.Create("Evac_Klaxon", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("Evac_Klaxon", data, sampleRate, 0.008f, 0.02f, 0.78f);
         }
     }
 }

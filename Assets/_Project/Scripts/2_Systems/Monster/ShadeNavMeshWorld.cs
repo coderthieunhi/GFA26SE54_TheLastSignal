@@ -28,21 +28,104 @@ namespace TheLastSignal.Systems.Monster
 
         private const string WalkableRootName = "Proxy_Walkable";
         private const string ObstaclesRootName = "Proxy_Obstacles";
+        private const string AirlockBarrierName = "Airlock_NoEntry_Barrier";
 
-        // Key station landmarks validated across Bedroom, MedBay, Airlock, CargoHold, SubLevel, and Reactor
+        // Airlock containment sanctuary bounds (seals Door_Airlock_North (0, 17.5), South (0, 8.5), West (-4.5, 13), East (+4.5, 13))
+        public const float AirlockMinX = -4.65f;
+        public const float AirlockMaxX = 4.65f;
+        public const float AirlockMinY = 8.35f;
+        public const float AirlockMaxY = 17.65f;
+        public static readonly Vector2 AirlockCenter = new Vector2(0f, 13.0f);
+
+        public static bool IsPositionInAirlock(Vector2 worldPos, float padding = 0f)
+        {
+            return worldPos.x >= (AirlockMinX - padding) &&
+                   worldPos.x <= (AirlockMaxX + padding) &&
+                   worldPos.y >= (AirlockMinY - padding) &&
+                   worldPos.y <= (AirlockMaxY + padding);
+        }
+
+        public static bool IsSegmentCrossingAirlock(Vector2 from, Vector2 to, float padding = 0f)
+        {
+            const int samples = 8;
+            for (int i = 0; i <= samples; i++)
+            {
+                Vector2 pt = Vector2.Lerp(from, to, i / (float)samples);
+                if (IsPositionInAirlock(pt, padding)) return true;
+            }
+            return false;
+        }
+
+        public static Vector2 ClampOutsideAirlock(Vector2 desiredPos, Vector2 fallbackOutsidePos, float padding = 0.25f)
+        {
+            if (!IsPositionInAirlock(desiredPos, padding))
+            {
+                return desiredPos;
+            }
+
+            float minX = AirlockMinX - padding - 0.04f;
+            float maxX = AirlockMaxX + padding + 0.04f;
+            float minY = AirlockMinY - padding - 0.04f;
+            float maxY = AirlockMaxY + padding + 0.04f;
+
+            Vector2 refPos = !IsPositionInAirlock(fallbackOutsidePos, padding) ? fallbackOutsidePos : desiredPos;
+            float dLeft = Mathf.Abs(refPos.x - minX);
+            float dRight = Mathf.Abs(maxX - refPos.x);
+            float dBottom = Mathf.Abs(refPos.y - minY);
+            float dTop = Mathf.Abs(maxY - refPos.y);
+
+            float best = Mathf.Min(Mathf.Min(dLeft, dRight), Mathf.Min(dBottom, dTop));
+            if (Mathf.Approximately(best, dLeft)) return new Vector2(minX, desiredPos.y);
+            if (Mathf.Approximately(best, dRight)) return new Vector2(maxX, desiredPos.y);
+            if (Mathf.Approximately(best, dBottom)) return new Vector2(desiredPos.x, minY);
+            return new Vector2(desiredPos.x, maxY);
+        }
+
+        public static Vector2 ClampDashBeforeAirlock(Vector2 startPos, Vector2 targetPos, float padding = 0.30f)
+        {
+            if (!IsSegmentCrossingAirlock(startPos, targetPos, padding))
+            {
+                return targetPos;
+            }
+
+            float low = 0f;
+            float high = 1f;
+            for (int i = 0; i < 10; i++)
+            {
+                float mid = (low + high) * 0.5f;
+                Vector2 pt = Vector2.Lerp(startPos, targetPos, mid);
+                if (IsPositionInAirlock(pt, padding))
+                {
+                    high = mid;
+                }
+                else
+                {
+                    low = mid;
+                }
+            }
+
+            Vector2 safeEnd = Vector2.Lerp(startPos, targetPos, low);
+            return IsPositionInAirlock(safeEnd, padding)
+                ? ClampOutsideAirlock(safeEnd, startPos, padding)
+                : safeEnd;
+        }
+
+        // Key station landmarks outside Airlock across Bedroom approach, MedBay, corridors, CargoHold, Lab, Relay, and Reactor
         private static readonly Vector2[] StationPatrolPoints =
         {
-            new Vector2(0.0f, 13.0f),    // Central Airlock Hub
+            new Vector2(0.0f, 20.5f),    // North Corridor Outside Airlock
             new Vector2(0.0f, 29.5f),    // North Hallway / Node A Console
             new Vector2(-14.5f, 25.5f),  // MedBay Interior
+            new Vector2(-22.5f, 12.5f),  // West Spine Corridor (MedBay <-> Mess Hall bypass)
             new Vector2(14.5f, 28.0f),   // Console Alpha Wing
             new Vector2(0.0f, 39.5f),    // Crew Quarters
+            new Vector2(0.0f, 5.5f),     // South Corridor Outside Airlock
             new Vector2(0.0f, -6.5f),    // Node B Junction
             new Vector2(-10.5f, -4.0f),  // Mess Hall
-            new Vector2(10.0f, -4.0f),   // Vent Shaft / East Lab
+            new Vector2(10.0f, -4.0f),   // Vent Shaft / East Wing
             new Vector2(0.0f, -18.5f),   // Cargo Hold
             new Vector2(0.0f, -34.5f),   // Node C Safe-Light Junction
-            new Vector2(-12.5f, -46.0f), // Deep Storage
+            new Vector2(-12.5f, -46.0f), // BioLab / Deep Storage
             new Vector2(13.0f, -48.5f),  // Power Relay Bay
             new Vector2(13.0f, -61.5f)   // Reactor Core Entrance
         };
@@ -53,8 +136,11 @@ namespace TheLastSignal.Systems.Monster
             new Vector2(0.0f, -34.5f),   // Node C Junction
             new Vector2(0.0f, -18.5f),   // Cargo Hold
             new Vector2(0.0f, -6.5f),    // Node B Hub
-            new Vector2(0.0f, 13.0f),    // Airlock Checkpoint
-            new Vector2(-9.5f, 13.0f)    // Bedroom Corridor Approach
+            new Vector2(0.0f, 5.5f),     // South Approach Outside Airlock
+            new Vector2(-10.5f, -4.0f),  // Mess Hall Chokepoint
+            new Vector2(-22.5f, 12.5f),  // West Spine Corridor Ambush
+            new Vector2(-8.0f, 13.0f),   // West Corridor Outside Airlock (toward Exit/Bedroom)
+            new Vector2(0.0f, 20.5f)     // North Corridor Outside Airlock
         };
 
         public NavMeshSurface Surface => navMeshSurface;
@@ -67,10 +153,12 @@ namespace TheLastSignal.Systems.Monster
                 navMeshSurface = GetComponent<NavMeshSurface>();
             }
 
-            // Ensure baked data is registered at runtime, or bake in-memory fallback if scene wasn't pre-baked
+            // Ensure baked data is registered at runtime, or rebuild if scene lacks Airlock containment barrier
             if (navMeshSurface != null)
             {
-                if (navMeshSurface.navMeshData == null)
+                bool missingAirlockBarrier = Application.isPlaying &&
+                    transform.Find($"{ObstaclesRootName}/{AirlockBarrierName}") == null;
+                if (navMeshSurface.navMeshData == null || missingAirlockBarrier)
                 {
                     RebuildProxyAndBakeRuntime();
                 }
@@ -210,6 +298,19 @@ namespace TheLastSignal.Systems.Monster
 
             BuildTilemapProxies(walkRoot.transform, obsRoot.transform, ignoreRaycastLayer);
             BuildCollider2DObstacleProxies(obsRoot.transform, ignoreRaycastLayer);
+
+            // Seal Airlock sanctuary inside NavMesh so AI Shade always routes around Airlock
+            Vector2 airlockSize = new Vector2(
+                (AirlockMaxX - AirlockMinX) + 0.35f,
+                (AirlockMaxY - AirlockMinY) + 0.35f);
+            CreateLocalAlignedBox(
+                obsRoot.transform,
+                AirlockBarrierName,
+                AirlockCenter,
+                Quaternion.identity,
+                airlockSize,
+                ignoreRaycastLayer,
+                isObstacle: true);
         }
 
         private void BuildTilemapProxies(Transform walkRoot, Transform obsRoot, int layer)

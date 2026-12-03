@@ -4,6 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Player;
 
@@ -109,7 +110,12 @@ namespace TheLastSignal.UI
             }
 
             EnsureUIHierarchy();
+            if (activeTerminal != null)
+            {
+                activeTerminal.OnHubStateChanged -= HandleTerminalHubStateChanged;
+            }
             activeTerminal = terminal;
+            activeTerminal.OnHubStateChanged += HandleTerminalHubStateChanged;
             activePlayer = player;
             openedFrame = Time.frameCount;
             isChanneling = false;
@@ -126,11 +132,13 @@ namespace TheLastSignal.UI
                 VietnameseUiFontUtility.EnsureValidFonts(panelRoot);
             }
 
+            GameAudioDirector.PlayTerminalOpen();
             RefreshView();
         }
 
         public void Close()
         {
+            bool wasOpen = IsOpen;
             isChanneling = false;
             isResetChannel = false;
             channelElapsed = 0f;
@@ -140,6 +148,10 @@ namespace TheLastSignal.UI
             {
                 panelRoot.SetActive(false);
             }
+            if (wasOpen)
+            {
+                GameAudioDirector.PlayTerminalClose();
+            }
 
             if (activePlayer != null)
             {
@@ -147,7 +159,17 @@ namespace TheLastSignal.UI
                 activePlayer = null;
             }
 
-            activeTerminal = null;
+            if (activeTerminal != null)
+            {
+                activeTerminal.OnHubStateChanged -= HandleTerminalHubStateChanged;
+                activeTerminal = null;
+            }
+        }
+
+        private void HandleTerminalHubStateChanged()
+        {
+            if (!IsOpen) return;
+            RefreshView();
         }
 
         private void Update()
@@ -157,7 +179,8 @@ namespace TheLastSignal.UI
             if (activeTerminal == null || activePlayer == null ||
                 (activePlayer.TryGetComponent(out PlayerHealth health) && !health.IsAlive) ||
                 RoomLobbyUI.IsLobbyVisible ||
-                PauseMenuUI.IsPaused)
+                PauseMenuUI.IsPaused ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
             {
                 Close();
                 return;

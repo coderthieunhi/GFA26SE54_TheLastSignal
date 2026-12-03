@@ -90,6 +90,11 @@ namespace TheLastSignal.Systems.Sanity
                     continue;
                 }
 
+                if (state.TryGetComponent(out PlayerHealth health) && (health.IsDead || health.IsEscaped))
+                {
+                    continue;
+                }
+
                 ApplyTickToPlayer(state, states, tickSeconds);
             }
         }
@@ -151,12 +156,16 @@ namespace TheLastSignal.Systems.Sanity
                     continue;
                 }
 
+                if (otherController.TryGetComponent(out PlayerHealth otherHealth) && (otherHealth.IsDead || otherHealth.IsEscaped))
+                {
+                    continue;
+                }
+
                 if (((Vector2)otherController.transform.position - selfPosition).sqrMagnitude <= radiusSqr)
                 {
                     foundTeammate = true;
                     if (otherController.TryGetComponent(out PlayerRole otherRole) &&
-                        otherRole.Role == TheLastSignal.Core.SurvivorRole.Engineer &&
-                        (!otherController.TryGetComponent(out PlayerHealth otherHealth) || otherHealth.IsAlive))
+                        otherRole.Role == TheLastSignal.Core.SurvivorRole.Engineer)
                     {
                         nearEngineer = true;
                     }

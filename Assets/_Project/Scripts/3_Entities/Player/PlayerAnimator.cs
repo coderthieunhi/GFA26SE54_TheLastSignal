@@ -60,8 +60,18 @@ namespace TheLastSignal.Entities.Player
         public Sprite IdleWest => idleWest;
         public Sprite IdleSouthWest => idleSouthWest;
 
+        private static bool IsDedicatedHeadless =>
+            SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
+            Core.Bootstrap.GameBootstrap.CurrentMode == Core.Bootstrap.LaunchMode.DedicatedServer;
+
         private void Awake()
         {
+            if (IsDedicatedHeadless)
+            {
+                enabled = false;
+                return;
+            }
+
             animator = GetComponent<Animator>();
             if (playerController == null)
             {
@@ -289,7 +299,14 @@ namespace TheLastSignal.Entities.Player
                     float speedRatio = 1f;
                     if (playerController != null && playerController.MoveSpeed > 0.001f)
                     {
-                        speedRatio = Mathf.Clamp(playerController.CurrentVelocity.magnitude / playerController.MoveSpeed, 0.25f, 1.25f);
+                        if (!playerController.IsSpawned || playerController.IsOwner)
+                        {
+                            speedRatio = Mathf.Clamp(playerController.CurrentVelocity.magnitude / playerController.MoveSpeed, 0.25f, 1.25f);
+                        }
+                        else
+                        {
+                            speedRatio = playerController.IsSprinting ? 1.2f : 1.0f;
+                        }
                     }
 
                     animTimer += Time.deltaTime * speedRatio;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Environment;
 
 namespace TheLastSignal.UI
@@ -57,12 +58,14 @@ namespace TheLastSignal.UI
             }
 
             // Hook up buttons
-            if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => console.InspectSector(RoomSector.North_CrewQuarters)); }
-            if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => console.InspectSector(RoomSector.West_MedBay)); }
-            if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => console.InspectSector(RoomSector.East_ConsoleAlpha)); }
-            if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => console.InspectSector(RoomSector.South_Airlock)); }
+            if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.North_CrewQuarters); }); }
+            if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.West_MedBay); }); }
+            if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.East_ConsoleAlpha); }); }
+            if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.South_Airlock); }); }
             if (btnClose != null) { btnClose.onClick.RemoveAllListeners(); btnClose.onClick.AddListener(() => console.CloseTerminal()); }
         }
+
+        private bool wasMonsterDetected = false;
 
         public void Show()
         {
@@ -74,14 +77,15 @@ namespace TheLastSignal.UI
                 EnsureUIHierarchy();
                 if (console != null)
                 {
-                    if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => console.InspectSector(RoomSector.North_CrewQuarters)); }
-                    if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => console.InspectSector(RoomSector.West_MedBay)); }
-                    if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => console.InspectSector(RoomSector.East_ConsoleAlpha)); }
-                    if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => console.InspectSector(RoomSector.South_Airlock)); }
+                    if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.North_CrewQuarters); }); }
+                    if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.West_MedBay); }); }
+                    if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.East_ConsoleAlpha); }); }
+                    if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.South_Airlock); }); }
                     if (btnClose != null) { btnClose.onClick.RemoveAllListeners(); btnClose.onClick.AddListener(() => console.CloseTerminal()); }
                     if (cameraFeedImage != null && cachedRenderTexture != null) cameraFeedImage.texture = cachedRenderTexture;
                 }
             }
+            wasMonsterDetected = false;
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(true);
@@ -89,15 +93,23 @@ namespace TheLastSignal.UI
                 VietnameseUiFontUtility.EnsureValidFonts(terminalPanel);
             }
 
+            GameAudioDirector.PlayTerminalOpen();
+
             if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
             blinkCoroutine = StartCoroutine(BlinkLiveIndicator());
         }
 
         public void Hide()
         {
+            bool wasVisible = IsVisible;
+            wasMonsterDetected = false;
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(false);
+            }
+            if (wasVisible)
+            {
+                GameAudioDirector.PlayTerminalClose();
             }
 
             if (blinkCoroutine != null)
@@ -166,6 +178,12 @@ namespace TheLastSignal.UI
                         "<color=#22FF66>[*] STATUS: SAFE - NO HOSTILE THREATS DETECTED</color>");
                 }
             }
+
+            if (monsterDetected && !wasMonsterDetected)
+            {
+                GameAudioDirector.PlayTerminalThreatAlert();
+            }
+            wasMonsterDetected = monsterDetected;
 
             UpdateButtonVisuals(sectorData.sector);
         }

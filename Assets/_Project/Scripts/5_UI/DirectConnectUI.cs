@@ -79,6 +79,7 @@ namespace TheLastSignal.UI
             if (ipField != null) ipField.text = ip;
             if (portField != null) portField.text = port;
             if (tokenField != null) tokenField.text = token;
+            SetControlsInteractable(!isConnecting);
         }
 
         private void Start()
@@ -147,17 +148,11 @@ namespace TheLastSignal.UI
 
         private void HandleConnected(ulong clientId)
         {
-            if (!isConnecting)
+            if (NetworkManager.Singleton != null && clientId != NetworkManager.Singleton.LocalClientId)
             {
                 return;
             }
 
-            isConnecting = false;
-            SetStatus(TheLastSignal.Core.GameLocalization.Text("Đã kết nối.", "Connected."), isError: false);
-        }
-
-        private void HandleDisconnected(ulong clientId)
-        {
             if (!isConnecting)
             {
                 return;
@@ -165,11 +160,34 @@ namespace TheLastSignal.UI
 
             isConnecting = false;
             SetControlsInteractable(true);
+            SetStatus(TheLastSignal.Core.GameLocalization.Text("Đã kết nối.", "Connected."), isError: false);
+        }
+
+        private void HandleDisconnected(ulong clientId)
+        {
+            if (NetworkManager.Singleton != null &&
+                !NetworkManager.Singleton.IsServer &&
+                clientId != NetworkManager.Singleton.LocalClientId &&
+                clientId != 0)
+            {
+                return;
+            }
+
+            bool wasConnecting = isConnecting;
+            isConnecting = false;
+            SetControlsInteractable(true);
+
+            if (wasConnecting)
+            {
+                networkManagerExt?.Shutdown();
+            }
 
             string reason = NetworkManager.Singleton != null ? NetworkManager.Singleton.DisconnectReason : string.Empty;
             SetStatus(
                 string.IsNullOrEmpty(reason)
-                    ? TheLastSignal.Core.GameLocalization.Text("Kết nối thất bại hoặc bị từ chối.", "Connection failed or was refused.")
+                    ? (wasConnecting
+                        ? TheLastSignal.Core.GameLocalization.Text("Kết nối thất bại hoặc bị từ chối.", "Connection failed or was refused.")
+                        : TheLastSignal.Core.GameLocalization.Text("Đã ngắt kết nối khỏi máy chủ.", "Disconnected from server."))
                     : TheLastSignal.Core.GameLocalization.Text($"Bị từ chối: {reason}", $"Rejected: {reason}"),
                 isError: true);
         }

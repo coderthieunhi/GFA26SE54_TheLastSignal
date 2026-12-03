@@ -27,6 +27,7 @@ GameObject:
   - component: {fileID: 447992180507936879}
   - component: {fileID: 3485385701247933916}
   - component: {fileID: 4239051927445881956}
+  - component: {fileID: 4568276904546195198}
   m_Layer: 8
   m_Name: Player
   m_TagString: Untagged
@@ -341,6 +342,7 @@ MonoBehaviour:
   downedCrawlSpeedMultiplier: 0.35
   enableBleedout: 0
   bleedoutDuration: 60
+  reviveChannelDuration: 4
   enableDebugKeys: 0
 --- !u!114 &4001000000000000002
 MonoBehaviour:
@@ -543,6 +545,29 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Systems.Comms.SurvivorCommsAgent
   ShowTopMostFoldoutHeaderGroup: 1
+  enableOfflineMicLoopback: 0
+--- !u!114 &4568276904546195198
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1049879264709774039}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cedb99cfdcfcc437f80eeedc57433d54, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Monster.ShadeCombatController
+  ShowTopMostFoldoutHeaderGroup: 1
+  slashDamage: 50
+  slashCooldown: 0.7
+  slashRange: 1.8
+  dashCooldown: 6
+  dashDistance: 4.5
+  dashDuration: 0.18
+  obstacleLayer:
+    serializedVersion: 2
+    m_Bits: 0
 --- !u!1 &1898134321693049805
 GameObject:
   m_ObjectHideFlags: 0

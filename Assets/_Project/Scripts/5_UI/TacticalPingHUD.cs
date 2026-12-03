@@ -60,6 +60,7 @@ namespace TheLastSignal.UI
         private AudioClip pingClip;
         private AudioClip threatPingClip;
         private float lastPingSentTime = -10f;
+        private float lastPingAudioTime = -10f;
 
         public static TacticalPingHUD GetOrCreate()
         {
@@ -150,6 +151,18 @@ namespace TheLastSignal.UI
             string senderName = ResolveSenderLabel(local);
 
             local.SendTacticalPing(worldPos, pingType, senderName);
+        }
+
+        public void ClearAllPings()
+        {
+            activePings.Clear();
+            for (int i = 0; i < widgets.Count; i++)
+            {
+                if (widgets[i].Root != null && widgets[i].Root.activeSelf)
+                {
+                    widgets[i].Root.SetActive(false);
+                }
+            }
         }
 
         public static void SpawnPing(Vector2 worldPosition, TacticalPingType type, string senderLabel, float duration = 5.5f)
@@ -499,11 +512,17 @@ namespace TheLastSignal.UI
 
         private void PlayPingSfx(TacticalPingType type)
         {
-            if (audioSource == null || AudioListener.pause) return;
+            if (AudioListener.pause) return;
+            if (Time.unscaledTime - lastPingAudioTime < 0.16f) return;
+            lastPingAudioTime = Time.unscaledTime;
+
             AudioClip clip = type == TacticalPingType.Threat ? threatPingClip : pingClip;
             if (clip != null)
             {
-                audioSource.PlayOneShot(clip, type == TacticalPingType.Threat ? 0.34f : 0.26f);
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayUiOneShot(
+                    clip,
+                    type == TacticalPingType.Threat ? 0.34f : 0.26f,
+                    Random.Range(0.95f, 1.05f));
             }
         }
 
@@ -512,18 +531,18 @@ namespace TheLastSignal.UI
             const int sampleRate = 22050;
             int samples = Mathf.Max(256, Mathf.RoundToInt(sampleRate * duration));
             float[] data = new float[samples];
+            float phase = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = i / (float)samples;
                 float freq = Mathf.Lerp(f1, f2, t);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
                 float env = Mathf.Sin(Mathf.Min(1f, t * 10f) * Mathf.PI * 0.5f) * (1f - t);
-                data[i] = Mathf.Sin(2f * Mathf.PI * freq * (i / (float)sampleRate)) * env * 0.65f;
+                data[i] = Mathf.Sin(phase) * env * 0.65f;
             }
 
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.004f, 0.012f, 0.78f);
         }
     }
 }

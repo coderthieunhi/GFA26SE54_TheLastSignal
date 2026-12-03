@@ -43,6 +43,7 @@ namespace TheLastSignal.Systems.Lighting
 
         private static void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            dimmedLights.Clear();
             ApplyToCurrentScene();
         }
 
@@ -78,9 +79,17 @@ namespace TheLastSignal.Systems.Lighting
             if (light.GetComponentInParent<DroneController>(true) != null) return true;
             if (light.GetComponentInParent<SafeLightJunction>(true) != null) return true;
             if (light.GetComponentInParent<ContestedPowerSubstation>(true) != null) return true;
+            if (light.GetComponentInParent<NodeBJunctionTerminal>(true) != null) return true;
             if (light.GetComponentInParent<RepairStationLightZone>(true) != null) return true;
             if (light.GetComponentInParent<ShadeVisualView>(true) != null) return true;
             if (light.GetComponentInParent<TaskLocation>(true) != null) return true;
+
+            string n = light.name;
+            if (n.StartsWith("Light_NodeA") || n.StartsWith("Light_NodeB") ||
+                n.StartsWith("Light_Corridor_") || n.StartsWith("Light_Door_") || n.StartsWith("Light_Sign_"))
+            {
+                return true;
+            }
             return false;
         }
     }

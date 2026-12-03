@@ -1,5 +1,6 @@
 using UnityEngine;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
@@ -113,6 +114,9 @@ namespace TheLastSignal.Entities.Environment
 
         public override bool CanInteract(PlayerController player)
         {
+            if (player == null || player.IsMonster) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
+
             if (!CanActivateState())
             {
                 return false;
@@ -173,9 +177,14 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void ApplyNetworkActivation(bool activated)
         {
+            bool wasActivated = isActivated;
             isActivated = activated;
             isAvailable = !activated;
             ApplyVisualState();
+            if (activated && !wasActivated)
+            {
+                GameAudioDirector.PlayReactorActivated();
+            }
         }
     }
 }

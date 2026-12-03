@@ -63,6 +63,7 @@ namespace TheLastSignal.Core
             Allocation allocation = await RelayService.Instance.CreateAllocationAsync(maxConnections);
             string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
 
+            ResetConnectionApprovalState();
             transport.SetRelayServerData(allocation.ToRelayServerData(RelayConnectionType));
 
             JoinCode = joinCode;
@@ -88,6 +89,7 @@ namespace TheLastSignal.Core
 
             JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(joinCode.Trim());
 
+            ResetConnectionApprovalState();
             transport.SetRelayServerData(joinAllocation.ToRelayServerData(RelayConnectionType));
 
             JoinCode = joinCode.Trim();
@@ -97,6 +99,7 @@ namespace TheLastSignal.Core
         /// <summary>Starts this instance as the Host (listen server) for a Host-Client session.</summary>
         public bool StartHost()
         {
+            ResetConnectionApprovalState();
             return networkManager != null && networkManager.StartHost();
         }
 
@@ -124,6 +127,7 @@ namespace TheLastSignal.Core
         /// <summary>Starts this instance as a Client connecting to the Relay-allocated Host.</summary>
         public bool StartClient()
         {
+            ResetConnectionApprovalState();
             return networkManager != null && networkManager.StartClient();
         }
 
@@ -158,6 +162,21 @@ namespace TheLastSignal.Core
             }
 
             JoinCode = null;
+            ResetConnectionApprovalState();
+        }
+
+        private void ResetConnectionApprovalState()
+        {
+            if (networkManager == null) return;
+            if (networkManager.NetworkConfig != null)
+            {
+                networkManager.NetworkConfig.ConnectionApproval = false;
+                networkManager.NetworkConfig.ConnectionData = Array.Empty<byte>();
+            }
+            if (networkManager.ConnectionApprovalCallback != null)
+            {
+                networkManager.ConnectionApprovalCallback = null;
+            }
         }
     }
 }

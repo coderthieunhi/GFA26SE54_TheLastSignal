@@ -7,6 +7,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -338,21 +339,27 @@ namespace TheLastSignal.UI.Tasks
         {
             if (isFinished || isLockoutPurging || isEvaluating || currentAttemptIndex >= MaxAttempts) return;
             AttemptRow row = rows[currentAttemptIndex];
+            bool clearedAny = false;
 
             // If current slot is filled, clear it; otherwise step back and clear
             if (row.chosenIsotopes[currentSlotIndex] != -1)
             {
                 row.chosenIsotopes[currentSlotIndex] = -1;
                 UpdateSlotVisual(row.slots[currentSlotIndex], -1);
+                clearedAny = true;
             }
             else if (currentSlotIndex > 0)
             {
                 currentSlotIndex--;
                 row.chosenIsotopes[currentSlotIndex] = -1;
                 UpdateSlotVisual(row.slots[currentSlotIndex], -1);
+                clearedAny = true;
             }
 
-            PlayKeyInsert(0.35f);
+            if (clearedAny)
+            {
+                PlayKeyInsert(0.35f);
+            }
             UpdateActiveSlotOutlines();
             UpdateSubmitButtonState();
         }
@@ -455,7 +462,7 @@ namespace TheLastSignal.UI.Tasks
                 if (row.pinImages[i] != null)
                 {
                     row.pinImages[i].color = slotPinColors[i];
-                    PlayDiagnosticPing(i);
+                    PlayDiagnosticPing(i, slotPinColors[i]);
                 }
                 // Tint the slot's outline to visually match its diagnostic pin!
                 if (row.slots[i].outline != null)
@@ -832,6 +839,10 @@ namespace TheLastSignal.UI.Tasks
         {
             StopAllCoroutines();
             isEvaluating = false;
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -868,11 +879,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -892,22 +899,29 @@ namespace TheLastSignal.UI.Tasks
             }
         }
 
-        private void PlayDiagnosticPing(int pinIndex)
+        private void PlayDiagnosticPing(int pinIndex, Color pinColor)
         {
-            if (audioSource != null && pinPingClip != null)
+            if (pinPingClip == null || AudioListener.pause) return;
+            float basePitch = 1.0f + (pinIndex * 0.10f);
+            float volume = 0.50f;
+            if (pinColor == ColorPinYellow)
             {
-                float pitch = 1.0f + (pinIndex * 0.12f);
-                audioSource.pitch = pitch;
-                audioSource.PlayOneShot(pinPingClip, 0.55f);
-                audioSource.pitch = 1.0f;
+                basePitch *= 0.84f;
+                volume = 0.44f;
             }
+            else if (pinColor == ColorPinDark)
+            {
+                basePitch = 0.56f + (pinIndex * 0.03f);
+                volume = 0.34f;
+            }
+            ProceduralAudioUtility.PlayUiOneShot(pinPingClip, volume, basePitch);
         }
 
         private void PlayErrorBuzz()
         {
             if (audioSource != null && errorBuzzClip != null)
             {
-                audioSource.PlayOneShot(errorBuzzClip, 0.7f);
+                audioSource.PlayOneShot(errorBuzzClip, 0.65f);
             }
         }
 
@@ -915,7 +929,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && purgeAlarmClip != null)
             {
-                audioSource.PlayOneShot(purgeAlarmClip, 0.85f);
+                audioSource.PlayOneShot(purgeAlarmClip, 0.72f);
             }
         }
 
@@ -923,14 +937,14 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && successChimeClip != null)
             {
-                audioSource.PlayOneShot(successChimeClip, 0.9f);
+                audioSource.PlayOneShot(successChimeClip, 0.78f);
             }
         }
 
         private static AudioClip CreateKeyInsertClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.04f;
+            const int sampleRate = 44100;
+            const float duration = 0.04f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
@@ -939,69 +953,65 @@ namespace TheLastSignal.UI.Tasks
                 float env = 1f - (t / duration);
                 data[i] = Mathf.Sin(2f * Mathf.PI * 1600f * t) * env * 0.45f;
             }
-            AudioClip clip = AudioClip.Create("ISO_KeyInsert", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_KeyInsert", data, sampleRate, 0.002f, 0.008f, 0.68f);
         }
 
         private static AudioClip CreatePinPingClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.08f;
+            const int sampleRate = 44100;
+            const float duration = 0.09f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = 1f - Mathf.Pow(t / duration, 0.6f);
-                data[i] = Mathf.Sin(2f * Mathf.PI * 880f * t) * env * 0.5f;
+                float env = 1f - Mathf.Pow(t / duration, 0.65f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 880f * t) * 0.48f +
+                           Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.16f) * env;
             }
-            AudioClip clip = AudioClip.Create("ISO_PinPing", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_PinPing", data, sampleRate, 0.003f, 0.02f, 0.74f);
         }
 
         private static AudioClip CreateErrorBuzzClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.16f;
+            const int sampleRate = 44100;
+            const float duration = 0.18f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - (t / duration);
-                float square = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 130f * t));
-                data[i] = square * env * 0.45f;
+                float square = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 130f * t);
+                data[i] = square * env * 0.46f;
             }
-            AudioClip clip = AudioClip.Create("ISO_ErrorBuzz", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_ErrorBuzz", data, sampleRate, 0.004f, 0.03f, 0.68f);
         }
 
         private static AudioClip CreatePurgeAlarmClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.5f;
+            const int sampleRate = 44100;
+            const float duration = 0.50f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
+            float phase = 0f;
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float freq = Mathf.Lerp(600f, 220f, t / duration);
-                float env = 1f - (t / duration);
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * freq * t)) * 0.4f;
+                float progress = t / duration;
+                float freq = Mathf.Lerp(600f, 220f, progress);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
+                float env = 1f - progress;
+                float wave = ProceduralAudioUtility.SoftSquare(phase) * 0.42f;
                 data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create("ISO_PurgeAlarm", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_PurgeAlarm", data, sampleRate, 0.006f, 0.06f, 0.72f);
         }
 
         private static AudioClip CreateSuccessChimeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.8f;
+            const int sampleRate = 44100;
+            const float duration = 0.80f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float[] freqs = { 329.63f, 415.30f, 493.88f, 659.25f }; // E Major chord
@@ -1017,14 +1027,13 @@ namespace TheLastSignal.UI.Tasks
                     if (t >= noteStart)
                     {
                         float localT = t - noteStart;
-                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.22f;
+                        float attack = Mathf.Clamp01(localT / 0.006f);
+                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.21f * attack;
                     }
                 }
                 data[i] = sum * env;
             }
-            AudioClip clip = AudioClip.Create("ISO_SuccessChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_SuccessChime", data, sampleRate, 0.005f, 0.07f, 0.82f);
         }
 
         #endregion

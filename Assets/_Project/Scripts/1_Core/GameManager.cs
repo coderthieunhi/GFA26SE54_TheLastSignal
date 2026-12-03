@@ -78,6 +78,7 @@ namespace TheLastSignal.Core
         private ServerHeartbeatLoop serverHeartbeatLoop;
         private ServerMatchLifecycle serverMatchLifecycle;
         private bool matchResultReported;
+        private bool shuttingDownForQuit;
 
         /// <summary>
         /// Client-side mirror of the replicated objective, used only when objectiveSystem is null (a
@@ -140,6 +141,19 @@ namespace TheLastSignal.Core
 
         private void OnDestroy()
         {
+            if (serverConnectionApproval != null)
+            {
+                serverConnectionApproval.Detach();
+                serverConnectionApproval = null;
+            }
+            if (serverHeartbeatLoop != null)
+            {
+                serverHeartbeatLoop.ShutdownRequested -= HandleBackendShutdownRequested;
+            }
+            if (serverMatchLifecycle != null)
+            {
+                serverMatchLifecycle.Aborted -= HandleMatchAborted;
+            }
             if (Instance == this)
             {
                 Instance = null;
@@ -163,7 +177,7 @@ namespace TheLastSignal.Core
             // delayed behind a network round-trip. Relay calls gate on IsSignedIn instead.
             _ = InitializeUnityServicesAsync();
 
-            if (startSessionOnPlay)
+            if (startSessionOnPlay && GameBootstrap.CurrentMode != LaunchMode.Client)
             {
                 StartSession();
             }
@@ -198,7 +212,12 @@ namespace TheLastSignal.Core
                 : new HttpBackendClient(GameBootstrap.Config.BackendUrl, GameBootstrap.Config.MatchId, GameBootstrap.Config.ServerSecret);
 
             Debug.Log($"[GameManager] DedicatedServer using {currentBackendClient.GetType().Name} for join-token validation.");
-            serverConnectionApproval = new ServerConnectionApproval(NetworkManager.Singleton, currentBackendClient, GameBootstrap.Config.MaxPlayers);
+            bool allowSharedToken = currentBackendClient is StubBackendClient;
+            serverConnectionApproval = new ServerConnectionApproval(
+                NetworkManager.Singleton,
+                currentBackendClient,
+                GameBootstrap.Config.MaxPlayers,
+                allowSharedToken);
             serverConnectionApproval.Attach();
 
             // TLS-E03-S03: heartbeat (backend unreachable must never crash/end the match — see
@@ -246,6 +265,15 @@ namespace TheLastSignal.Core
         /// the usual causes (project not linked, Relay/Authentication service not enabled on the Unity
         /// Dashboard) are configuration problems a retry cannot fix.
         /// </summary>
+        public Task EnsureUnityServicesReadyAsync()
+        {
+            if (servicesStatus == ServicesStatus.Failed)
+            {
+                servicesStatus = ServicesStatus.Uninitialized;
+            }
+            return InitializeUnityServicesAsync();
+        }
+
         private async Task InitializeUnityServicesAsync()
         {
             if (servicesStatus != ServicesStatus.Uninitialized)
@@ -282,6 +310,11 @@ namespace TheLastSignal.Core
 
         private void Update()
         {
+            if (shuttingDownForQuit)
+            {
+                return;
+            }
+
             // Story 3.5: a non-Host client never drives its own session — it only ever displays what
             // NetworkGameState replicates (see ApplyReplicated* below). Ticking, restarting, or the
             // debug fail-key locally on a client would silently desync it from the Host.
@@ -314,7 +347,8 @@ namespace TheLastSignal.Core
                     return;
                 }
 
-                if (!TheLastSignal.UI.PauseMenuUI.IsPaused)
+                // Online Co-op must stay live even if the Listen-Server Host opens the pause overlay
+                if (IsNetworkSessionActive || !TheLastSignal.UI.PauseMenuUI.IsPaused)
                 {
                     for (int i = 0; i < activeSystems.Length; i++)
                     {
@@ -353,6 +387,9 @@ namespace TheLastSignal.Core
         private void ResetMatchEnvironment()
         {
             ShadeVisualView.ClearAllBloodDecals();
+            TheLastSignal.UI.TacticalPingHUD.Instance?.ClearAllPings();
+            TheLastSignal.UI.SurvivorChatUI.Instance?.ClearHistory();
+            TheLastSignal.UI.NodeBPowerControlUI.Instance?.Close();
 
             DroneController.Instance?.ResetForMatch();
 
@@ -866,6 +903,75 @@ namespace TheLastSignal.Core
             }
         }
 
+        public bool TryGetApprovedPlayerInfo(ulong clientId, out int slotIndex, out string roleName)
+        {
+            if (serverConnectionApproval != null && serverConnectionApproval.TryGetApprovedPlayer(clientId, out var approved))
+            {
+                slotIndex = approved.SlotIndex;
+                roleName = approved.Role;
+                return true;
+            }
+
+            slotIndex = -1;
+            roleName = null;
+            return false;
+        }
+
+        public void NotifyNetworkPlayerSpawned(PlayerController player)
+        {
+            if (player == null) return;
+
+            if (player.TryGetComponent(out PlayerSanityView sanityView))
+            {
+                sanityView.SetConfig(sanityConfig);
+            }
+
+            if (!IsHostAuthoritative) return;
+
+            playerSpawner?.DisableUnspawnedOfflinePlayers();
+
+            if (player.SlotIndex != 3 && player.TryGetComponent(out PlayerRole playerRole))
+            {
+                // Apply backend-specified role if valid; otherwise assign next unique Survivor role
+                if (TryGetApprovedPlayerInfo(player.OwnerClientId, out _, out string roleName) &&
+                    !string.IsNullOrEmpty(roleName) &&
+                    Enum.TryParse(roleName, ignoreCase: true, out SurvivorRole backendRole))
+                {
+                    playerRole.ServerAssignRole(backendRole);
+                }
+                else
+                {
+                    SurvivorRole chosen = PickNextAvailableSurvivorRole(player);
+                    playerRole.ServerAssignRole(chosen);
+                }
+            }
+        }
+
+        private SurvivorRole PickNextAvailableSurvivorRole(PlayerController target)
+        {
+            bool hasEngineer = false;
+            bool hasDrone = false;
+            bool hasLogistics = false;
+
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == target || !other.IsSpawned || other.IsMonster) continue;
+                if (other.TryGetComponent(out PlayerRole r))
+                {
+                    if (r.Role == SurvivorRole.Engineer) hasEngineer = true;
+                    else if (r.Role == SurvivorRole.DroneOperator) hasDrone = true;
+                    else if (r.Role == SurvivorRole.Logistics) hasLogistics = true;
+                }
+            }
+
+            if (!hasEngineer) return SurvivorRole.Engineer;
+            if (!hasLogistics) return SurvivorRole.Logistics;
+            if (!hasDrone) return SurvivorRole.DroneOperator;
+            return (SurvivorRole)(Mathf.Abs(target.SlotIndex) % 3);
+        }
+
         private void InitializeObjective()
         {
             SetState(GameSessionState.InitializeObjective);
@@ -995,49 +1101,58 @@ namespace TheLastSignal.Core
 
         private MatchPlayerResult[] BuildPlayerResults(MatchOutcome outcome)
         {
-            if (serverConnectionApproval == null || serverConnectionApproval.ApprovedPlayersByClient.Count == 0)
+            if (serverConnectionApproval == null || serverConnectionApproval.AllRecordedPlayers.Count == 0)
             {
                 return System.Array.Empty<MatchPlayerResult>();
             }
 
-            var byClient = serverConnectionApproval.ApprovedPlayersByClient;
-            MatchPlayerResult[] players = new MatchPlayerResult[byClient.Count];
+            var recorded = serverConnectionApproval.AllRecordedPlayers;
+            MatchPlayerResult[] players = new MatchPlayerResult[recorded.Count];
             int i = 0;
 
-            foreach (KeyValuePair<ulong, ServerConnectionApproval.ApprovedPlayer> kvp in byClient)
+            foreach (ServerConnectionApproval.ApprovedPlayer player in recorded)
             {
-                ServerConnectionApproval.ApprovedPlayer player = kvp.Value;
                 bool incapacitated = outcome != MatchOutcome.SurvivorVictory;
                 string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Escaped" : "Incapacitated";
+                string resolvedRole = player.Role;
 
                 if (NetworkManager.Singleton != null &&
-                    NetworkManager.Singleton.ConnectedClients.TryGetValue(kvp.Key, out NetworkClient netClient) &&
+                    NetworkManager.Singleton.ConnectedClients.TryGetValue(player.ClientId, out NetworkClient netClient) &&
                     netClient.PlayerObject != null)
                 {
                     PlayerController ctrl = netClient.PlayerObject.GetComponent<PlayerController>();
                     PlayerHealth health = netClient.PlayerObject.GetComponent<PlayerHealth>();
+                    PlayerRole playerRole = netClient.PlayerObject.GetComponent<PlayerRole>();
 
                     if (ctrl != null && ctrl.IsMonster)
                     {
+                        resolvedRole = "Shade";
                         incapacitated = false;
                         finalStatus = outcome == MatchOutcome.ShadeVictory ? "Victory" : "Defeated";
                     }
-                    else if (health != null)
+                    else
                     {
-                        if (health.IsEscaped)
+                        if (playerRole != null)
                         {
-                            incapacitated = false;
-                            finalStatus = "Escaped";
+                            resolvedRole = playerRole.Role.ToString();
                         }
-                        else if (health.IsDowned || health.IsDead)
+                        if (health != null)
                         {
-                            incapacitated = true;
-                            finalStatus = health.IsDead ? "Dead" : "Downed";
-                        }
-                        else
-                        {
-                            incapacitated = outcome != MatchOutcome.SurvivorVictory;
-                            finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Survived" : "Incapacitated";
+                            if (health.IsEscaped)
+                            {
+                                incapacitated = false;
+                                finalStatus = "Escaped";
+                            }
+                            else if (health.IsDowned || health.IsDead)
+                            {
+                                incapacitated = true;
+                                finalStatus = health.IsDead ? "Dead" : "Downed";
+                            }
+                            else
+                            {
+                                incapacitated = outcome != MatchOutcome.SurvivorVictory;
+                                finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Survived" : "Incapacitated";
+                            }
                         }
                     }
                 }
@@ -1045,7 +1160,7 @@ namespace TheLastSignal.Core
                 players[i++] = new MatchPlayerResult
                 {
                     AccountId = player.AccountId,
-                    Role = player.Role,
+                    Role = resolvedRole,
                     Incapacitated = incapacitated,
                     FinalStatus = finalStatus
                 };
@@ -1056,6 +1171,12 @@ namespace TheLastSignal.Core
 
         private async Task PostResultThenQuitAsync(MatchResult result)
         {
+            shuttingDownForQuit = true;
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                NetworkManager.Singleton.Shutdown();
+            }
+
             bool reported = false;
 
             if (currentBackendClient != null)
@@ -1071,11 +1192,6 @@ namespace TheLastSignal.Core
             }
 
             Debug.Log($"[GameManager] Match result ({result.Outcome}) reporting {(reported ? "succeeded" : "did NOT succeed")}. Shutting down.");
-
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
-            {
-                NetworkManager.Singleton.Shutdown();
-            }
 
             // Application.Quit is a no-op in the Editor (by design, same as StartDedicatedServer's own
             // Quit calls) — only a built Dedicated Server actually exits here.
@@ -1125,6 +1241,43 @@ namespace TheLastSignal.Core
         /// EventChannelSO it already listens to) WITHOUT re-running any Host-only transition side
         /// effects (spawning, zone resets, etc.) and WITHOUT pushing back to the network.
         /// </summary>
+        /// <summary>
+        /// Called on non-Host peers whenever NetworkGameState.networkMatchGeneration increments
+        /// (including same-frame GameStart -> Gameplay restarts where session-state NetworkVariable alone would miss GameStart).
+        /// </summary>
+        public void ApplyMatchResetFromNetwork()
+        {
+            for (int i = 0; i < activeSystems.Length; i++)
+            {
+                activeSystems[i].Shutdown();
+            }
+            activeSystems = System.Array.Empty<IGameSystem>();
+
+            ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayAis.Length; i++)
+            {
+                if (strayAis[i] != null)
+                {
+                    strayAis[i].gameObject.SetActive(false);
+                    Destroy(strayAis[i].gameObject);
+                }
+            }
+            soloAiShade = null;
+
+            playerSpawner?.DisableUnspawnedOfflinePlayers();
+            ShadeVisualView.ClearAllBloodDecals();
+            TheLastSignal.UI.TacticalPingHUD.Instance?.ClearAllPings();
+            TheLastSignal.UI.SurvivorChatUI.Instance?.ClearHistory();
+            TheLastSignal.UI.NodeBPowerControlUI.Instance?.Close();
+            DroneController.Instance?.ResetForMatch();
+
+            ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+            for (int i = 0; i < exitZones.Length; i++)
+            {
+                exitZones[i]?.ResetTrigger();
+            }
+        }
+
         public void ApplyReplicatedSessionState(GameSessionState state)
         {
             currentState = state;
@@ -1137,7 +1290,7 @@ namespace TheLastSignal.Core
                 ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
                 for (int i = 0; i < exitZones.Length; i++)
                 {
-                    exitZones[i]?.SetUnlocked(false);
+                    exitZones[i]?.ResetTrigger();
                 }
             }
 

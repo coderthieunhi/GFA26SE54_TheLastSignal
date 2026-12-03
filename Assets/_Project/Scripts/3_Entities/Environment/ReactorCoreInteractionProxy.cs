@@ -35,6 +35,8 @@ namespace TheLastSignal.Entities.Environment
 
         protected override bool CheckCustomConditions(PlayerController player)
         {
+            if (player == null || player.IsMonster) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
             return targetReactor != null && targetReactor.CanActivateState();
         }
 

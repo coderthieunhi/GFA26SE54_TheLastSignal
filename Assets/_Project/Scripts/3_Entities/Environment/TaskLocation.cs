@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
@@ -450,15 +451,18 @@ namespace TheLastSignal.Entities.Environment
 
             if (TryGetComponent(out StationRepair repair))
             {
+                BindLockDeniedHandler(repair);
                 if (!repair.TryClaimRepairLock(player, out string lockReason))
                 {
                     Debug.LogWarning($"<color=orange>[TaskLocation]</color> Cannot interact: {lockReason}");
+                    GameAudioDirector.PlayStationInteract(false);
                     return;
                 }
             }
 
             if (useMinigame && !isCompleted)
             {
+                GameAudioDirector.PlayStationInteract(true);
                 OpenCurrentSubTask(player);
                 return;
             }
@@ -513,6 +517,51 @@ namespace TheLastSignal.Entities.Environment
         private PlayerController monitoredPlayer;
         private PlayerHealth monitoredHealth;
         private MonoBehaviour activeOpenMinigameUI;
+        private StationRepair subscribedRepairLock;
+
+        private void BindLockDeniedHandler(StationRepair repair)
+        {
+            if (subscribedRepairLock == repair) return;
+            UnbindLockDeniedHandler();
+            subscribedRepairLock = repair;
+            if (subscribedRepairLock != null)
+            {
+                subscribedRepairLock.OnLockDenied += HandleRepairLockDenied;
+            }
+        }
+
+        private void UnbindLockDeniedHandler()
+        {
+            if (subscribedRepairLock != null)
+            {
+                subscribedRepairLock.OnLockDenied -= HandleRepairLockDenied;
+                subscribedRepairLock = null;
+            }
+        }
+
+        private void HandleRepairLockDenied(string reason)
+        {
+            PlayerController operatorPlayer = monitoredPlayer;
+            MonoBehaviour uiToClose = activeOpenMinigameUI;
+            StopLifeStateMonitor();
+
+            if (uiToClose != null)
+            {
+                CloseMinigame(uiToClose);
+            }
+            if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen)
+            {
+                TaskIntermissionUI.Instance.TriggerExit();
+            }
+            if (operatorPlayer != null && (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying))
+            {
+                operatorPlayer.SetControlEnabled(true);
+            }
+            TheLastSignal.Core.Audio.GameAudioDirector.PlayStationInteract(false);
+            TheLastSignal.UI.HUDManager.ShowToast(
+                TheLastSignal.Core.GameLocalization.Text("Trạm đang có người khác sửa!", "Station is currently occupied!"),
+                new Color(1f, 0.55f, 0.2f, 1f), 2.5f);
+        }
 
         /// <summary>
         /// Opens the appropriate minigame for the current sub-task and monitors the Survivor's health
@@ -607,6 +656,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void OnDestroy()
         {
+            UnbindLockDeniedHandler();
             StopLifeStateMonitor();
         }
 
@@ -669,53 +719,65 @@ namespace TheLastSignal.Entities.Environment
         {
             if (TryGetComponent(out StationRepair repair))
             {
-                repair.AdvanceRepairStep(player, out bool isStationCompleted);
-
-                if (isStationCompleted)
+                repair.AdvanceRepairStepAsync(player, (accepted, currentSteps, isStationCompleted) =>
                 {
-                    StopLifeStateMonitor();
-                    SetCompleted(true);
-                    repair.ReleaseRepairLock(player);
+                    if (!accepted)
+                    {
+                        StopLifeStateMonitor();
+                        repair.ReleaseRepairLock(player);
+                        CloseMinigame(currentMinigameUI);
+                        PlayerController target = player != null ? player : PlayerController.Local;
+                        if (target != null && (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying))
+                        {
+                            target.SetControlEnabled(true);
+                        }
+                        return;
+                    }
+
+                    if (isStationCompleted)
+                    {
+                        StopLifeStateMonitor();
+                        SetCompleted(true);
+                        repair.ReleaseRepairLock(player);
+                        CloseMinigame(currentMinigameUI);
+
+                        PlayerController targetPlayer = player != null ? player : PlayerController.Local;
+                        if (targetPlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+                        {
+                            targetPlayer.SetControlEnabled(true);
+                        }
+                        return;
+                    }
+
+                    // Station requires more sub-tasks!
                     CloseMinigame(currentMinigameUI);
 
-                    PlayerController targetPlayer = player != null ? player : PlayerController.Local;
-                    if (targetPlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+                    int current = Mathf.Max(currentSteps, repair.CompletedSteps);
+                    int targetQuota = repair.GetTargetStepsForPlayer(player);
+                    EnsureSubTasksPlaylist();
+                    TaskMinigameType nextType = subTasksPlaylist[current % subTasksPlaylist.Count];
+                    string nextName = GetMinigameDisplayName(nextType);
+
+                    var intermission = TaskIntermissionUI.Instance ?? TaskIntermissionUI.GetOrCreateInstance();
+                    if (intermission != null)
                     {
-                        targetPlayer.SetControlEnabled(true);
+                        StartLifeStateMonitor(player, null);
+                        intermission.ShowIntermission(player, this, current, targetQuota, nextName,
+                            onContinue: () =>
+                            {
+                                OpenCurrentSubTask(player);
+                            },
+                            onExit: () =>
+                            {
+                                StopLifeStateMonitor();
+                                repair.ReleaseRepairLock(player);
+                            });
                     }
-                    return;
-                }
-
-                // Station requires more sub-tasks!
-                // Close current minigame UI
-                CloseMinigame(currentMinigameUI);
-
-                // Show Intermission screen (keep life-state monitor active across intermission!)
-                int current = repair.CompletedSteps;
-                int target = repair.GetTargetStepsForPlayer(player);
-                TaskMinigameType nextType = subTasksPlaylist[current % subTasksPlaylist.Count];
-                string nextName = GetMinigameDisplayName(nextType);
-
-                var intermission = TaskIntermissionUI.Instance ?? TaskIntermissionUI.GetOrCreateInstance();
-                if (intermission != null)
-                {
-                    StartLifeStateMonitor(player, null);
-                    intermission.ShowIntermission(player, this, current, target, nextName,
-                        onContinue: () =>
-                        {
-                            OpenCurrentSubTask(player);
-                        },
-                        onExit: () =>
-                        {
-                            StopLifeStateMonitor();
-                            repair.ReleaseRepairLock(player);
-                        });
-                }
-                else
-                {
-                    // Fallback if intermission UI not in scene: proceed directly
-                    OpenCurrentSubTask(player);
-                }
+                    else
+                    {
+                        OpenCurrentSubTask(player);
+                    }
+                });
             }
             else
             {
@@ -767,11 +829,16 @@ namespace TheLastSignal.Entities.Environment
 
         public void SetCompleted(bool completed)
         {
+            bool wasCompleted = isCompleted;
             isCompleted = completed;
             if (markerRenderer != null)
             {
                 markerRenderer.enabled = isActiveForMatch;
                 markerRenderer.color = completed ? completedColor : activeColor;
+            }
+            if (completed && !wasCompleted)
+            {
+                GameAudioDirector.PlayStationRestored(transform.position);
             }
         }
 

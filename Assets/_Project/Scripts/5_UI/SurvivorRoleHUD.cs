@@ -120,6 +120,16 @@ namespace TheLastSignal.UI
             UnbindEvents();
         }
 
+        private static bool ShouldShowGameplayHud()
+        {
+            if (RoomLobbyUI.IsLobbyVisible) return false;
+            if (PauseMenuUI.IsPaused) return false;
+            if (HUDManager.IsEndMatchVisible) return false;
+            if (HUDManager.IsAnyGameplayModalOpen) return false;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return false;
+            return true;
+        }
+
         private void Update()
         {
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
@@ -128,16 +138,12 @@ namespace TheLastSignal.UI
 
             bool isMonster = localPlayer != null && localPlayer.IsMonster;
             bool isPilotingDrone = IsLocalPilotingDrone();
-            bool isGameplayActive =
-                !RoomLobbyUI.IsLobbyVisible &&
-                !PauseMenuUI.IsPaused &&
-                !HUDManager.IsEndMatchVisible &&
-                (GameManager.Instance == null || GameManager.Instance.IsPlaying);
+            bool canShowHud = localPlayer != null && !isPilotingDrone && ShouldShowGameplayHud();
 
             // 1. Update Shared Machine Repair Progress HUD (Top-Center)
             if (repairProgressPanel != null)
             {
-                bool showRepair = isGameplayActive && localPlayer != null && !isPilotingDrone;
+                bool showRepair = canShowHud;
                 if (repairProgressPanel.activeSelf != showRepair)
                 {
                     repairProgressPanel.SetActive(showRepair);
@@ -154,12 +160,12 @@ namespace TheLastSignal.UI
             }
 
             // 2. Update Screen-Edge Waypoint Icons (Survivors only, outside Drone)
-            UpdateObjectiveWaypoints(isGameplayActive && !isMonster && !isPilotingDrone && localPlayer != null);
+            UpdateObjectiveWaypoints(canShowHud && !isMonster);
 
             // 3. Update Role & Ability HUD (Bottom-Right, Survivors only)
             if (rolePanel == null) return;
 
-            bool shouldShowRole = isGameplayActive && localPlayer != null && !isMonster && !isPilotingDrone;
+            bool shouldShowRole = canShowHud && !isMonster;
             if (rolePanel.activeSelf != shouldShowRole)
             {
                 rolePanel.SetActive(shouldShowRole);

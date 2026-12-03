@@ -775,6 +775,10 @@ namespace TheLastSignal.UI
         /// </summary>
         public static ShadeHUDOverlay GetOrCreate()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return null;
+            }
             if (Instance != null) return Instance;
 
             ShadeHUDOverlay existing = FindAnyObjectByType<ShadeHUDOverlay>(FindObjectsInactive.Include);

@@ -4,6 +4,7 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
 using TheLastSignal.Core;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Environment.Interactables;
 using TheLastSignal.Entities.Player;
@@ -92,6 +93,13 @@ namespace TheLastSignal.Entities.Monster
 
         private float stuckCheckTimer;
         private Vector2 lastStuckSamplePos;
+        private float airlockAvoidCooldown;
+        private float safeZoneAvoidCooldown;
+        private Vector2 forcedTacticGoal;
+        private float forcedTacticTimer;
+        private int tacticRotateCursor;
+        private StationRepair[] cachedStations;
+        private float lastTacticAlertTime = -10f;
 
         private int patrolIndex;
         private MonsterState previousState = MonsterState.Lurk;
@@ -114,16 +122,33 @@ namespace TheLastSignal.Entities.Monster
             externalSpeedMultiplier = Mathf.Clamp(multiplier, 0.25f, 2f);
         }
 
+        private bool TryFilterNoisePosition(Vector2 rawOrigin, out Vector2 filteredOrigin)
+        {
+            if (ShadeNavMeshWorld.IsPositionInAirlock(rawOrigin, 0.25f))
+            {
+                if (airlockAvoidCooldown > 0f)
+                {
+                    filteredOrigin = rawOrigin;
+                    return false;
+                }
+                filteredOrigin = ShadeNavMeshWorld.ClampOutsideAirlock(rawOrigin, transform.position, 0.70f);
+                return true;
+            }
+            filteredOrigin = rawOrigin;
+            return true;
+        }
+
         /// <summary>Alerts active offline Shade AI to loud world noise within radius.</summary>
         public static void NotifyNoise(Vector2 noiseOrigin, float alertRadius)
         {
             ShadeAIController ai = FindAnyObjectByType<ShadeAIController>();
             if (ai == null || ai.fsm == null || ai.IsStunned || ai.ShouldPauseAI()) return;
+            if (!ai.TryFilterNoisePosition(noiseOrigin, out Vector2 filteredOrigin)) return;
 
             float radiusSqr = alertRadius * alertRadius;
-            if (((Vector2)ai.transform.position - noiseOrigin).sqrMagnitude <= radiusSqr)
+            if (((Vector2)ai.transform.position - filteredOrigin).sqrMagnitude <= radiusSqr)
             {
-                ai.fsm.SetLastKnownTarget(noiseOrigin, 6.0f);
+                ai.fsm.SetLastKnownTarget(filteredOrigin, 6.0f);
                 ai.repathTimer = 0f;
             }
         }
@@ -315,6 +340,9 @@ namespace TheLastSignal.Entities.Monster
             if (repathTimer > 0f) repathTimer = Mathf.Max(0f, repathTimer - Time.deltaTime);
             if (patrolWaitTimer > 0f) patrolWaitTimer = Mathf.Max(0f, patrolWaitTimer - Time.deltaTime);
             if (repelTimer > 0f) repelTimer = Mathf.Max(0f, repelTimer - Time.deltaTime);
+            if (airlockAvoidCooldown > 0f) airlockAvoidCooldown = Mathf.Max(0f, airlockAvoidCooldown - Time.deltaTime);
+            if (safeZoneAvoidCooldown > 0f) safeZoneAvoidCooldown = Mathf.Max(0f, safeZoneAvoidCooldown - Time.deltaTime);
+            if (forcedTacticTimer > 0f) forcedTacticTimer = Mathf.Max(0f, forcedTacticTimer - Time.deltaTime);
 
             // Handle EMP Stun state immediately
             if (IsStunned)
@@ -337,7 +365,6 @@ namespace TheLastSignal.Entities.Monster
             PlayerHealth targetHealth = FindSoloSurvivorTarget();
             bool hasTarget = targetHealth != null && targetHealth.IsAlive;
             Vector2 selfPos = rb.position;
-            Vector2 targetPos = hasTarget ? (Vector2)targetHealth.transform.position : selfPos;
 
             bool isEvacuation = GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.Evacuation;
             if (isEvacuation && !wasEvacuation)
@@ -347,21 +374,51 @@ namespace TheLastSignal.Entities.Monster
                 repathTimer = 0f;
             }
 
+            // Hard safety pushout if Shade ever gets nudged into Airlock sanctuary bounds
+            if (ShadeNavMeshWorld.IsPositionInAirlock(selfPos, 0.10f))
+            {
+                selfPos = ShadeNavMeshWorld.ClampOutsideAirlock(selfPos, selfPos - facingDir, 0.35f);
+                rb.position = selfPos;
+                transform.position = new Vector3(selfPos.x, selfPos.y, 0f);
+                SnapAgentTo2DPosition(selfPos);
+                EngageAlternateTactic(selfPos, isEvacuation);
+            }
+
+            Vector2 targetPos = hasTarget ? (Vector2)targetHealth.transform.position : selfPos;
+            bool targetInAirlock = hasTarget && ShadeNavMeshWorld.IsPositionInAirlock(targetPos, 0.15f);
+            bool nearAirlockEdge = ShadeNavMeshWorld.IsPositionInAirlock(selfPos, 1.45f);
+
             bool inSafeZone = SafeLightJunction.IsPositionInSafeZone(selfPos);
             bool inSubstationLight = ContestedPowerSubstation.IsPositionInPoweredZone(selfPos, out _);
-            bool inStrongLight = inSafeZone || inSubstationLight;
+            bool inDroneUvFlash = DroneController.IsFlashBurstHittingPosition(selfPos, out float droneUvDebuff);
+            bool inStrongLight = inSafeZone || inSubstationLight || inDroneUvFlash;
             bool inLight = inStrongLight ||
                 (LightingController.Current != null
                     ? LightingController.Current.IsLit(selfPos)
                     : LightingController.EvaluateSceneLightSources(selfPos));
 
-            // Strong light repel pressure: drives AI Shade out of SafeLightJunction and powered Node A Substation
+            // Strong light repel pressure: drives AI Shade out of SafeLightJunction, Node A Substation, or active UV Flash
             if (inStrongLight)
             {
                 safeZoneExposureTimer += Time.deltaTime;
                 if (safeZoneExposureTimer >= safeZoneRepelTriggerSeconds && repelTimer <= 0f)
                 {
-                    repelFromPoint = inSafeZone ? FindNearestSafeLightCenter(selfPos) : (selfPos + facingDir * 1.5f);
+                    if (inSafeZone)
+                    {
+                        repelFromPoint = FindNearestSafeLightCenter(selfPos);
+                        if (hasTarget && SafeLightJunction.IsPositionInSafeZone(targetPos))
+                        {
+                            safeZoneAvoidCooldown = 6.5f;
+                        }
+                    }
+                    else if (inDroneUvFlash && DroneController.Instance != null)
+                    {
+                        repelFromPoint = DroneController.Instance.transform.position;
+                    }
+                    else
+                    {
+                        repelFromPoint = selfPos + facingDir * 1.5f;
+                    }
                     repelTimer = safeZoneRepelDuration;
                     safeZoneExposureTimer = 0f;
                 }
@@ -388,6 +445,28 @@ namespace TheLastSignal.Entities.Monster
                 canHear = dist <= hearRadius;
             }
 
+            // Airlock tactical breakoff: Shade cannot enter Airlock and never camps/stalls outside it
+            if (targetInAirlock)
+            {
+                bool tryingAirlock = nearAirlockEdge || canSee || canHear ||
+                    (fsm.HasLastKnownTarget && ShadeNavMeshWorld.IsPositionInAirlock(fsm.LastKnownTargetPosition, 0.35f));
+                if (tryingAirlock && forcedTacticTimer <= 5.5f && (nearAirlockEdge || airlockAvoidCooldown <= 0f))
+                {
+                    EngageAlternateTactic(selfPos, isEvacuation);
+                }
+                if (nearAirlockEdge || airlockAvoidCooldown > 0f ||
+                    (fsm.HasLastKnownTarget && ShadeNavMeshWorld.IsPositionInAirlock(fsm.LastKnownTargetPosition, 0.35f)))
+                {
+                    canSee = false;
+                    canHear = false;
+                }
+            }
+            else if (hasTarget && SafeLightJunction.IsPositionInSafeZone(targetPos) && safeZoneAvoidCooldown > 0f)
+            {
+                canSee = false;
+                canHear = false;
+            }
+
             MonsterState state = fsm.Evaluate(
                 false,
                 false,
@@ -405,6 +484,22 @@ namespace TheLastSignal.Entities.Monster
                 visualView?.TriggerDetectionAlert();
             }
             previousState = state;
+
+            // Counter-play: slash a deployed Recon Drone if it buzzes right inside Claw Slash range
+            DroneController activeDrone = DroneController.Instance;
+            if (activeDrone != null &&
+                (activeDrone.IsFlightActive || !activeDrone.IsAtDockStation) &&
+                !activeDrone.IsJammed &&
+                slashTimer <= 0f &&
+                repelTimer <= 0f)
+            {
+                Vector2 dronePos = activeDrone.transform.position;
+                if (Vector2.Distance(selfPos, dronePos) <= slashTriggerRange + 0.35f && HasLineOfSight(selfPos, dronePos))
+                {
+                    StartAction(ClawSlashRoutine(null, activeDrone));
+                    return;
+                }
+            }
 
             // Evaluate offensive skill triggers when not repelled by Safe Light
             if (hasTarget && canSee && repelTimer <= 0f)
@@ -434,9 +529,11 @@ namespace TheLastSignal.Entities.Monster
             {
                 baseSpeed *= 1.10f; // High-tension evacuation boost
             }
-            if (inSafeZone)
+            if (inSafeZone || inDroneUvFlash)
             {
-                baseSpeed *= safeZoneDebuffMultiplier;
+                float strongDebuff = inSafeZone ? safeZoneDebuffMultiplier : 1f;
+                if (inDroneUvFlash) strongDebuff = Mathf.Min(strongDebuff, droneUvDebuff);
+                baseSpeed *= strongDebuff;
             }
             else if (inLight)
             {
@@ -472,7 +569,12 @@ namespace TheLastSignal.Entities.Monster
             currentVelocity2D = Vector2.MoveTowards(currentVelocity2D, desiredVelocity2D, acceleration * Time.fixedDeltaTime);
             if (currentVelocity2D.sqrMagnitude > 0.0001f)
             {
-                rb.MovePosition(rb.position + currentVelocity2D * Time.fixedDeltaTime);
+                Vector2 nextPos = rb.position + currentVelocity2D * Time.fixedDeltaTime;
+                if (ShadeNavMeshWorld.IsPositionInAirlock(nextPos, 0.28f))
+                {
+                    nextPos = ShadeNavMeshWorld.ClampOutsideAirlock(nextPos, rb.position, 0.28f);
+                }
+                rb.MovePosition(nextPos);
             }
 
             SyncAgentToRigidBody();
@@ -523,11 +625,9 @@ namespace TheLastSignal.Entities.Monster
 
             if (repelTimer > 0f)
             {
-                Vector2 away = (selfPos - repelFromPoint);
-                if (away.sqrMagnitude < 0.01f) away = -facingDir;
-                Vector2 retreatTarget = selfPos + away.normalized * 7.5f;
                 if (repathTimer <= 0f)
                 {
+                    Vector2 retreatTarget = FindBestRetreatPointOutsideAirlock(selfPos, repelFromPoint);
                     SetNavDestination(retreatTarget);
                     repathTimer = 0.25f;
                 }
@@ -537,12 +637,44 @@ namespace TheLastSignal.Entities.Monster
             if (state == MonsterState.Stalk || state == MonsterState.Attack)
             {
                 Vector2 chasePoint = canSee ? targetPos : fsm.LastKnownTargetPosition;
+                if (ShadeNavMeshWorld.IsPositionInAirlock(chasePoint, 0.20f))
+                {
+                    EngageAlternateTactic(selfPos, isEvacuation);
+                    return;
+                }
+
+                // If Shade reached last known noise/trail spot and target isn't visible, move on quickly
+                if (!canSee && agent.hasPath && !agent.pathPending && agent.remainingDistance <= 0.65f)
+                {
+                    fsm.Tick(Time.deltaTime * 2.5f);
+                }
+
                 if (repathTimer <= 0f)
                 {
                     SetNavDestination(chasePoint);
                     repathTimer = canSee ? 0.14f : 0.35f;
                 }
                 return;
+            }
+
+            // Active tactical flank / generator ambush route (triggered when Airlock or locked door forced a reroute)
+            if (forcedTacticTimer > 0f)
+            {
+                if (Vector2.Distance(selfPos, forcedTacticGoal) <= 1.35f ||
+                    (agent.hasPath && !agent.pathPending && agent.remainingDistance <= 0.55f))
+                {
+                    forcedTacticTimer = 0f;
+                    patrolWaitTimer = isEvacuation ? 0.25f : 0.85f;
+                }
+                else
+                {
+                    if (repathTimer <= 0f || !agent.hasPath)
+                    {
+                        SetNavDestination(forcedTacticGoal);
+                        repathTimer = 0.40f;
+                    }
+                    return;
+                }
             }
 
             // Lurk patrol across station landmarks
@@ -555,11 +687,13 @@ namespace TheLastSignal.Entities.Monster
                 ? sampledGoal
                 : currentGoal;
 
-            if (Vector2.Distance(selfPos, goalToCheck) <= 1.2f)
+            bool arrivedAtPatrol = Vector2.Distance(selfPos, goalToCheck) <= 1.2f ||
+                (agent.hasPath && !agent.pathPending && agent.remainingDistance <= Mathf.Max(agent.stoppingDistance + 0.15f, 0.50f));
+            if (arrivedAtPatrol)
             {
                 if (patrolWaitTimer <= 0f)
                 {
-                    patrolWaitTimer = isEvacuation ? 0.35f : 1.15f;
+                    patrolWaitTimer = isEvacuation ? 0.35f : 1.05f;
                     patrolIndex = (patrolIndex + 1) % waypoints.Count;
                     currentGoal = waypoints[patrolIndex];
                 }
@@ -582,8 +716,17 @@ namespace TheLastSignal.Entities.Monster
         {
             if (agent == null || !agent.isOnNavMesh) return;
 
+            if (ShadeNavMeshWorld.IsPositionInAirlock(dest2D, 0.30f))
+            {
+                dest2D = ShadeNavMeshWorld.ClampOutsideAirlock(dest2D, rb.position, 0.55f);
+            }
+
             if (ShadeNavMeshWorld.TrySample2D(dest2D, 3.0f, out Vector2 sampled, agent.areaMask))
             {
+                if (ShadeNavMeshWorld.IsPositionInAirlock(sampled, 0.15f))
+                {
+                    sampled = ShadeNavMeshWorld.ClampOutsideAirlock(sampled, rb.position, 0.55f);
+                }
                 agent.SetDestination(new Vector3(sampled.x, sampled.y, 0f));
             }
             else
@@ -615,27 +758,31 @@ namespace TheLastSignal.Entities.Monster
 
             desiredVelocity2D = steer.sqrMagnitude > 0.001f ? Vector2.ClampMagnitude(steer, speed) : Vector2.zero;
 
-            // Check for closed DoorController or Door blocking the path ahead
+            // 1. Check for breachable closed DoorController or Door blocking the path ahead
             if (desiredVelocity2D.sqrMagnitude > 0.05f && TryFindClosedDoorAhead(selfPos, desiredVelocity2D.normalized, out MonoBehaviour doorComp))
             {
                 StartAction(BreachDoorRoutine(doorComp, desiredVelocity2D.normalized));
                 return;
             }
 
-            // Anti-stuck safeguard (only advance patrol index during Lurk patrol)
-            if (fsm != null && fsm.CurrentState == MonsterState.Lurk && patrolWaitTimer <= 0f && desiredVelocity2D.sqrMagnitude > 0.05f)
+            // 2. Check for unbreachable locked door ahead (Airlock, Bedroom, unpowered Node B) -> never stand stuck
+            if (desiredVelocity2D.sqrMagnitude > 0.05f && TryFindLockedDoorAhead(selfPos, desiredVelocity2D.normalized, out DoorController lockedDoor))
+            {
+                EngageAlternateTactic(selfPos, wasEvacuation, blockedDirection: desiredVelocity2D.normalized);
+                return;
+            }
+
+            // 3. Universal anti-stuck safeguard across Lurk, Stalk, and Repel
+            if (patrolWaitTimer <= 0f && desiredVelocity2D.sqrMagnitude > 0.04f)
             {
                 stuckCheckTimer += Time.deltaTime;
-                if (stuckCheckTimer >= 1.1f)
+                if (stuckCheckTimer >= 1.05f)
                 {
-                    if ((selfPos - lastStuckSamplePos).sqrMagnitude < 0.04f)
+                    if ((selfPos - lastStuckSamplePos).sqrMagnitude < 0.08f)
                     {
-                        var patrolPts = ShadeNavMeshWorld.GetPatrolWaypoints(wasEvacuation);
-                        if (patrolPts.Count > 0)
-                        {
-                            patrolIndex = (patrolIndex + 1) % patrolPts.Count;
-                        }
-                        agent.ResetPath();
+                        fsm?.ClearLastKnownTarget();
+                        repelTimer = 0f;
+                        EngageAlternateTactic(selfPos, wasEvacuation, blockedDirection: desiredVelocity2D.normalized);
                         SnapAgentTo2DPosition(selfPos);
                     }
                     lastStuckSamplePos = selfPos;
@@ -647,6 +794,169 @@ namespace TheLastSignal.Entities.Monster
                 stuckCheckTimer = 0f;
                 lastStuckSamplePos = selfPos;
             }
+        }
+
+        private bool TryFindLockedDoorAhead(Vector2 selfPos, Vector2 dir, out DoorController lockedDoor)
+        {
+            lockedDoor = null;
+            int hitCount = Physics2D.CircleCastNonAlloc(selfPos, 0.28f, dir, rayBuffer, doorCheckDistance, interactableMask);
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider2D col = rayBuffer[i].collider;
+                if (col == null) continue;
+
+                DoorController doorCtrl = col.GetComponentInParent<DoorController>();
+                if (doorCtrl != null && !doorCtrl.IsOpen && (doorCtrl.BlocksMonsterInteraction || doorCtrl.IsNodeBControlledDoor))
+                {
+                    lockedDoor = doorCtrl;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private Vector2 FindBestRetreatPointOutsideAirlock(Vector2 selfPos, Vector2 dangerOrigin)
+        {
+            Vector2 away = selfPos - dangerOrigin;
+            if (away.sqrMagnitude < 0.01f) away = -facingDir;
+            away.Normalize();
+
+            float[] angles = { 0f, 45f, -45f, 90f, -90f, 135f, -135f };
+            Vector2 bestPoint = selfPos + away * 7.5f;
+            float bestScore = float.MinValue;
+
+            for (int i = 0; i < angles.Length; i++)
+            {
+                float rad = angles[i] * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(
+                    away.x * Mathf.Cos(rad) - away.y * Mathf.Sin(rad),
+                    away.x * Mathf.Sin(rad) + away.y * Mathf.Cos(rad));
+                Vector2 candidate = selfPos + dir * 7.0f;
+                if (ShadeNavMeshWorld.IsPositionInAirlock(candidate, 0.35f)) continue;
+                if (ShadeNavMeshWorld.TrySample2D(candidate, 2.5f, out Vector2 sampled, agent != null ? agent.areaMask : NavMesh.AllAreas))
+                {
+                    if (ShadeNavMeshWorld.IsPositionInAirlock(sampled, 0.25f)) continue;
+                    float score = Vector2.Distance(sampled, dangerOrigin) - Mathf.Abs(angles[i]) * 0.015f;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestPoint = sampled;
+                    }
+                }
+            }
+
+            return ShadeNavMeshWorld.ClampOutsideAirlock(bestPoint, selfPos, 0.55f);
+        }
+
+        private void EngageAlternateTactic(Vector2 selfPos, bool isEvacuation, Vector2? blockedDirection = null)
+        {
+            fsm?.ClearLastKnownTarget();
+            airlockAvoidCooldown = Mathf.Max(airlockAvoidCooldown, 8.5f);
+
+            Vector2 chosen = SelectAlternateTacticGoal(selfPos, isEvacuation, blockedDirection);
+            forcedTacticGoal = chosen;
+            forcedTacticTimer = 7.5f;
+            patrolWaitTimer = 0f;
+            repathTimer = 0f;
+
+            IReadOnlyList<Vector2> patrolPts = ShadeNavMeshWorld.GetPatrolWaypoints(isEvacuation);
+            float bestDistSqr = float.MaxValue;
+            for (int i = 0; i < patrolPts.Count; i++)
+            {
+                float d2 = (patrolPts[i] - chosen).sqrMagnitude;
+                if (d2 < bestDistSqr)
+                {
+                    bestDistSqr = d2;
+                    patrolIndex = i;
+                }
+            }
+
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                agent.ResetPath();
+                agent.isStopped = false;
+                SetNavDestination(chosen);
+            }
+
+            if (Time.time - lastTacticAlertTime > 8.0f)
+            {
+                lastTacticAlertTime = Time.time;
+                visualView?.TriggerDetectionAlert();
+            }
+        }
+
+        private Vector2 SelectAlternateTacticGoal(Vector2 selfPos, bool isEvacuation, Vector2? blockedDirection)
+        {
+            var candidates = new List<Vector2>();
+
+            // Priority 1 (Normal Play): Ambush unrepaired generators to cut off returning Survivors
+            if (!isEvacuation)
+            {
+                if (cachedStations == null || cachedStations.Length == 0)
+                {
+                    cachedStations = FindObjectsByType<StationRepair>(FindObjectsInactive.Exclude);
+                }
+
+                for (int i = 0; i < cachedStations.Length; i++)
+                {
+                    StationRepair st = cachedStations[i];
+                    if (st == null || !st.gameObject.activeInHierarchy || !st.IsActiveForMatch || st.IsCompleted) continue;
+                    Vector2 p = st.transform.position;
+                    if (ShadeNavMeshWorld.IsPositionInAirlock(p, 0.5f)) continue;
+                    if (Vector2.Distance(selfPos, p) >= 6.5f)
+                    {
+                        candidates.Add(p);
+                    }
+                }
+            }
+
+            // Priority 2: Station corridors / opposite bypass flanks from Airlock
+            IReadOnlyList<Vector2> landmarks = ShadeNavMeshWorld.GetPatrolWaypoints(isEvacuation);
+            for (int i = 0; i < landmarks.Count; i++)
+            {
+                Vector2 p = landmarks[i];
+                if (ShadeNavMeshWorld.IsPositionInAirlock(p, 0.5f)) continue;
+                float dist = Vector2.Distance(selfPos, p);
+                if (dist < 6.5f) continue;
+
+                // Skip points directly through a blocked direction if very close along that ray
+                if (blockedDirection.HasValue && dist < 12f && Vector2.Dot((p - selfPos).normalized, blockedDirection.Value) > 0.72f)
+                {
+                    continue;
+                }
+                candidates.Add(p);
+            }
+
+            // Filter to NavMesh-reachable points first so Shade doesn't pick behind a permanently blocked boundary
+            if (candidates.Count > 1 && agent != null && agent.isOnNavMesh)
+            {
+                var reachable = new List<Vector2>();
+                var checkPath = new NavMeshPath();
+                Vector3 start3 = new Vector3(selfPos.x, selfPos.y, 0f);
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    if (ShadeNavMeshWorld.TrySample2D(candidates[i], 3.0f, out Vector2 sampledP, agent.areaMask) &&
+                        !ShadeNavMeshWorld.IsPositionInAirlock(sampledP, 0.25f) &&
+                        NavMesh.CalculatePath(start3, new Vector3(sampledP.x, sampledP.y, 0f), agent.areaMask, checkPath) &&
+                        checkPath.status == NavMeshPathStatus.PathComplete)
+                    {
+                        reachable.Add(sampledP);
+                    }
+                }
+                if (reachable.Count > 0)
+                {
+                    candidates = reachable;
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                return selfPos.y >= 13f ? new Vector2(-14.5f, 25.5f) : new Vector2(0f, -18.5f);
+            }
+
+            // Rotate deterministically across distinct valid sectors so Shade varies flanks smoothly
+            tacticRotateCursor = (tacticRotateCursor + 1) % candidates.Count;
+            return candidates[tacticRotateCursor];
         }
 
         private bool TryFindClosedDoorAhead(Vector2 selfPos, Vector2 dir, out MonoBehaviour closedDoor)
@@ -706,11 +1016,12 @@ namespace TheLastSignal.Entities.Monster
             }
 
             yield return new WaitForSeconds(0.12f);
+            repathTimer = 0f;
             isPerformingAction = false;
             actionCoroutine = null;
         }
 
-        private IEnumerator ClawSlashRoutine(PlayerHealth initialTarget)
+        private IEnumerator ClawSlashRoutine(PlayerHealth initialTarget, DroneController droneTarget = null)
         {
             isPerformingAction = true;
             HaltMotion();
@@ -718,7 +1029,7 @@ namespace TheLastSignal.Entities.Monster
             Vector2 origin = rb.position;
             Vector2 aimDir = initialTarget != null
                 ? ((Vector2)initialTarget.transform.position - origin).normalized
-                : facingDir;
+                : (droneTarget != null ? ((Vector2)droneTarget.transform.position - origin).normalized : facingDir);
             if (aimDir.sqrMagnitude < 0.001f) aimDir = facingDir;
 
             facingDir = aimDir;
@@ -733,9 +1044,12 @@ namespace TheLastSignal.Entities.Monster
             {
                 if (IsStunned || ShouldPauseAI()) { AbortAction(); yield break; }
                 elapsed += Time.deltaTime;
-                if (initialTarget != null)
+                Transform trackTransform = initialTarget != null
+                    ? initialTarget.transform
+                    : (droneTarget != null ? droneTarget.transform : null);
+                if (trackTransform != null)
                 {
-                    Vector2 updated = ((Vector2)initialTarget.transform.position - rb.position).normalized;
+                    Vector2 updated = ((Vector2)trackTransform.position - rb.position).normalized;
                     if (updated.sqrMagnitude > 0.001f)
                     {
                         aimDir = updated;
@@ -753,16 +1067,31 @@ namespace TheLastSignal.Entities.Monster
             Vector2 attackCenter = origin + (aimDir * (slashTriggerRange * 0.55f));
 
             bool hitSurvivor = false;
+            var hitTargets = new HashSet<PlayerHealth>();
+            var hitDrones = new HashSet<DroneController>();
             Collider2D[] hits = Physics2D.OverlapCircleAll(attackCenter, slashHitRadius);
             for (int i = 0; i < hits.Length; i++)
             {
                 Collider2D col = hits[i];
                 if (col == null || col.gameObject == gameObject) continue;
 
+                DroneController drone = col.GetComponent<DroneController>() ?? col.GetComponentInParent<DroneController>();
+                if (drone != null && hitDrones.Add(drone) &&
+                    (drone.IsFlightActive || !drone.IsAtDockStation) &&
+                    !drone.IsJammed &&
+                    !IsSlashOccludedByObstacle(origin, drone.transform.position))
+                {
+                    drone.ApplyShadeJam();
+                    hitSurvivor = true;
+                    continue;
+                }
+
                 PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
-                if (targetHealth == null || targetHealth.IsDead || targetHealth.IsEscaped) continue;
+                if (targetHealth == null || targetHealth.IsDead || targetHealth.IsEscaped || !hitTargets.Add(targetHealth)) continue;
 
                 if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster) continue;
+
+                if (IsSlashOccludedByObstacle(origin, targetHealth.transform.position)) continue;
 
                 Vector2 pushDir = ((Vector2)targetHealth.transform.position - origin).normalized;
                 if (pushDir.sqrMagnitude < 0.001f) pushDir = aimDir;
@@ -785,6 +1114,26 @@ namespace TheLastSignal.Entities.Monster
 
             isPerformingAction = false;
             actionCoroutine = null;
+        }
+
+        private bool IsSlashOccludedByObstacle(Vector2 from, Vector2 to)
+        {
+            if ((to - from).sqrMagnitude < 0.04f) return false;
+            RaycastHit2D[] blockers = Physics2D.LinecastAll(from, to, obstacleAndDoorMask);
+            for (int i = 0; i < blockers.Length; i++)
+            {
+                Collider2D col = blockers[i].collider;
+                if (col == null || col.isTrigger || col.gameObject == gameObject) continue;
+                if (col.GetComponent<PlayerController>() != null || col.GetComponentInParent<PlayerController>() != null) continue;
+                DoorController door = col.GetComponentInParent<DoorController>();
+                if (door != null)
+                {
+                    if (!door.IsOpen) return true;
+                    continue;
+                }
+                return true;
+            }
+            return false;
         }
 
         private IEnumerator ShadowDashRoutine(Vector2 targetPosSnapshot)
@@ -889,7 +1238,8 @@ namespace TheLastSignal.Entities.Monster
             }
 
             float actualDist = minDist < dashDistance ? Mathf.Max(0.2f, minDist - 0.1f) : dashDistance;
-            return startPos + (dashDir * actualDist);
+            Vector2 candidateEnd = startPos + (dashDir * actualDist);
+            return ShadeNavMeshWorld.ClampDashBeforeAirlock(startPos, candidateEnd, 0.30f);
         }
 
         private bool HasLineOfSight(Vector2 from, Vector2 to)
@@ -918,6 +1268,11 @@ namespace TheLastSignal.Entities.Monster
 
         private bool HasDashClearLine(Vector2 from, Vector2 to)
         {
+            if (ShadeNavMeshWorld.IsSegmentCrossingAirlock(from, to, 0.30f))
+            {
+                return false;
+            }
+
             Vector2 dir = (to - from).normalized;
             float dist = Vector2.Distance(from, to);
             var filter = new ContactFilter2D
@@ -1041,8 +1396,9 @@ namespace TheLastSignal.Entities.Monster
             if (ShouldPauseAI() || isPerformingAction) return;
 
             if (fsm.CurrentState == MonsterState.Attack) return;
+            if (!TryFilterNoisePosition(noiseWorldPos, out Vector2 filteredPos)) return;
 
-            fsm.SetLastKnownTarget(noiseWorldPos, durationSeconds);
+            fsm.SetLastKnownTarget(filteredPos, durationSeconds);
             repathTimer = 0f;
         }
     }

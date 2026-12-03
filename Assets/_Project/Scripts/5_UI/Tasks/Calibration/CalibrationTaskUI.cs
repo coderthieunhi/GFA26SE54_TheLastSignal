@@ -2,6 +2,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -234,6 +235,10 @@ namespace TheLastSignal.UI.Tasks
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -542,10 +547,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -580,7 +582,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && tickClip != null)
             {
-                audioSource.PlayOneShot(tickClip, 0.22f);
+                audioSource.PlayOneShot(tickClip, 0.48f);
             }
         }
 
@@ -588,31 +590,32 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && clip != null)
             {
-                audioSource.PlayOneShot(clip, 0.75f);
+                audioSource.PlayOneShot(clip, 0.72f);
             }
         }
 
         private static AudioClip CreateTickTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.03f;
+            const int sampleRate = 44100;
+            const float duration = 0.035f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
+            float phase = 0f;
             for (int i = 0; i < samples; i++)
             {
-                float t = (float)i / sampleRate;
-                float env = 1f - (t / duration);
-                data[i] = Mathf.Sin(2f * Mathf.PI * 900f * t) * 0.25f * env;
+                float progress = (float)i / samples;
+                float freq = Mathf.Lerp(1050f, 760f, progress);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
+                float env = Mathf.Exp(-progress * 5.5f) * (1f - progress);
+                data[i] = Mathf.Sin(phase) * 0.42f * env;
             }
-            AudioClip clip = AudioClip.Create("CalibTick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CalibTick", data, sampleRate, 0.002f, 0.008f, 0.70f);
         }
 
         private static AudioClip CreateLatchTone(bool isCritical)
         {
-            int sampleRate = 44100;
-            float duration = 0.18f;
+            const int sampleRate = 44100;
+            const float duration = 0.18f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float freq1 = isCritical ? 880f : 587.33f;
@@ -621,52 +624,53 @@ namespace TheLastSignal.UI.Tasks
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = 1f - Mathf.Pow(t / duration, 0.6f);
-                float wave = Mathf.Sin(2f * Mathf.PI * freq1 * t) * 0.45f +
-                             Mathf.Sin(2f * Mathf.PI * freq2 * t) * 0.35f;
+                float env = 1f - Mathf.Pow(t / duration, 0.65f);
+                float wave = Mathf.Sin(2f * Mathf.PI * freq1 * t) * 0.42f +
+                             Mathf.Sin(2f * Mathf.PI * freq2 * t) * 0.30f;
                 data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create(isCritical ? "CalibLatchCrit" : "CalibLatchNormal", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(
+                isCritical ? "CalibLatchCrit" : "CalibLatchNormal",
+                data,
+                sampleRate,
+                0.003f,
+                0.025f,
+                0.80f);
         }
 
         private static AudioClip CreateBuzzTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.30f;
+            const int sampleRate = 44100;
+            const float duration = 0.30f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Clamp01((duration - t) / duration);
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 115f * t)); // Low buzz
-                data[i] = wave * 0.45f * env;
+                float wave = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 115f * t) * 0.48f
+                           + Mathf.Sin(2f * Mathf.PI * 172f * t) * 0.16f;
+                data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create("CalibBuzz", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CalibBuzz", data, sampleRate, 0.005f, 0.04f, 0.72f);
         }
 
         private static AudioClip CreateChimeTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.65f;
+            const int sampleRate = 44100;
+            const float duration = 0.65f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = Mathf.Clamp01((duration - t) / duration);
-                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.25f) * env;
+                float env = 1f - Mathf.Pow(t / duration, 0.8f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.25f +
+                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.24f +
+                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.22f +
+                           Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.18f) * env;
             }
-            AudioClip clip = AudioClip.Create("CalibCompleteChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CalibCompleteChime", data, sampleRate, 0.006f, 0.06f, 0.82f);
         }
 
         #endregion
