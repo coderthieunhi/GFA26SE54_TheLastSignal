@@ -96,6 +96,7 @@ namespace TheLastSignal.UI
         private Texture2D runtimeArrowTex;
         private Sprite runtimeArrowSprite;
         private bool userCollapsed = false;
+        private bool lastIsMonster = false;
         private float markersRefreshCooldown = 0f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -207,6 +208,11 @@ namespace TheLastSignal.UI
             if (!shouldShow) return;
 
             bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            if (isMonster != lastIsMonster)
+            {
+                lastIsMonster = isMonster;
+                markersRefreshCooldown = 0f;
+            }
             if (cardRect != null)
             {
                 Vector2 targetAnchorPos = new Vector2(-20f, isMonster ? -68f : -18f);
@@ -239,12 +245,15 @@ namespace TheLastSignal.UI
                 RebuildDynamicMarkers();
             }
 
+            bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+
             for (int i = 0; i < stationBlips.Count; i++)
             {
                 StationBlipEntry entry = stationBlips[i];
                 if (entry.Station == null || entry.Rect == null) continue;
 
-                bool show = entry.Station.IsActiveForMatch;
+                // Hide repair task station markers for Shade
+                bool show = !isMonster && entry.Station.IsActiveForMatch;
                 if (entry.Rect.gameObject.activeSelf != show)
                 {
                     entry.Rect.gameObject.SetActive(show);
@@ -285,7 +294,47 @@ namespace TheLastSignal.UI
                 playerBlip.anchoredPosition = WorldToPlotPos(playerPos);
             }
 
+            bool isMonster = local.IsMonster;
             bool evacuating = GameManager.Instance != null && GameManager.Instance.IsEvacuating;
+
+            if (isMonster)
+            {
+                if (objectiveBlip != null && objectiveBlip.gameObject.activeSelf)
+                {
+                    objectiveBlip.gameObject.SetActive(false);
+                }
+                if (compassArrow != null && compassArrow.gameObject.activeSelf)
+                {
+                    compassArrow.gameObject.SetActive(false);
+                }
+                if (compassDistanceText != null)
+                {
+                    compassDistanceText.rectTransform.offsetMin = new Vector2(0f, 0f);
+                    compassDistanceText.alignment = TextAlignmentOptions.Center;
+                    compassDistanceText.text = evacuating
+                        ? GameLocalization.Text("CỬA THOÁT ĐÃ MỞ", "EXIT UNLOCKED")
+                        : GameLocalization.Text("ĐANG SĂN MỒI", "HUNTING");
+                    compassDistanceText.color = evacuating
+                        ? new Color(0.32f, 0.96f, 0.65f, 1f)
+                        : new Color(0.95f, 0.35f, 0.40f, 1f);
+                }
+                return;
+            }
+
+            if (objectiveBlip != null && !objectiveBlip.gameObject.activeSelf)
+            {
+                objectiveBlip.gameObject.SetActive(true);
+            }
+            if (compassArrow != null && !compassArrow.gameObject.activeSelf)
+            {
+                compassArrow.gameObject.SetActive(true);
+            }
+            if (compassDistanceText != null)
+            {
+                compassDistanceText.rectTransform.offsetMin = new Vector2(26f, 0f);
+                compassDistanceText.alignment = TextAlignmentOptions.MidlineLeft;
+            }
+
             Vector2 targetPos = ResolveObjectiveWorldPos(playerPos, evacuating, out string targetKind);
 
             if (objectiveBlip != null)
