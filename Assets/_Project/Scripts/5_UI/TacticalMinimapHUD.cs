@@ -75,11 +75,13 @@ namespace TheLastSignal.UI
         private float worldMaxY = DefaultMaxY;
 
         private GameObject cardPanel;
+        private RectTransform cardRect;
         private TextMeshProUGUI headerText;
         private RectTransform plotRect;
         private RawImage mapImage;
         private Texture2D bakedMapTex;
         private RectTransform playerBlip;
+        private Image playerBlipImg;
         private RectTransform objectiveBlip;
         private Image objectiveBlipImg;
         private RectTransform compassArrow;
@@ -189,7 +191,6 @@ namespace TheLastSignal.UI
                 !DroneController.IsLocalOperatorFlying &&
                 !HUDManager.IsAnyGameplayModalOpen &&
                 !HUDManager.IsEndMatchVisible &&
-                (PlayerController.Local == null || !PlayerController.Local.IsMonster) &&
                 (GameManager.Instance == null || GameManager.Instance.IsPlaying);
 
             if (cardPanel != null && cardPanel.activeSelf != shouldShow)
@@ -204,6 +205,22 @@ namespace TheLastSignal.UI
             }
 
             if (!shouldShow) return;
+
+            bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            if (cardRect != null)
+            {
+                Vector2 targetAnchorPos = new Vector2(-20f, isMonster ? -68f : -18f);
+                if (cardRect.anchoredPosition != targetAnchorPos)
+                {
+                    cardRect.anchoredPosition = targetAnchorPos;
+                }
+            }
+            if (playerBlipImg != null)
+            {
+                playerBlipImg.color = isMonster
+                    ? new Color(1.0f, 0.24f, 0.30f, 1f)
+                    : new Color(0.15f, 0.95f, 1.0f, 1f);
+            }
 
             markersRefreshCooldown -= Time.unscaledDeltaTime;
             if (markersRefreshCooldown <= 0f)
@@ -405,7 +422,8 @@ namespace TheLastSignal.UI
 
             cardPanel = new GameObject("TacticalMinimapCard", typeof(RectTransform), typeof(Image));
             cardPanel.transform.SetParent(transform, false);
-            RectTransform cRt = cardPanel.GetComponent<RectTransform>();
+            cardRect = cardPanel.GetComponent<RectTransform>();
+            RectTransform cRt = cardRect;
             cRt.anchorMin = new Vector2(1f, 1f);
             cRt.anchorMax = new Vector2(1f, 1f);
             cRt.pivot = new Vector2(1f, 1f);
@@ -481,9 +499,9 @@ namespace TheLastSignal.UI
             pGo.transform.SetParent(plotRect, false);
             playerBlip = pGo.GetComponent<RectTransform>();
             playerBlip.sizeDelta = new Vector2(8f, 8f);
-            Image pImg = pGo.GetComponent<Image>();
-            pImg.color = new Color(0.15f, 0.95f, 1.0f, 1f);
-            pImg.raycastTarget = false;
+            playerBlipImg = pGo.GetComponent<Image>();
+            playerBlipImg.color = new Color(0.15f, 0.95f, 1.0f, 1f);
+            playerBlipImg.raycastTarget = false;
             Outline pOut = pGo.GetComponent<Outline>();
             pOut.effectColor = Color.white;
             pOut.effectDistance = new Vector2(1f, -1f);
