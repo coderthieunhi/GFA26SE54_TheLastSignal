@@ -34,11 +34,24 @@ namespace TheLastSignal.UI
                 {
                     promptText.font = sharedFont;
                 }
+                promptText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                promptText.enableAutoSizing = true;
+                promptText.fontSizeMin = 11f;
+                promptText.fontSizeMax = 15f;
+                promptText.raycastTarget = false;
             }
             VietnameseUiFontUtility.EnsureValidFonts(gameObject);
 
             if (promptContainer != null)
             {
+                if (promptContainer.TryGetComponent(out RectTransform promptRt))
+                {
+                    promptRt.sizeDelta = new Vector2(Mathf.Max(580f, promptRt.sizeDelta.x), Mathf.Max(46f, promptRt.sizeDelta.y));
+                }
+                if (promptContainer.TryGetComponent(out UnityEngine.UI.Image bgImg))
+                {
+                    bgImg.raycastTarget = false;
+                }
                 promptContainer.SetActive(false);
             }
         }

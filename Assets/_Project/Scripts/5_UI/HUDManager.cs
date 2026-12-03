@@ -1053,8 +1053,8 @@ namespace TheLastSignal.UI
             rt.anchorMin = new Vector2(0.5f, 0f);
             rt.anchorMax = new Vector2(0.5f, 0f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = new Vector2(0f, 148f);
-            rt.sizeDelta = new Vector2(540f, 44f);
+            rt.anchoredPosition = new Vector2(0f, 158f);
+            rt.sizeDelta = new Vector2(580f, 44f);
 
             toastBannerBg = toastBanner.GetComponent<Image>();
             toastBannerBg.color = new Color(0.05f, 0.08f, 0.13f, 0.92f);
@@ -1071,6 +1071,9 @@ namespace TheLastSignal.UI
             toastBannerText = txtGo.AddComponent<TextMeshProUGUI>();
             if (runtimeEndUiFont != null) toastBannerText.font = runtimeEndUiFont;
             toastBannerText.fontSize = 15f;
+            toastBannerText.enableAutoSizing = true;
+            toastBannerText.fontSizeMin = 11.5f;
+            toastBannerText.fontSizeMax = 15f;
             toastBannerText.fontStyle = FontStyles.Bold;
             toastBannerText.alignment = TextAlignmentOptions.Center;
             toastBannerText.raycastTarget = false;

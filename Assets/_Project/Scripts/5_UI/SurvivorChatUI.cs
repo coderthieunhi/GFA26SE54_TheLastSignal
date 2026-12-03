@@ -1002,6 +1002,10 @@ namespace TheLastSignal.UI
                 }
             }
 
+            if (chatRoot != null && chatRoot.TryGetComponent(out RectTransform existingRootRt))
+            {
+                existingRootRt.anchoredPosition = new Vector2(30f, Mathf.Max(172f, existingRootRt.anchoredPosition.y));
+            }
             EnsureTauntAndModeControls();
         }
 
@@ -1019,7 +1023,7 @@ namespace TheLastSignal.UI
             rootRt.anchorMin = new Vector2(0f, 0f);
             rootRt.anchorMax = new Vector2(0f, 0f);
             rootRt.pivot = new Vector2(0f, 0f);
-            rootRt.anchoredPosition = new Vector2(30f, 152f);
+            rootRt.anchoredPosition = new Vector2(30f, 172f);
             rootRt.sizeDelta = new Vector2(440f, 240f);
 
             chatCanvasGroup = chatRoot.AddComponent<CanvasGroup>();
@@ -1191,6 +1195,10 @@ namespace TheLastSignal.UI
             inputField.lineType = TMP_InputField.LineType.SingleLine;
             inputGo.SetActive(true);
 
+            if (chatRoot != null && chatRoot.TryGetComponent(out RectTransform existingRootRt))
+            {
+                existingRootRt.anchoredPosition = new Vector2(30f, Mathf.Max(172f, existingRootRt.anchoredPosition.y));
+            }
             EnsureTauntAndModeControls();
         }
 
