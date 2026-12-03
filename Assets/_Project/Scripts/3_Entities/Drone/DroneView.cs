@@ -467,6 +467,8 @@ namespace TheLastSignal.Entities.Drone
             }
 
             Sprite whiteSprite = GetWhitePixelSprite();
+            Shader unlitShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default") ?? Shader.Find("Sprites/Default");
+            Material unlitMat = unlitShader != null ? new Material(unlitShader) : null;
 
             if (batteryBgRenderer == null)
             {
@@ -482,9 +484,10 @@ namespace TheLastSignal.Entities.Drone
                     batteryBgRenderer = bg.GetComponent<SpriteRenderer>();
                 }
                 batteryBgRenderer.sprite = whiteSprite;
+                if (unlitMat != null) batteryBgRenderer.sharedMaterial = unlitMat;
                 batteryBgRenderer.color = new Color(0.06f, 0.10f, 0.14f, 0.90f);
                 batteryBgRenderer.sortingLayerName = "Characters";
-                batteryBgRenderer.sortingOrder = 14;
+                batteryBgRenderer.sortingOrder = 500;
                 batteryBgRenderer.transform.localScale = new Vector3(0.65f, 0.08f, 1f);
                 batteryBgRenderer.transform.localPosition = Vector3.zero;
             }
@@ -503,9 +506,10 @@ namespace TheLastSignal.Entities.Drone
                     batteryFillRenderer = fill.GetComponent<SpriteRenderer>();
                 }
                 batteryFillRenderer.sprite = whiteSprite;
+                if (unlitMat != null) batteryFillRenderer.sharedMaterial = unlitMat;
                 batteryFillRenderer.color = new Color(0.0f, 0.95f, 0.85f, 1f);
                 batteryFillRenderer.sortingLayerName = "Characters";
-                batteryFillRenderer.sortingOrder = 15;
+                batteryFillRenderer.sortingOrder = 501;
             }
         }
 

@@ -30,6 +30,8 @@ namespace TheLastSignal.UI
         [SerializeField] private TextMeshProUGUI statusBadgeText;
         [SerializeField] private Image sanityFillImage;
         [SerializeField] private TextMeshProUGUI sanityText;
+        [SerializeField] private Image staminaFillImage;
+        [SerializeField] private TextMeshProUGUI staminaText;
         [SerializeField] private Image damageFlashOverlay;
 
         [Header("Color Tuning")]
@@ -331,6 +333,32 @@ namespace TheLastSignal.UI
 
                 sanityFillImage.color = barColor;
                 sanityText.text = GameLocalization.Text($"LÝ TRÍ: {Mathf.CeilToInt(sanity)}% [{tag}]", $"SANITY: {Mathf.CeilToInt(sanity)}% [{tag}]");
+            }
+
+            if (staminaFillImage != null && staminaText != null)
+            {
+                float maxStam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 100f;
+                float curStam = boundPlayerStamina != null ? boundPlayerStamina.CurrentStamina : maxStam;
+                float stamPct = maxStam > 0.01f ? Mathf.Clamp01(curStam / maxStam) : 1f;
+                staminaFillImage.fillAmount = stamPct;
+
+                if (stamPct > 0.45f)
+                {
+                    staminaFillImage.color = new Color(0.96f, 0.72f, 0.12f, 1f);
+                }
+                else if (stamPct > 0.20f)
+                {
+                    staminaFillImage.color = new Color(0.96f, 0.46f, 0.10f, 1f);
+                }
+                else
+                {
+                    float pulse = 0.65f + 0.35f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 8f));
+                    staminaFillImage.color = new Color(0.95f, 0.22f, 0.22f, pulse);
+                }
+
+                staminaText.text = GameLocalization.Text(
+                    $"THỂ LỰC <b>{curStam:0}</b> / {maxStam:0}",
+                    $"STAMINA <b>{curStam:0}</b> / {maxStam:0}");
             }
 
             if (roleNameText != null && roleDetailText != null && boundPlayerRole != null)
@@ -715,7 +743,7 @@ namespace TheLastSignal.UI
                 panelRect.anchorMax = new Vector2(0f, 0f);
                 panelRect.pivot = new Vector2(0f, 0f);
                 panelRect.anchoredPosition = new Vector2(30f, 26f);
-                panelRect.sizeDelta = new Vector2(300f, 112f);
+                panelRect.sizeDelta = new Vector2(300f, 138f);
 
                 Image panelBg = hudPanel.AddComponent<Image>();
                 panelBg.color = new Color(0.05f, 0.08f, 0.12f, 0.90f);
@@ -858,6 +886,48 @@ namespace TheLastSignal.UI
                 sanityTextRect.anchorMin = Vector2.zero;
                 sanityTextRect.anchorMax = Vector2.one;
                 sanityTextRect.sizeDelta = Vector2.zero;
+
+                // Stamina Bar Track (Below Sanity Bar)
+                GameObject staminaTrackObj = new GameObject("Stamina_Bar_Track");
+                staminaTrackObj.transform.SetParent(hudPanel.transform, false);
+                Image staminaTrackBg = staminaTrackObj.AddComponent<Image>();
+                staminaTrackBg.color = new Color(0.10f, 0.09f, 0.06f, 0.95f);
+                RectTransform staminaTrackRect = staminaTrackObj.GetComponent<RectTransform>();
+                staminaTrackRect.anchorMin = new Vector2(0f, 1f);
+                staminaTrackRect.anchorMax = new Vector2(1f, 1f);
+                staminaTrackRect.pivot = new Vector2(0.5f, 1f);
+                staminaTrackRect.anchoredPosition = new Vector2(0f, -94f);
+                staminaTrackRect.sizeDelta = new Vector2(-24f, 20f);
+
+                // Stamina Fill Bar
+                GameObject staminaFillObj = new GameObject("Stamina_Fill");
+                staminaFillObj.transform.SetParent(staminaTrackObj.transform, false);
+                staminaFillImage = staminaFillObj.AddComponent<Image>();
+                staminaFillImage.sprite = whiteSprite;
+                staminaFillImage.type = Image.Type.Filled;
+                staminaFillImage.fillMethod = Image.FillMethod.Horizontal;
+                staminaFillImage.fillOrigin = (int)Image.OriginHorizontal.Left;
+                staminaFillImage.fillAmount = 1f;
+                staminaFillImage.color = new Color(0.96f, 0.72f, 0.12f, 1f);
+                RectTransform staminaFillRect = staminaFillObj.GetComponent<RectTransform>();
+                staminaFillRect.anchorMin = Vector2.zero;
+                staminaFillRect.anchorMax = Vector2.one;
+                staminaFillRect.sizeDelta = Vector2.zero;
+
+                // Stamina Text Overlay
+                GameObject staminaTextObj = new GameObject("Stamina_Text");
+                staminaTextObj.transform.SetParent(staminaTrackObj.transform, false);
+                staminaText = staminaTextObj.AddComponent<TextMeshProUGUI>();
+                if (sharedFont != null) staminaText.font = sharedFont;
+                staminaText.text = GameLocalization.Text("THỂ LỰC <b>100</b> / 100", "STAMINA <b>100</b> / 100");
+                staminaText.fontSize = 11f;
+                staminaText.fontStyle = FontStyles.Bold;
+                staminaText.alignment = TextAlignmentOptions.Center;
+                staminaText.color = Color.white;
+                RectTransform staminaTextRect = staminaTextObj.GetComponent<RectTransform>();
+                staminaTextRect.anchorMin = Vector2.zero;
+                staminaTextRect.anchorMax = Vector2.one;
+                staminaTextRect.sizeDelta = Vector2.zero;
             }
 
             // Ensure existing or pre-wired Health_HUD_Panel has room, Vietnamese font, and Sanity bar

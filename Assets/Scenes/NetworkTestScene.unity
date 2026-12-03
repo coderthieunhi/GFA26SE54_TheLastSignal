@@ -80812,7 +80812,7 @@ MonoBehaviour:
   spotlightAngle: 45
   spotlightPivot: {fileID: 0}
   gameplayLightSource: {fileID: 0}
-  maxBattery: 115
+  maxBattery: 138
   batteryDrainRate: 4
   batteryRechargeRate: 0.8333
   radarRadius: 12

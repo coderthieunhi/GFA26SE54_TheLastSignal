@@ -55,7 +55,7 @@ namespace TheLastSignal.Entities.Drone
         [SerializeField] private GameplayLightSource gameplayLightSource;
 
         [Header("Battery & Radar Tunables")]
-        [SerializeField] private float maxBattery = 115f;
+        [SerializeField] private float maxBattery = 138f;
         [SerializeField] private float batteryDrainRate = 4.0f;     // ~28.75 seconds of continuous flight (+15% capacity)
         [SerializeField] private float batteryRechargeRate = 0.8333f; // Full recharge while docked
         [SerializeField] private float radarRadius = 12.0f;
@@ -93,7 +93,7 @@ namespace TheLastSignal.Entities.Drone
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private readonly NetworkVariable<float> netBattery = new NetworkVariable<float>(
-            115f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+            138f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private readonly NetworkVariable<ulong> netOperatorClientId = new NetworkVariable<ulong>(
             ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -115,7 +115,7 @@ namespace TheLastSignal.Entities.Drone
         private Vector2 moveInput;
         private Vector2 currentVelocity;
         private float aimAngleDegrees;
-        private float currentBattery = 115f;
+        private float currentBattery = 138f;
         private bool isFlightActive = false;
         private bool isReturningToDock = false;
         private float flashBurstTimer = 0f;

@@ -18,7 +18,7 @@ namespace TheLastSignal.Core
         public float repairSpeedMultiplier = 1f;
 
         [Header("Drone Operator ability (FR-SUR-06, BR-17)")]
-        public float droneBatteryCapacity = 115f;
+        public float droneBatteryCapacity = 138f;
         public float droneBatteryDrainRate = 4.0f;
         public float droneBatteryRechargeRate = 0.8333f; // 115 units in ~138s (~0.8333/s)
         public float droneMoveSpeed = 2.4f;
@@ -55,7 +55,7 @@ namespace TheLastSignal.Core
             displayName = "Drone Operator",
             staminaCapacity = 100f,
             repairSpeedMultiplier = 1f,
-            droneBatteryCapacity = 115f,
+            droneBatteryCapacity = 138f,
             droneBatteryDrainRate = 4.0f,
             droneBatteryRechargeRate = 0.8333f,
             droneMoveSpeed = 2.4f,
