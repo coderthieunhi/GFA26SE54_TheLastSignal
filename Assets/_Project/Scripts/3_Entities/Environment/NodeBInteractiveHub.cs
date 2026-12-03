@@ -71,7 +71,7 @@ namespace TheLastSignal.Entities.Environment
         private readonly NetworkVariable<int> netRemainingFuses = new NetworkVariable<int>(
             3, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<bool> netOpenActiveDoor = new NetworkVariable<bool>(
-            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+            true, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public event Action OnHubStateChanged;
 
@@ -109,7 +109,7 @@ namespace TheLastSignal.Entities.Environment
             ResolveReferences();
             CreateProceduralAudioClips();
             EnsureProgressBarUI();
-            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
+            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: true);
         }
 
         public override void OnNetworkSpawn()
@@ -123,7 +123,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 netActiveRoute.Value = activeRoute;
                 netRemainingFuses.Value = remainingFuseSwitches;
-                netOpenActiveDoor.Value = false;
+                netOpenActiveDoor.Value = true;
             }
             else
             {
@@ -169,7 +169,7 @@ namespace TheLastSignal.Entities.Environment
             ResolveReferences();
             if (!IsNetworkSessionActive || IsServer)
             {
-                ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
+                ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: true);
             }
         }
 
@@ -715,10 +715,10 @@ namespace TheLastSignal.Entities.Environment
             if (IsNetworkSessionActive && IsSpawned && IsServer)
             {
                 netRemainingFuses.Value = remainingFuseSwitches;
-                netOpenActiveDoor.Value = false;
+                netOpenActiveDoor.Value = true;
                 netActiveRoute.Value = initialRoute;
             }
-            ApplyPowerRoute(initialRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
+            ApplyPowerRoute(initialRoute, playAudio: false, alertMonster: false, openActiveDoor: true);
             OnHubStateChanged?.Invoke();
         }
 

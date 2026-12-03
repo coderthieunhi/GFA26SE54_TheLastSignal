@@ -150,12 +150,12 @@ namespace TheLastSignal.Entities.Monster
             return clawScrapeClip;
         }
 
-        /// <summary>Heavy stalker footstep thud with faint chitinous tap (0.14s).</summary>
+        /// <summary>Heavy stalker footstep thud with metallic chitin claw strike on deck (0.16s).</summary>
         public static AudioClip GetShadeStepClip()
         {
             if (shadeStepClip == null)
             {
-                float duration = 0.14f;
+                float duration = 0.16f;
                 int length = Mathf.FloorToInt(SampleRate * duration);
                 float[] samples = new float[length];
                 float pThud = 0f;
@@ -163,18 +163,28 @@ namespace TheLastSignal.Entities.Monster
 
                 for (int i = 0; i < length; i++)
                 {
+                    float sec = (float)i / SampleRate;
                     float progress = (float)i / length;
-                    float freq = Mathf.Lerp(92f, 36f, progress);
+                    float freq = Mathf.Lerp(122f, 40f, progress);
                     pThud += 2f * Mathf.PI * freq / SampleRate;
 
-                    lp = lp * 0.82f + ProceduralAudioUtility.HashNoise(i, 505u) * 0.18f;
-                    float thump = Mathf.Sin(pThud) * Mathf.Exp(-progress * 11f) * 0.65f;
-                    float chitin = lp * Mathf.Exp(-progress * 16f) * 0.25f;
+                    lp = lp * 0.68f + ProceduralAudioUtility.HashNoise(i, 505u) * 0.32f;
+                    // Saturated monstrous stomp so midrange harmonics cut cleanly on any speaker
+                    float body = Mathf.Sin(pThud) * 0.65f + ProceduralAudioUtility.SoftSquare(pThud) * 0.35f;
+                    float thump = body * Mathf.Exp(-progress * 8.5f) * 0.72f;
 
-                    samples[i] = thump + chitin;
+                    // Sharp metallic claw tap + secondary chitin scrape ~28ms after heel impact
+                    float clawTap = (Mathf.Sin(2f * Mathf.PI * 640f * sec) * 0.28f
+                                   + Mathf.Sin(2f * Mathf.PI * 1380f * sec) * 0.18f)
+                                   * Mathf.Exp(-progress * 20f);
+                    float lateSec = Mathf.Max(0f, sec - 0.028f);
+                    float lateEnv = sec >= 0.028f ? Mathf.Exp(-lateSec * 42f) : 0f;
+                    float clawTick = (Mathf.Sin(2f * Mathf.PI * 980f * lateSec) * 0.22f + lp * 0.36f) * lateEnv;
+
+                    samples[i] = thump + clawTap + clawTick + lp * Mathf.Exp(-progress * 12f) * 0.25f;
                 }
 
-                shadeStepClip = ProceduralAudioUtility.BuildClip("Shade_Footstep", samples, SampleRate, 0.005f, 0.02f, 0.78f);
+                shadeStepClip = ProceduralAudioUtility.BuildClip("Shade_Footstep", samples, SampleRate, 0.003f, 0.02f, 0.88f);
             }
             return shadeStepClip;
         }

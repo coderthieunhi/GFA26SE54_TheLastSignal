@@ -352,13 +352,23 @@ namespace TheLastSignal.Entities.Monster
 
         public void PlayProximityStepCue(bool stalking)
         {
-            float interval = stalking ? 0.42f : 0.68f;
+            if (!isShadeActive || AudioListener.pause) return;
+
+            float interval = stalking ? 0.38f : 0.58f;
             if (Time.time - lastStepCueTime < interval) return;
             lastStepCueTime = Time.time;
 
-            float pitch = stalking ? UnityEngine.Random.Range(0.92f, 1.08f) : UnityEngine.Random.Range(0.78f, 0.92f);
-            float vol = stalking ? 0.32f : 0.20f;
-            ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), transform.position, vol, pitch, 1.8f, 15.5f);
+            float pitch = stalking ? UnityEngine.Random.Range(0.95f, 1.08f) : UnityEngine.Random.Range(0.86f, 0.96f);
+            float vol = stalking ? 0.46f : 0.34f;
+            bool isLocalMonsterOwner = !aiVisualControlled && controller != null && (!controller.IsSpawned || controller.IsOwner);
+            if (isLocalMonsterOwner)
+            {
+                ProceduralAudioUtility.PlayUiOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), vol * 0.75f, pitch);
+            }
+            else
+            {
+                ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), transform.position, vol, pitch, 3.2f, 20.0f);
+            }
         }
 
         public void TriggerDoorScratchFeedback(Vector2 doorDir)
@@ -545,6 +555,10 @@ namespace TheLastSignal.Entities.Monster
 
             // Preserve active skill tint/transparency, electric cyan flicker on EMP stun, or light/shadow stealth
             bool isStunnedVisual = aiStunnedVisual || (stunState != null && stunState.IsStunned);
+            if (!aiVisualControlled && controller != null && isMovingNow && !isStunnedVisual && !isDashingVisual && skillPoseTimer <= 0f)
+            {
+                PlayProximityStepCue(controller.IsSprinting);
+            }
             bool inStealthDarkness = !isLightExposedVisual && !isStunnedVisual && !isDashingVisual && skillPoseTimer <= 0f;
             float targetAlpha = 1f;
             if (inStealthDarkness)

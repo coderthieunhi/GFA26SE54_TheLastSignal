@@ -151,7 +151,8 @@ namespace TheLastSignal.Core.Audio
             AudioSource src = host.worldPool[host.worldPoolIndex];
             host.worldPoolIndex = (host.worldPoolIndex + 1) % host.worldPool.Length;
             src.Stop();
-            src.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);
+            float listenerZ = Camera.main != null ? Camera.main.transform.position.z : -10f;
+            src.transform.position = new Vector3(worldPos.x, worldPos.y, listenerZ);
             src.minDistance = Mathf.Max(0.5f, minDistance);
             src.maxDistance = Mathf.Max(src.minDistance + 1f, maxDistance);
             src.pitch = Mathf.Clamp(pitch, 0.5f, 2f);
