@@ -487,7 +487,7 @@ namespace TheLastSignal.UI.Tasks
 
                     if (breakerStatusText != null)
                     {
-                        breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ NẠP // SẴN SÀNG</color>", "<color=#00FF7F>ARMED // READY</color>");
+                        breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
                     }
                     if (breakerCooldownFill != null)
                     {
@@ -543,11 +543,11 @@ namespace TheLastSignal.UI.Tasks
                 {
                     if (!powerConnectedAtInlet)
                     {
-                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#8899AA>NGẮT MẠCH // CỔNG [VÀO] ĐÓNG</color>", "<color=#8899AA>DISCONNECTED // [IN] INLET CLOSED</color>");
+                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#8899AA>NGẮT MẠCH (CỔNG [VÀO] ĐÓNG)</color>", "<color=#8899AA>DISCONNECTED ([IN] CLOSED)</color>");
                     }
                     else
                     {
-                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>ĐANG DẪN MẠCH // ĐANG NỐI</color>", "<color=#00F0FF>ROUTING // IN PROGRESS</color>");
+                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>ĐANG DẪN MẠCH</color>", "<color=#00F0FF>ROUTING</color>");
                     }
                 }
             }
@@ -563,13 +563,13 @@ namespace TheLastSignal.UI.Tasks
                 tripCooldownTimer = TripCooldownDuration;
                 PlaySparkZap();
                 StartCoroutine(FlashOverloadRoutine(trippedCell));
-                if (activePlayer != null)
+                if (activeTaskLocation != null)
                 {
-                    TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                        activePlayer.transform.position,
-                        11f,
-                        true,
-                        new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                    activeTaskLocation.ReportMinigameFault(activePlayer, 26f);
+                }
+                else if (activePlayer != null)
+                {
+                    TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 26f);
                 }
             }
 
@@ -585,11 +585,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (circuitStateText != null)
             {
-                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ TẢI // SẬP CẦU DAO</color>", "<color=#FF3333>OVERLOAD // BREAKER TRIPPED</color>");
+                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ TẢI - SẬP CẦU DAO</color>", "<color=#FF3333>OVERLOAD - BREAKER TRIPPED</color>");
             }
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI // CẦN NGẮT [!]</color>", "<color=#FF3333>FAULT DETECTED // DISCONNECT [!]</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI [!]</color>", "<color=#FF3333>FAULT DETECTED [!]</color>");
             }
             if (nodesEnergizedText != null)
             {
@@ -629,11 +629,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (circuitStateText != null)
             {
-                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>MẠCH KÍN // ĐÃ CẤP ĐIỆN LẠI</color>", "<color=#00FF7F>CIRCUIT CLOSED // POWER RESTORED</color>");
+                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ CẤP ĐIỆN LẠI</color>", "<color=#00FF7F>POWER RESTORED</color>");
             }
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>TRỰC TUYẾN // 100% ỔN ĐỊNH</color>", "<color=#00FF7F>ONLINE // 100% NOMINAL</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH (100%)</color>", "<color=#00FF7F>ONLINE (100%)</color>");
             }
             if (efficiencyText != null)
             {
@@ -1098,8 +1098,8 @@ namespace TheLastSignal.UI.Tasks
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"ĐỊNH TUYẾN LƯỚI ĐIỆN // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
-                    $"POWER ROUTING TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
+                    $"ĐỊNH TUYẾN LƯỚI ĐIỆN [BƯỚC {currentStep}/{targetSteps}]",
+                    $"POWER ROUTING TERMINAL [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Generate puzzle using stable seed
@@ -1117,7 +1117,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ NẠP // SẴN SÀNG</color>", "<color=#00FF7F>ARMED // READY</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
             }
             if (breakerCooldownFill != null)
             {
@@ -1405,7 +1405,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN // MK-VII", "POWER ROUTING TERMINAL // MK-VII");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN", "POWER ROUTING TERMINAL");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -1496,7 +1496,7 @@ namespace TheLastSignal.UI.Tasks
             gbtRect.anchoredPosition = new Vector2(0, -12);
             gbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI gbtText = gBayTitleGo.GetComponent<TextMeshProUGUI>();
-            gbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN ỐNG DẪN 4x4 // BUS NGUỒN ]", "[ 4x4 CONDUIT MATRIX // POWER BUS ]");
+            gbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN ỐNG DẪN 4x4 ]", "[ 4x4 CONDUIT MATRIX ]");
             gbtText.fontSize = 13;
             gbtText.fontStyle = FontStyles.Bold;
             gbtText.alignment = TextAlignmentOptions.Center;
@@ -1617,7 +1617,7 @@ namespace TheLastSignal.UI.Tasks
             Image bcImg = breakerCardGo.GetComponent<Image>();
             bcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI breakerStatusTxt = CreateTelemetryRow(breakerCardGo, 0, TheLastSignal.Core.GameLocalization.Text("RƠ-LE CẦU DAO:", "RELAY BREAKER:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ NẠP // SẴN SÀNG</color>", "<color=#00FF7F>ARMED // READY</color>"));
+            TextMeshProUGUI breakerStatusTxt = CreateTelemetryRow(breakerCardGo, 0, TheLastSignal.Core.GameLocalization.Text("RƠ-LE CẦU DAO:", "RELAY BREAKER:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>"));
 
             // Progress Bar Frame for Breaker Cooldown
             GameObject barFrameGo = new GameObject("CooldownBarFrame", typeof(RectTransform), typeof(Image));

@@ -264,8 +264,8 @@ namespace TheLastSignal.UI.Tasks
                     pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"ĐỒNG BỘ SÓNG RADIO // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}",
-                    $"RADIO FREQUENCY SYNCHRONIZER // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}");
+                    $"ĐỒNG BỘ SÓNG RADIO{pipelineInfo}",
+                    $"RADIO FREQUENCY SYNCHRONIZER{pipelineInfo}");
             }
 
             BindControlListeners();
@@ -898,7 +898,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO // MÁY THU PHÁT-09", "RADIO FREQUENCY SYNCHRONIZER // TRANSCEIVER-09");
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO", "RADIO FREQUENCY SYNCHRONIZER");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;

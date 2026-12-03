@@ -479,7 +479,7 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (lockStateText != null)
                 {
-                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>TIA ĐANG DẪN // ĐANG KHÓA</color>", "<color=#00FF7F>BEAM CONDUCTING // ENGAGING</color>");
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐANG KHÓA TIA</color>", "<color=#00FF7F>BEAM ENGAGING</color>");
                 }
 
                 if (holdTimer >= RequiredHoldDuration)
@@ -523,7 +523,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (lockStateText != null)
             {
-                lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>CHỐT ĐÃ KHÓA // 100% ỔN ĐỊNH</color>", "<color=#00FF7F>DEADBOLT LOCKED // 100% NOMINAL</color>");
+                lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ KHÓA CHỐT (100%)</color>", "<color=#00FF7F>DEADBOLT LOCKED (100%)</color>");
             }
             if (stabilizationPercentText != null)
             {
@@ -591,8 +591,8 @@ namespace TheLastSignal.UI.Tasks
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"CĂN CHỈNH VÒNG MẬT MÃ // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
-                    $"CONCENTRIC CIPHER TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
+                    $"CĂN CHỈNH VÒNG MẬT MÃ [BƯỚC {currentStep}/{targetSteps}]",
+                    $"CONCENTRIC CIPHER TERMINAL [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Scramble initial angles with non-aligned offsets
@@ -908,7 +908,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ // KHỚP XOAY", "CONCENTRIC CIPHER TERMINAL // ROTARY COUPLER");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ", "CONCENTRIC CIPHER TERMINAL");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -999,7 +999,7 @@ namespace TheLastSignal.UI.Tasks
             cbtRect.anchoredPosition = new Vector2(0, -12);
             cbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI cbtText = cBayTitleGo.GetComponent<TextMeshProUGUI>();
-            cbtText.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC // BÁNH RĂNG 3 TẦNG ]", "[ OPTICAL ALIGNMENT CHAMBER // 3-TIER GEAR LINKAGE ]");
+            cbtText.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC ]", "[ OPTICAL ALIGNMENT CHAMBER ]");
             cbtText.fontSize = 13;
             cbtText.fontStyle = FontStyles.Bold;
             cbtText.alignment = TextAlignmentOptions.Center;
@@ -1098,9 +1098,9 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
-            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
-            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
+            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("KHỚP 0%", "0% SYNC"));
+            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("KHỚP 0%", "0% SYNC"));
+            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("KHỚP 0%", "0% SYNC"));
             TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("TẦN SỐ TIA:", "BEAM FREQUENCY:"), "640.0 THz // 468nm");
 
             // Pneumatic Deadbolt Lock Progress Section

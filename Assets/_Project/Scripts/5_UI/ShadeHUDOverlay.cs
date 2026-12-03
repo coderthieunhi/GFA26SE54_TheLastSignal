@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -6,6 +7,7 @@ using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Monster;
+using TheLastSignal.Systems;
 
 namespace TheLastSignal.UI
 {
@@ -47,6 +49,29 @@ namespace TheLastSignal.UI
         private Image statusEdgeLeft;
         private Image statusEdgeRight;
 
+        private struct FaultAlertEntry
+        {
+            public Vector2 WorldPosition;
+            public string Label;
+            public float ExpireTime;
+            public float Duration;
+        }
+
+        private sealed class FaultAlertWidget
+        {
+            public GameObject Root;
+            public RectTransform Rect;
+            public Image BadgeBg;
+            public Image DiamondCore;
+            public TextMeshProUGUI LabelText;
+        }
+
+        private readonly List<FaultAlertEntry> activeFaultAlerts = new List<FaultAlertEntry>();
+        private readonly List<FaultAlertWidget> faultWidgets = new List<FaultAlertWidget>();
+        private Transform faultMarkerContainer;
+        private AudioSource faultAlertAudioSource;
+        private AudioClip faultAlertClip;
+
         private PlayerController localPlayer;
         private ShadeCombatController combatController;
         private static Sprite cachedSolidWhite;
@@ -56,11 +81,20 @@ namespace TheLastSignal.UI
         {
             GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
             GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+            NoiseAlertSystem.OnFaultNoiseEmitted -= HandleFaultNoiseEmitted;
+            NoiseAlertSystem.OnFaultNoiseEmitted += HandleFaultNoiseEmitted;
         }
 
         private void OnDisable()
         {
             GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            NoiseAlertSystem.OnFaultNoiseEmitted -= HandleFaultNoiseEmitted;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            if (faultAlertClip != null) { Destroy(faultAlertClip); faultAlertClip = null; }
         }
 
         private void HandleLanguageChanged(GameLanguage _)
@@ -115,6 +149,8 @@ namespace TheLastSignal.UI
             {
                 overlayRoot.SetActive(isShade);
             }
+
+            RefreshFaultAlertMarkers(isShade);
 
             if (!isShade || combatController == null)
             {
@@ -385,6 +421,8 @@ namespace TheLastSignal.UI
             slashSkillText = null;
             dashSkillText = null;
             dashCooldownFill = null;
+            faultMarkerContainer = null;
+            faultWidgets.Clear();
 
             // Clear old or pre-baked children before building in current language
             for (int i = transform.childCount - 1; i >= 0; i--)
@@ -758,6 +796,246 @@ namespace TheLastSignal.UI
             ShadeHUDOverlay overlay = go.AddComponent<ShadeHUDOverlay>();
             overlay.EnsureCanvasAndHierarchy();
             return overlay;
+        }
+
+        private void HandleFaultNoiseEmitted(Vector2 worldPos, float hearingRadius, string stationLabel)
+        {
+            if (localPlayer == null) localPlayer = PlayerController.Local;
+            if (localPlayer == null || !localPlayer.IsMonster) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+
+            const float alertDuration = 5.0f;
+            float now = Time.unscaledTime;
+
+            for (int i = activeFaultAlerts.Count - 1; i >= 0; i--)
+            {
+                if ((activeFaultAlerts[i].WorldPosition - worldPos).sqrMagnitude <= 4f)
+                {
+                    activeFaultAlerts.RemoveAt(i);
+                }
+            }
+
+            if (activeFaultAlerts.Count >= 4)
+            {
+                activeFaultAlerts.RemoveAt(0);
+            }
+
+            activeFaultAlerts.Add(new FaultAlertEntry
+            {
+                WorldPosition = worldPos,
+                Label = stationLabel,
+                ExpireTime = now + alertDuration,
+                Duration = alertDuration
+            });
+
+            PlayShadeFaultSonarCue(worldPos);
+        }
+
+        private void PlayShadeFaultSonarCue(Vector2 worldPos)
+        {
+            if (Application.isBatchMode) return;
+
+            if (faultAlertAudioSource == null)
+            {
+                faultAlertAudioSource = gameObject.GetComponent<AudioSource>() ?? gameObject.AddComponent<AudioSource>();
+                faultAlertAudioSource.playOnAwake = false;
+                faultAlertAudioSource.spatialBlend = 0f;
+            }
+
+            if (faultAlertClip == null)
+            {
+                const int sampleRate = 22050;
+                const float duration = 0.34f;
+                int samples = (int)(sampleRate * duration);
+                float[] data = new float[samples];
+                for (int i = 0; i < samples; i++)
+                {
+                    float t = (float)i / sampleRate;
+                    float env = Mathf.Sin((t / duration) * Mathf.PI);
+                    float tone = Mathf.Sin(2f * Mathf.PI * 390f * t) * 0.55f
+                               + Mathf.Sin(2f * Mathf.PI * 585f * t) * 0.35f;
+                    data[i] = tone * env * 0.6f;
+                }
+                faultAlertClip = AudioClip.Create("ShadeFaultSonarCue", samples, 1, sampleRate, false);
+                faultAlertClip.SetData(data, 0);
+            }
+
+            float dist = localPlayer != null ? Vector2.Distance(localPlayer.transform.position, worldPos) : 0f;
+            float vol = Mathf.Lerp(0.75f, 0.28f, Mathf.Clamp01(dist / 60f));
+            faultAlertAudioSource.PlayOneShot(faultAlertClip, vol);
+        }
+
+        private void EnsureFaultMarkerContainer()
+        {
+            if (faultMarkerContainer != null || overlayRoot == null) return;
+            Transform existing = overlayRoot.transform.Find("FaultAlertMarkers");
+            if (existing != null)
+            {
+                faultMarkerContainer = existing;
+                return;
+            }
+
+            GameObject go = new GameObject("FaultAlertMarkers", typeof(RectTransform));
+            go.transform.SetParent(overlayRoot.transform, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            faultMarkerContainer = go.transform;
+        }
+
+        private FaultAlertWidget GetOrCreateFaultWidget(int index)
+        {
+            EnsureFaultMarkerContainer();
+            while (faultWidgets.Count <= index)
+            {
+                GameObject root = new GameObject($"FaultAlert_{faultWidgets.Count}", typeof(RectTransform));
+                root.transform.SetParent(faultMarkerContainer, false);
+                RectTransform rt = root.GetComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(180f, 54f);
+
+                GameObject bgGo = new GameObject("BadgeBg", typeof(RectTransform), typeof(Image));
+                bgGo.transform.SetParent(root.transform, false);
+                RectTransform bgRt = bgGo.GetComponent<RectTransform>();
+                bgRt.anchorMin = new Vector2(0.5f, 0.5f);
+                bgRt.anchorMax = new Vector2(0.5f, 0.5f);
+                bgRt.sizeDelta = new Vector2(170f, 38f);
+                bgRt.anchoredPosition = new Vector2(0f, -14f);
+                Image bgImg = bgGo.GetComponent<Image>();
+                bgImg.sprite = GetSolidWhiteSprite();
+                bgImg.color = new Color(0.14f, 0.03f, 0.04f, 0.88f);
+                bgImg.raycastTarget = false;
+
+                GameObject diaGo = new GameObject("Diamond", typeof(RectTransform), typeof(Image));
+                diaGo.transform.SetParent(root.transform, false);
+                RectTransform diaRt = diaGo.GetComponent<RectTransform>();
+                diaRt.anchorMin = new Vector2(0.5f, 0.5f);
+                diaRt.anchorMax = new Vector2(0.5f, 0.5f);
+                diaRt.sizeDelta = new Vector2(14f, 14f);
+                diaRt.anchoredPosition = new Vector2(0f, 14f);
+                diaRt.localEulerAngles = new Vector3(0f, 0f, 45f);
+                Image diaImg = diaGo.GetComponent<Image>();
+                diaImg.sprite = GetSolidWhiteSprite();
+                diaImg.color = new Color(1f, 0.22f, 0.22f, 1f);
+                diaImg.raycastTarget = false;
+
+                GameObject txtGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+                txtGo.transform.SetParent(bgGo.transform, false);
+                RectTransform txtRt = txtGo.GetComponent<RectTransform>();
+                txtRt.anchorMin = Vector2.zero;
+                txtRt.anchorMax = Vector2.one;
+                txtRt.offsetMin = new Vector2(6f, 2f);
+                txtRt.offsetMax = new Vector2(-6f, -2f);
+                TextMeshProUGUI lbl = txtGo.GetComponent<TextMeshProUGUI>();
+                lbl.fontSize = 11.5f;
+                lbl.fontStyle = FontStyles.Bold;
+                lbl.alignment = TextAlignmentOptions.Center;
+                lbl.color = new Color(1f, 0.35f, 0.35f, 1f);
+                lbl.raycastTarget = false;
+                VietnameseUiFontUtility.EnsureValidFonts(txtGo);
+
+                root.SetActive(false);
+                faultWidgets.Add(new FaultAlertWidget
+                {
+                    Root = root,
+                    Rect = rt,
+                    BadgeBg = bgImg,
+                    DiamondCore = diaImg,
+                    LabelText = lbl
+                });
+            }
+
+            return faultWidgets[index];
+        }
+
+        private void RefreshFaultAlertMarkers(bool canDisplay)
+        {
+            float now = Time.unscaledTime;
+            for (int i = activeFaultAlerts.Count - 1; i >= 0; i--)
+            {
+                if (now >= activeFaultAlerts[i].ExpireTime)
+                {
+                    activeFaultAlerts.RemoveAt(i);
+                }
+            }
+
+            Camera cam = Camera.main;
+            if (!canDisplay || cam == null || localPlayer == null || activeFaultAlerts.Count == 0)
+            {
+                for (int i = 0; i < faultWidgets.Count; i++)
+                {
+                    if (faultWidgets[i].Root != null && faultWidgets[i].Root.activeSelf)
+                    {
+                        faultWidgets[i].Root.SetActive(false);
+                    }
+                }
+                return;
+            }
+
+            Vector2 shadePos = localPlayer.transform.position;
+            for (int i = 0; i < activeFaultAlerts.Count; i++)
+            {
+                FaultAlertEntry alert = activeFaultAlerts[i];
+                FaultAlertWidget widget = GetOrCreateFaultWidget(i);
+                if (widget == null || widget.Root == null) continue;
+                widget.Root.SetActive(true);
+
+                Vector3 vp = cam.WorldToViewportPoint(new Vector3(alert.WorldPosition.x, alert.WorldPosition.y, 0f));
+                bool inFront = vp.z > 0f;
+                bool onScreen = inFront && vp.x >= 0.05f && vp.x <= 0.95f && vp.y >= 0.08f && vp.y <= 0.92f;
+
+                if (onScreen)
+                {
+                    widget.Rect.anchorMin = new Vector2(vp.x, vp.y);
+                    widget.Rect.anchorMax = new Vector2(vp.x, vp.y);
+                    widget.Rect.anchoredPosition = new Vector2(0f, 22f);
+                }
+                else
+                {
+                    if (!inFront)
+                    {
+                        vp.x = 1f - vp.x;
+                        vp.y = 1f - vp.y;
+                    }
+
+                    Vector2 dir = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
+                    if (dir.sqrMagnitude < 0.0001f) dir = Vector2.up;
+
+                    float scaleX = Mathf.Abs(dir.x) > 0.0001f ? 0.44f / Mathf.Abs(dir.x) : 99f;
+                    float scaleY = Mathf.Abs(dir.y) > 0.0001f ? 0.36f / Mathf.Abs(dir.y) : 99f;
+                    float scale = Mathf.Min(scaleX, scaleY);
+
+                    Vector2 clamped = new Vector2(
+                        Mathf.Clamp(0.5f + dir.x * scale, 0.06f, 0.94f),
+                        Mathf.Clamp(0.5f + dir.y * scale, 0.12f, 0.86f));
+
+                    widget.Rect.anchorMin = clamped;
+                    widget.Rect.anchorMax = clamped;
+                    widget.Rect.anchoredPosition = Vector2.zero;
+                }
+
+                float pulse = 0.72f + 0.28f * Mathf.Sin(now * 10f);
+                float remain = Mathf.Clamp01((alert.ExpireTime - now) / Mathf.Max(0.1f, alert.Duration));
+                float alpha = remain < 0.25f ? (remain / 0.25f) : 1f;
+
+                widget.DiamondCore.color = new Color(1f, 0.22f, 0.22f, alpha * pulse);
+                widget.BadgeBg.color = new Color(0.14f, 0.03f, 0.04f, 0.88f * alpha);
+
+                float distMeters = Vector2.Distance(shadePos, alert.WorldPosition);
+                string stationSuffix = string.IsNullOrEmpty(alert.Label) ? string.Empty : $" [{alert.Label}]";
+                string title = GameLocalization.Text("[!] TIẾNG ĐỘNG", "[!] NOISE FAULT");
+                widget.LabelText.text = $"{title}{stationSuffix}\n{distMeters:0}m";
+                widget.LabelText.color = new Color(1f, 0.42f, 0.42f, alpha);
+            }
+
+            for (int i = activeFaultAlerts.Count; i < faultWidgets.Count; i++)
+            {
+                if (faultWidgets[i].Root != null && faultWidgets[i].Root.activeSelf)
+                {
+                    faultWidgets[i].Root.SetActive(false);
+                }
+            }
         }
     }
 }

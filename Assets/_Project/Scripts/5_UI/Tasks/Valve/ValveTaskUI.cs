@@ -66,7 +66,9 @@ namespace TheLastSignal.UI.Tasks
 
         private AudioClip proceduralTurnClip;
         private AudioClip proceduralCompleteClip;
+        private AudioClip proceduralOverpressureClip;
         private float accumulatedAngleForSfx = 0f;
+        private float lastOverpressureAlertTime = -10f;
         private const float AnglePerRatchetClick = 10f;
 
         private Canvas canvas;
@@ -124,6 +126,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (proceduralTurnClip != null) { Destroy(proceduralTurnClip); proceduralTurnClip = null; }
             if (proceduralCompleteClip != null) { Destroy(proceduralCompleteClip); proceduralCompleteClip = null; }
+            if (proceduralOverpressureClip != null) { Destroy(proceduralOverpressureClip); proceduralOverpressureClip = null; }
         }
 
         private void Update()
@@ -184,6 +187,21 @@ namespace TheLastSignal.UI.Tasks
                 if (masterStatusLight != null)
                 {
                     masterStatusLight.color = currentPressure > maxSafePressure ? new Color(1f, 0.2f, 0.2f) : new Color(0.9f, 0.5f, 0.1f);
+                }
+
+                // Overpressure relief fault: cranking into the red danger zone emits steam hiss + alerts Shade
+                if (currentPressure >= maxSafePressure + 2f && Time.unscaledTime - lastOverpressureAlertTime >= 2.2f)
+                {
+                    lastOverpressureAlertTime = Time.unscaledTime;
+                    PlayOverpressureAlarmSound();
+                    if (activeTaskLocation != null)
+                    {
+                        activeTaskLocation.ReportMinigameFault(activePlayer, 22f);
+                    }
+                    else if (activePlayer != null)
+                    {
+                        TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 22f);
+                    }
                 }
             }
 
@@ -366,6 +384,7 @@ namespace TheLastSignal.UI.Tasks
             isDraggingValve = false;
             isKeyboardTurning = false;
             lastActiveTurnTime = 0f;
+            lastOverpressureAlertTime = -10f;
             accumulatedAngleForSfx = 0f;
             if (pressureDecayRate <= 0f) pressureDecayRate = 16f;
             valveSensitivity = 0.25f;
@@ -399,8 +418,8 @@ namespace TheLastSignal.UI.Tasks
                     pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"VAN ĐIỀU ÁP HỆ THỐNG // {station.StationDisplayName.ToUpper()}{pipelineInfo}",
-                    $"PRESSURE REGULATOR TERMINAL // {station.StationDisplayName.ToUpper()}{pipelineInfo}");
+                    $"VAN ĐIỀU ÁP HỆ THỐNG{pipelineInfo}",
+                    $"PRESSURE REGULATOR TERMINAL{pipelineInfo}");
             }
 
             if (instructionText != null)
@@ -612,7 +631,7 @@ namespace TheLastSignal.UI.Tasks
                 lbhRect.anchoredPosition = new Vector2(0, -14);
                 lbhRect.sizeDelta = new Vector2(-20, 22);
                 TextMeshProUGUI lbhText = lbHeader.GetComponent<TextMeshProUGUI>();
-                lbhText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐỒNG HỒ ÁP SUẤT // ĐO LƯỜNG ]", "[ PRESSURE MONITOR // TELEMETRY ]");
+                lbhText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐỒNG HỒ ÁP SUẤT ]", "[ PRESSURE MONITOR ]");
                 lbhText.fontSize = 12;
                 lbhText.fontStyle = FontStyles.Bold;
                 lbhText.alignment = TextAlignmentOptions.Center;
@@ -755,7 +774,7 @@ namespace TheLastSignal.UI.Tasks
                 rbhRect.anchoredPosition = new Vector2(0, -14);
                 rbhRect.sizeDelta = new Vector2(-20, 22);
                 TextMeshProUGUI rbhText = rbHeader.GetComponent<TextMeshProUGUI>();
-                rbhText.text = TheLastSignal.Core.GameLocalization.Text("[ CƠ CẤU XOAY // VAN SERVO-A ]", "[ MANUAL ACTUATOR // VALVE SERVO-A ]");
+                rbhText.text = TheLastSignal.Core.GameLocalization.Text("[ VAN ĐIỀU CHỈNH ]", "[ MANUAL VALVE ]");
                 rbhText.fontSize = 12;
                 rbhText.fontStyle = FontStyles.Bold;
                 rbhText.alignment = TextAlignmentOptions.Center;
@@ -1081,6 +1100,47 @@ namespace TheLastSignal.UI.Tasks
             {
                 proceduralCompleteClip = CreateValveCompleteTone();
             }
+            if (proceduralOverpressureClip == null)
+            {
+                proceduralOverpressureClip = CreateOverpressureReliefClip();
+            }
+        }
+
+        private void PlayOverpressureAlarmSound()
+        {
+            EnsureAudioSources();
+            if (proceduralOverpressureClip == null)
+            {
+                proceduralOverpressureClip = CreateOverpressureReliefClip();
+            }
+            if (audioSource != null && proceduralOverpressureClip != null)
+            {
+                audioSource.spatialBlend = 0f;
+                audioSource.pitch = UnityEngine.Random.Range(0.96f, 1.04f);
+                audioSource.PlayOneShot(proceduralOverpressureClip, 0.55f);
+            }
+        }
+
+        private static AudioClip CreateOverpressureReliefClip()
+        {
+            const int sampleRate = 22050;
+            const float duration = 0.36f;
+            int samples = (int)(sampleRate * duration);
+            float[] data = new float[samples];
+            System.Random rng = new System.Random(2049);
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float env = Mathf.Sin((t / duration) * Mathf.PI);
+                float steamHiss = ((float)rng.NextDouble() * 2f - 1f) * 0.45f;
+                float alarmBeep = Mathf.Sin(2f * Mathf.PI * 620f * t) * 0.35f;
+                data[i] = Mathf.Clamp((steamHiss + alarmBeep) * env * 0.75f, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("ValveOverpressureRelief", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private void PlayValveTurnSound()
@@ -1285,7 +1345,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("VAN ĐIỀU ÁP HỆ THỐNG // MK-IV", "PRESSURE REGULATOR TERMINAL // MK-IV");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("VAN ĐIỀU ÁP HỆ THỐNG", "PRESSURE REGULATOR TERMINAL");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -1361,7 +1421,7 @@ namespace TheLastSignal.UI.Tasks
             lbhRect.anchoredPosition = new Vector2(0, -14);
             lbhRect.sizeDelta = new Vector2(-20, 22);
             TextMeshProUGUI lbhText = lbhGo.GetComponent<TextMeshProUGUI>();
-            lbhText.text = "[ PRESSURE MONITOR // TELEMETRY ]";
+            lbhText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐỒNG HỒ ÁP SUẤT ]", "[ PRESSURE MONITOR ]");
             lbhText.fontSize = 12;
             lbhText.fontStyle = FontStyles.Bold;
             lbhText.alignment = TextAlignmentOptions.Center;
@@ -1450,7 +1510,7 @@ namespace TheLastSignal.UI.Tasks
             rbhRect.anchoredPosition = new Vector2(0, -14);
             rbhRect.sizeDelta = new Vector2(-20, 22);
             TextMeshProUGUI rbhText = rbhGo.GetComponent<TextMeshProUGUI>();
-            rbhText.text = "[ MANUAL ACTUATOR // VALVE SERVO-A ]";
+            rbhText.text = TheLastSignal.Core.GameLocalization.Text("[ VAN ĐIỀU CHỈNH ]", "[ MANUAL VALVE ]");
             rbhText.fontSize = 12;
             rbhText.fontStyle = FontStyles.Bold;
             rbhText.alignment = TextAlignmentOptions.Center;

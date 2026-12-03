@@ -217,7 +217,7 @@ namespace TheLastSignal.Entities.Player
                !IsMonster &&
                (playerHealth == null || playerHealth.IsAlive) &&
                moveInput.sqrMagnitude > 0.0001f &&
-               (playerStamina == null || playerStamina.CurrentStamina > 0.5f));
+               (playerStamina == null || playerStamina.CanSprint));
 
         /// <summary>Spawn slot this instance occupies (0 = P1 … 3 = P4).</summary>
         public int SlotIndex => slotIndex;

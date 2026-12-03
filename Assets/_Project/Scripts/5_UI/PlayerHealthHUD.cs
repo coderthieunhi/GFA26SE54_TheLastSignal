@@ -58,6 +58,8 @@ namespace TheLastSignal.UI
         private Image skillCooldownFill;
         private GameObject skillCooldownTrack;
         private TextMeshProUGUI hudHeaderTitleText;
+        private Image staminaFillImage;
+        private TextMeshProUGUI staminaText;
         private GameObject centerStaminaTrack;
         private Image centerStaminaFill;
 
@@ -208,6 +210,7 @@ namespace TheLastSignal.UI
             if (centerStaminaTrack == null || centerStaminaFill == null) return;
 
             bool shouldShow = false;
+            bool isExhausted = false;
             float ratio = 1f;
             if (boundPlayerStamina != null && boundPlayerHealth != null && boundPlayerHealth.IsAlive && !boundPlayerHealth.IsDowned)
             {
@@ -216,7 +219,8 @@ namespace TheLastSignal.UI
                 if (!isMonster && boundPlayerStamina.MaxStamina > 0f)
                 {
                     ratio = Mathf.Clamp01(boundPlayerStamina.CurrentStamina / boundPlayerStamina.MaxStamina);
-                    shouldShow = ratio < 0.35f;
+                    isExhausted = boundPlayerStamina.IsExhausted;
+                    shouldShow = isExhausted || ratio < 0.35f;
                 }
             }
 
@@ -228,7 +232,7 @@ namespace TheLastSignal.UI
             if (shouldShow)
             {
                 centerStaminaFill.fillAmount = ratio;
-                if (ratio <= 0.12f)
+                if (isExhausted || ratio <= 0.12f)
                 {
                     float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 10f);
                     centerStaminaFill.color = new Color(0.95f, 0.25f, 0.25f, pulse);
@@ -280,8 +284,17 @@ namespace TheLastSignal.UI
             if (boundSanityState == null || boundSanityState.gameObject != local.gameObject)
             {
                 boundSanityState = local.GetComponent<PlayerSanityState>();
+            }
+            if (boundPlayerRole == null || boundPlayerRole.gameObject != local.gameObject)
+            {
                 boundPlayerRole = local.GetComponent<PlayerRole>();
+            }
+            if (boundPlayerStamina == null || boundPlayerStamina.gameObject != local.gameObject)
+            {
                 boundPlayerStamina = local.GetComponent<PlayerStamina>();
+            }
+            if (boundStunAbility == null || boundStunAbility.gameObject != local.gameObject)
+            {
                 boundStunAbility = local.GetComponent<LogisticsStunAbility>();
             }
         }
@@ -321,6 +334,33 @@ namespace TheLastSignal.UI
                 sanityText.text = GameLocalization.Text($"LÝ TRÍ: {Mathf.CeilToInt(sanity)}% [{tag}]", $"SANITY: {Mathf.CeilToInt(sanity)}% [{tag}]");
             }
 
+            if (staminaFillImage != null && staminaText != null)
+            {
+                float maxStam = boundPlayerStamina != null ? Mathf.Max(1f, boundPlayerStamina.MaxStamina) : 100f;
+                float curStam = boundPlayerStamina != null ? Mathf.Clamp(boundPlayerStamina.CurrentStamina, 0f, maxStam) : maxStam;
+                bool exhausted = boundPlayerStamina != null && boundPlayerStamina.IsExhausted;
+                float ratio = Mathf.Clamp01(curStam / maxStam);
+
+                staminaFillImage.fillAmount = ratio;
+                if (exhausted)
+                {
+                    float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 10f);
+                    staminaFillImage.color = new Color(0.94f, 0.27f, 0.27f, pulse);
+                    staminaText.text = GameLocalization.Text(
+                        $"[Shift] THỂ LỰC: {Mathf.CeilToInt(curStam)} / {Mathf.RoundToInt(maxStam)} <color=#EF4444>[KIỆT SỨC]</color>",
+                        $"[Shift] STAMINA: {Mathf.CeilToInt(curStam)} / {Mathf.RoundToInt(maxStam)} <color=#EF4444>[EXHAUSTED]</color>");
+                }
+                else
+                {
+                    staminaFillImage.color = ratio > 0.35f
+                        ? new Color(0.96f, 0.72f, 0.16f, 1f)
+                        : new Color(0.96f, 0.45f, 0.12f, 1f);
+                    staminaText.text = GameLocalization.Text(
+                        $"[Shift] THỂ LỰC: {Mathf.CeilToInt(curStam)} / {Mathf.RoundToInt(maxStam)}",
+                        $"[Shift] STAMINA: {Mathf.CeilToInt(curStam)} / {Mathf.RoundToInt(maxStam)}");
+                }
+            }
+
             if (roleNameText != null && roleDetailText != null && boundPlayerRole != null)
             {
                 if (RoleAbilityValidator.IsSoloAllRolesActive)
@@ -329,7 +369,9 @@ namespace TheLastSignal.UI
                     roleNameText.color = new Color(0.22f, 0.90f, 0.96f, 1f);
                     if (roleAccentBar != null) roleAccentBar.color = new Color(0.22f, 0.90f, 0.96f, 1f);
                     if (skillCooldownTrack != null) skillCooldownTrack.SetActive(true);
-                    float stam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 140f;
+                    float stam = boundPlayerStamina != null
+                        ? boundPlayerStamina.MaxStamina
+                        : (boundPlayerRole.Role == SurvivorRole.Engineer ? 140f : 100f);
                     if (boundStunAbility != null && !boundStunAbility.IsReady)
                     {
                         float maxCd = boundPlayerRole.Data != null ? Mathf.Max(1f, boundPlayerRole.Data.stunCooldown) : 15f;
@@ -364,7 +406,9 @@ namespace TheLastSignal.UI
                             roleNameText.text = GameLocalization.Text("VAI TRÒ: KỸ SƯ", "ROLE: ENGINEER");
                             roleNameText.color = new Color(0.96f, 0.72f, 0.22f, 1f);
                             if (roleAccentBar != null) roleAccentBar.color = new Color(0.96f, 0.72f, 0.22f, 1f);
-                            float stam = boundPlayerStamina != null ? boundPlayerStamina.MaxStamina : 140f;
+                            float stam = boundPlayerStamina != null
+                        ? boundPlayerStamina.MaxStamina
+                        : (boundPlayerRole.Role == SurvivorRole.Engineer ? 140f : 100f);
                             roleDetailText.text = GameLocalization.Text($"Sửa trạm nhanh +40%  •  Thể lực {Mathf.RoundToInt(stam)}", $"Repair +40%  •  Stamina {Mathf.RoundToInt(stam)}");
                             if (skillCooldownTrack != null) skillCooldownTrack.SetActive(false);
                             break;
@@ -645,7 +689,7 @@ namespace TheLastSignal.UI
 
         private void EnsureUIElements()
         {
-            if (hudPanel != null && healthFillImage != null && hpText != null && sanityFillImage != null && sanityText != null)
+            if (hudPanel != null && healthFillImage != null && hpText != null && sanityFillImage != null && sanityText != null && staminaFillImage != null && staminaText != null)
             {
                 return;
             }
@@ -805,64 +849,23 @@ namespace TheLastSignal.UI
                 hpTextRect.anchorMin = Vector2.zero;
                 hpTextRect.anchorMax = Vector2.one;
                 hpTextRect.sizeDelta = Vector2.zero;
-
-                // Sanity Bar Track (Below HP Bar)
-                GameObject sanityTrackObj = new GameObject("Sanity_Bar_Track");
-                sanityTrackObj.transform.SetParent(hudPanel.transform, false);
-                Image sanityTrackBg = sanityTrackObj.AddComponent<Image>();
-                sanityTrackBg.color = new Color(0.08f, 0.10f, 0.18f, 0.95f);
-                RectTransform sanityTrackRect = sanityTrackObj.GetComponent<RectTransform>();
-                sanityTrackRect.anchorMin = new Vector2(0f, 1f);
-                sanityTrackRect.anchorMax = new Vector2(1f, 1f);
-                sanityTrackRect.pivot = new Vector2(0.5f, 1f);
-                sanityTrackRect.anchoredPosition = new Vector2(0f, -66f);
-                sanityTrackRect.sizeDelta = new Vector2(-24f, 22f);
-
-                // Sanity Fill Bar
-                GameObject sanityFillObj = new GameObject("Sanity_Fill");
-                sanityFillObj.transform.SetParent(sanityTrackObj.transform, false);
-                sanityFillImage = sanityFillObj.AddComponent<Image>();
-                sanityFillImage.sprite = whiteSprite;
-                sanityFillImage.type = Image.Type.Filled;
-                sanityFillImage.fillMethod = Image.FillMethod.Horizontal;
-                sanityFillImage.fillOrigin = (int)Image.OriginHorizontal.Left;
-                sanityFillImage.fillAmount = 1f;
-                sanityFillImage.color = sanityNormalColor;
-                RectTransform sanityFillRect = sanityFillObj.GetComponent<RectTransform>();
-                sanityFillRect.anchorMin = Vector2.zero;
-                sanityFillRect.anchorMax = Vector2.one;
-                sanityFillRect.sizeDelta = Vector2.zero;
-
-                // Sanity Text Overlay
-                GameObject sanityTextObj = new GameObject("Sanity_Text");
-                sanityTextObj.transform.SetParent(sanityTrackObj.transform, false);
-                sanityText = sanityTextObj.AddComponent<TextMeshProUGUI>();
-                sanityText.text = GameLocalization.Text("LÝ TRÍ <b>100</b> / 100  [ỔN ĐỊNH]", "SANITY <b>100</b> / 100  [STEADY]");
-                sanityText.fontSize = 11.5f;
-                sanityText.fontStyle = FontStyles.Bold;
-                sanityText.alignment = TextAlignmentOptions.Center;
-                sanityText.color = Color.white;
-                RectTransform sanityTextRect = sanityTextObj.GetComponent<RectTransform>();
-                sanityTextRect.anchorMin = Vector2.zero;
-                sanityTextRect.anchorMax = Vector2.one;
-                sanityTextRect.sizeDelta = Vector2.zero;
             }
 
-            // Ensure existing or pre-wired Health_HUD_Panel has room, Vietnamese font, and Sanity bar
+            // Ensure existing or pre-wired Health_HUD_Panel has room, Vietnamese font, Sanity bar, and Stamina bar
             if (hudPanel != null)
             {
                 RectTransform pRt = hudPanel.GetComponent<RectTransform>();
                 if (pRt != null)
                 {
                     pRt.anchoredPosition = new Vector2(30f, 26f);
-                    pRt.sizeDelta = new Vector2(300f, 112f);
+                    pRt.sizeDelta = new Vector2(300f, 144f);
                 }
 
                 Transform trackTf = hudPanel.transform.Find("Health_Bar_Track");
                 if (trackTf != null)
                 {
                     RectTransform tRt = trackTf.GetComponent<RectTransform>();
-                    if (tRt != null) tRt.anchoredPosition = new Vector2(0f, 52f);
+                    if (tRt != null) tRt.anchoredPosition = new Vector2(0f, 84f);
                 }
 
                 Transform titleTf = hudPanel.transform.Find("Header_Row/Title_Text");
@@ -886,12 +889,13 @@ namespace TheLastSignal.UI
                     stRt.anchorMin = new Vector2(0f, 0f);
                     stRt.anchorMax = new Vector2(1f, 0f);
                     stRt.pivot = new Vector2(0.5f, 0f);
-                    stRt.anchoredPosition = new Vector2(0f, 10f);
-                    stRt.sizeDelta = new Vector2(-24f, 12f);
+                    stRt.anchoredPosition = new Vector2(0f, 44f);
+                    stRt.sizeDelta = new Vector2(-24f, 10f);
 
                     GameObject sanityFillObj = new GameObject("Sanity_Fill");
                     sanityFillObj.transform.SetParent(sanityTrack.transform, false);
                     sanityFillImage = sanityFillObj.AddComponent<Image>();
+                    sanityFillImage.sprite = whiteSprite;
                     sanityFillImage.type = Image.Type.Filled;
                     sanityFillImage.fillMethod = Image.FillMethod.Horizontal;
                     sanityFillImage.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -915,8 +919,72 @@ namespace TheLastSignal.UI
                     stxtRt.anchorMin = new Vector2(0f, 0f);
                     stxtRt.anchorMax = new Vector2(1f, 0f);
                     stxtRt.pivot = new Vector2(0.5f, 0f);
-                    stxtRt.anchoredPosition = new Vector2(0f, 25f);
-                    stxtRt.sizeDelta = new Vector2(-24f, 18f);
+                    stxtRt.anchoredPosition = new Vector2(0f, 57f);
+                    stxtRt.sizeDelta = new Vector2(-24f, 16f);
+                }
+                else
+                {
+                    Transform existingSanTrack = hudPanel.transform.Find("Sanity_Bar_Track");
+                    if (existingSanTrack != null && existingSanTrack.TryGetComponent(out RectTransform esRt))
+                    {
+                        esRt.anchorMin = new Vector2(0f, 0f);
+                        esRt.anchorMax = new Vector2(1f, 0f);
+                        esRt.pivot = new Vector2(0.5f, 0f);
+                        esRt.anchoredPosition = new Vector2(0f, 44f);
+                        esRt.sizeDelta = new Vector2(-24f, 10f);
+                    }
+                    if (sanityText != null && sanityText.transform.parent == hudPanel.transform)
+                    {
+                        RectTransform stxtRt = sanityText.GetComponent<RectTransform>();
+                        stxtRt.anchorMin = new Vector2(0f, 0f);
+                        stxtRt.anchorMax = new Vector2(1f, 0f);
+                        stxtRt.pivot = new Vector2(0.5f, 0f);
+                        stxtRt.anchoredPosition = new Vector2(0f, 57f);
+                        stxtRt.sizeDelta = new Vector2(-24f, 16f);
+                    }
+                }
+
+                if (staminaFillImage == null)
+                {
+                    GameObject stamTrack = new GameObject("Stamina_Bar_Track");
+                    stamTrack.transform.SetParent(hudPanel.transform, false);
+                    stamTrack.AddComponent<Image>().color = new Color(0.06f, 0.09f, 0.14f, 0.95f);
+                    RectTransform stRt = stamTrack.GetComponent<RectTransform>();
+                    stRt.anchorMin = new Vector2(0f, 0f);
+                    stRt.anchorMax = new Vector2(1f, 0f);
+                    stRt.pivot = new Vector2(0.5f, 0f);
+                    stRt.anchoredPosition = new Vector2(0f, 10f);
+                    stRt.sizeDelta = new Vector2(-24f, 10f);
+
+                    GameObject stamFillObj = new GameObject("Stamina_Fill");
+                    stamFillObj.transform.SetParent(stamTrack.transform, false);
+                    staminaFillImage = stamFillObj.AddComponent<Image>();
+                    staminaFillImage.sprite = whiteSprite;
+                    staminaFillImage.type = Image.Type.Filled;
+                    staminaFillImage.fillMethod = Image.FillMethod.Horizontal;
+                    staminaFillImage.fillOrigin = (int)Image.OriginHorizontal.Left;
+                    staminaFillImage.fillAmount = 1f;
+                    staminaFillImage.color = new Color(0.96f, 0.72f, 0.16f, 1f);
+                    RectTransform sfRt = stamFillObj.GetComponent<RectTransform>();
+                    sfRt.anchorMin = Vector2.zero;
+                    sfRt.anchorMax = Vector2.one;
+                    sfRt.sizeDelta = Vector2.zero;
+
+                    GameObject stamTxtGo = new GameObject("Stamina_Text");
+                    stamTxtGo.transform.SetParent(hudPanel.transform, false);
+                    staminaText = stamTxtGo.AddComponent<TextMeshProUGUI>();
+                    if (sharedFont != null) staminaText.font = sharedFont;
+                    staminaText.text = GameLocalization.Text("[Shift] THỂ LỰC: 100 / 100", "[Shift] STAMINA: 100 / 100");
+                    staminaText.fontSize = 11.5f;
+                    staminaText.fontStyle = FontStyles.Bold;
+                    staminaText.alignment = TextAlignmentOptions.Left;
+                    staminaText.color = new Color(0.98f, 0.86f, 0.55f, 1f);
+                    RectTransform stxtRt = stamTxtGo.GetComponent<RectTransform>();
+                    stxtRt.anchorMin = new Vector2(0f, 0f);
+                    stxtRt.anchorMax = new Vector2(1f, 0f);
+                    stxtRt.pivot = new Vector2(0.5f, 0f);
+                    stxtRt.anchoredPosition = new Vector2(0f, 23f);
+                    stxtRt.sizeDelta = new Vector2(-24f, 16f);
                 }
             }
 

@@ -162,7 +162,7 @@ namespace TheLastSignal.UI.Tasks
                 VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
                 Transform hT = rootPanel.transform.Find("TerminalBox/HeaderTitle");
                 if (hT != null && hT.TryGetComponent(out TextMeshProUGUI hTmp))
-                    hTmp.text = GameLocalization.Text("TIẾN TRÌNH SỬA TRẠM // HOÀN THÀNH BƯỚC", "STATION REPAIR PIPELINE // SUB-TASK COMPLETED");
+                    hTmp.text = GameLocalization.Text("HOÀN THÀNH BƯỚC SỬA TRẠM", "SUB-TASK COMPLETED");
                 Transform sT = rootPanel.transform.Find("TerminalBox/SubHeader");
                 if (sT != null && sT.TryGetComponent(out TextMeshProUGUI sTmp))
                     sTmp.text = GameLocalization.Text("ĐÃ LƯU BƯỚC VÀO BỘ ĐỆM — ĐANG ĐỒNG BỘ LƯỚI ĐIỆN", "SUB-SYSTEM LOGGED TO BUFFER — GRID INTEGRITY SYNCHRONIZING");
@@ -230,7 +230,7 @@ namespace TheLastSignal.UI.Tasks
                 continueButton.onClick.RemoveAllListeners();
                 continueButton.onClick.AddListener(TriggerContinue);
                 TextMeshProUGUI cTmp = continueButton.GetComponentInChildren<TextMeshProUGUI>(true);
-                if (cTmp != null) cTmp.text = GameLocalization.Text("[ TIẾP TỤC // SPACE ]", "[ CONTINUE // SPACE ]");
+                if (cTmp != null) cTmp.text = GameLocalization.Text("TIẾP TỤC [SPACE]", "CONTINUE [SPACE]");
             }
 
             if (exitButton != null)
@@ -238,7 +238,7 @@ namespace TheLastSignal.UI.Tasks
                 exitButton.onClick.RemoveAllListeners();
                 exitButton.onClick.AddListener(TriggerExit);
                 TextMeshProUGUI eTmp = exitButton.GetComponentInChildren<TextMeshProUGUI>(true);
-                if (eTmp != null) eTmp.text = GameLocalization.Text("[ TẠM NGƯNG & LƯU // ESC ]", "[ DISENGAGE & SAVE // ESC ]");
+                if (eTmp != null) eTmp.text = GameLocalization.Text("TẠM NGƯNG & LƯU [ESC]", "DISENGAGE & SAVE [ESC]");
             }
 
             if (rootPanel != null)
@@ -461,7 +461,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, 195);
             headerRect.sizeDelta = new Vector2(760, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = GameLocalization.Text("TIẾN TRÌNH SỬA TRẠM // HOÀN THÀNH BƯỚC", "STATION REPAIR PIPELINE // SUB-TASK COMPLETED");
+            headerTxt.text = GameLocalization.Text("HOÀN THÀNH BƯỚC SỬA TRẠM", "SUB-TASK COMPLETED");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
@@ -605,7 +605,7 @@ namespace TheLastSignal.UI.Tasks
             ctr.offsetMin = Vector2.zero;
             ctr.offsetMax = Vector2.zero;
             TextMeshProUGUI ctt = contTxtGo.GetComponent<TextMeshProUGUI>();
-            ctt.text = GameLocalization.Text("[ TIẾP TỤC // SPACE ]", "[ CONTINUE // SPACE ]");
+            ctt.text = GameLocalization.Text("TIẾP TỤC [SPACE]", "CONTINUE [SPACE]");
             ctt.fontSize = 15;
             ctt.fontStyle = FontStyles.Bold;
             ctt.alignment = TextAlignmentOptions.Center;
@@ -634,7 +634,7 @@ namespace TheLastSignal.UI.Tasks
             etr.offsetMin = Vector2.zero;
             etr.offsetMax = Vector2.zero;
             TextMeshProUGUI ett = exitTxtGo.GetComponent<TextMeshProUGUI>();
-            ett.text = GameLocalization.Text("[ TẠM NGƯNG & LƯU // ESC ]", "[ DISENGAGE & SAVE // ESC ]");
+            ett.text = GameLocalization.Text("TẠM NGƯNG & LƯU [ESC]", "DISENGAGE & SAVE [ESC]");
             ett.fontSize = 15;
             ett.fontStyle = FontStyles.Bold;
             ett.alignment = TextAlignmentOptions.Center;

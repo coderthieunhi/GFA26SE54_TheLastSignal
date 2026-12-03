@@ -645,6 +645,23 @@ namespace TheLastSignal.Entities.Environment
         private Coroutine pendingCloseCoroutine;
 
         /// <summary>
+        /// Emits a localized (and networked in multiplayer) acoustic fault alert so The Shade
+        /// (AI or human player) hears the error and can pinpoint the station's location.
+        /// </summary>
+        public void ReportMinigameFault(PlayerController player, float hearingRadius = 24f)
+        {
+            if (TryGetComponent(out StationRepair repair))
+            {
+                repair.ReportMinigameFault(player, hearingRadius);
+            }
+            else
+            {
+                Vector2 faultPos = player != null ? (Vector2)player.transform.position : (Vector2)transform.position;
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(faultPos, hearingRadius, stationDisplayName);
+            }
+        }
+
+        /// <summary>
         /// Called when any minigame completes. Advances the repair pipeline and either completes the station
         /// or presents the Intermission screen allowing the player to continue or exit and save.
         /// </summary>

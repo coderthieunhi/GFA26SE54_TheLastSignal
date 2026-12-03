@@ -79,6 +79,7 @@ namespace TheLastSignal.UI.Tasks
         private bool isFinished = false;
         private bool subTaskReported = false;
         private bool isFaultLocked = false;
+        private float lastMismatchFaultTime = -10f;
 
         private AudioClip proceduralConnectClip;
         private AudioClip proceduralCompleteClip;
@@ -263,7 +264,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -30);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("BẢNG MẠCH ĐIỆN ÁP // PHÂN PHỐI NGUỒN", "ELECTRICAL JUNCTION PANEL // POWER DISTRIBUTION");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("BẢNG MẠCH ĐIỆN ÁP", "ELECTRICAL JUNCTION PANEL");
             headerText.fontSize = 22;
             headerText.fontStyle = FontStyles.Bold;
             headerText.alignment = TextAlignmentOptions.Center;
@@ -426,7 +427,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (conduitHeader != null && conduitHeader.TryGetComponent(out TextMeshProUGUI cht))
             {
-                cht.text = TheLastSignal.Core.GameLocalization.Text("QUY TRÌNH ĐẤU NỐI // TUẦN TỰ", "SEQUENTIAL CALIBRATION // PROTOCOL");
+                cht.text = TheLastSignal.Core.GameLocalization.Text("QUY TRÌNH ĐẤU NỐI TUẦN TỰ", "SEQUENTIAL CALIBRATION");
                 cht.fontSize = 12;
                 cht.fontStyle = FontStyles.Bold;
                 cht.alignment = TextAlignmentOptions.Center;
@@ -978,57 +979,13 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            // 2. Active Directive Banner Box
+            // Hide any legacy DirectiveBox if present in scene/prefab
             Transform dirT = conduit.Find("DirectiveBox");
-            if (dirT == null)
+            if (dirT != null)
             {
-                GameObject dirGo = new GameObject("DirectiveBox", typeof(RectTransform), typeof(Image), typeof(Outline));
-                dirGo.transform.SetParent(conduit, false);
-                RectTransform dr = dirGo.GetComponent<RectTransform>();
-                dr.anchoredPosition = new Vector2(0, 75);
-                dr.sizeDelta = new Vector2(330, 28);
-
-                Image di = dirGo.GetComponent<Image>();
-                di.color = new Color(0.04f, 0.07f, 0.12f, 0.95f);
-
-                Outline @do = dirGo.GetComponent<Outline>();
-                @do.effectColor = new Color(0.18f, 0.45f, 0.75f, 1f);
-                @do.effectDistance = new Vector2(1, -1);
-
-                GameObject dtGo = new GameObject("DirectiveText", typeof(RectTransform), typeof(TextMeshProUGUI));
-                dtGo.transform.SetParent(dirGo.transform, false);
-                RectTransform dtr = dtGo.GetComponent<RectTransform>();
-                dtr.anchorMin = Vector2.zero;
-                dtr.anchorMax = Vector2.one;
-                dtr.sizeDelta = Vector2.zero;
-                activeDirectiveText = dtGo.GetComponent<TextMeshProUGUI>();
-                activeDirectiveText.text = TheLastSignal.Core.GameLocalization.Text(
-                    "MỤC TIÊU: [BƯỚC 1/4] NỐI DÂY +5V LOGIC (XANH LÁ)",
-                    "ACTIVE TARGET: [PHASE 1/4] CONNECT +5V LOGIC LINE (GREEN)");
-                activeDirectiveText.fontSize = 12.5f;
-                activeDirectiveText.fontStyle = FontStyles.Bold;
-                activeDirectiveText.alignment = TextAlignmentOptions.Center;
-                activeDirectiveText.textWrappingMode = TextWrappingModes.NoWrap;
-                activeDirectiveText.enableAutoSizing = true;
-                activeDirectiveText.fontSizeMin = 11f;
-                activeDirectiveText.fontSizeMax = 12.5f;
-                activeDirectiveText.color = new Color(0f, 1f, 0.5f, 1f);
+                dirT.gameObject.SetActive(false);
             }
-            else
-            {
-                Transform dt = dirT.Find("DirectiveText");
-                if (dt != null)
-                {
-                    activeDirectiveText = dt.GetComponent<TextMeshProUGUI>();
-                    if (activeDirectiveText != null)
-                    {
-                        activeDirectiveText.textWrappingMode = TextWrappingModes.NoWrap;
-                        activeDirectiveText.enableAutoSizing = true;
-                        activeDirectiveText.fontSizeMin = 11f;
-                        activeDirectiveText.fontSizeMax = 12.5f;
-                    }
-                }
-            }
+            activeDirectiveText = null;
 
             // 3. Center Telemetry Status Log (Bottom of chamber)
             Transform logT = conduit.Find("TelemetryLog");
@@ -1041,8 +998,8 @@ namespace TheLastSignal.UI.Tasks
                 lr.sizeDelta = new Vector2(360, 56);
                 telemetryLogText = logGo.GetComponent<TextMeshProUGUI>();
                 telemetryLogText.text = TheLastSignal.Core.GameLocalization.Text(
-                    "TRẠNG THÁI BUS: ỔN ĐỊNH // CHỜ DÂY NGUỒN +5V",
-                    "BUS STATUS: NOMINAL // AWAITING +5V GROUND REFERENCE");
+                    "MẠCH ỔN ĐỊNH - CHỜ DÂY +5V",
+                    "BUS NOMINAL - AWAITING +5V WIRE");
                 telemetryLogText.fontSize = 12f;
                 telemetryLogText.alignment = TextAlignmentOptions.Center;
                 telemetryLogText.color = new Color(0.45f, 0.65f, 0.85f, 1f);
@@ -1097,8 +1054,8 @@ namespace TheLastSignal.UI.Tasks
                     pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"BẢNG MẠCH ĐIỆN ÁP // {station.StationDisplayName.ToUpper()}{pipelineInfo}",
-                    $"ELECTRICAL JUNCTION PANEL // {station.StationDisplayName.ToUpper()}{pipelineInfo}");
+                    $"BẢNG MẠCH ĐIỆN ÁP{pipelineInfo}",
+                    $"ELECTRICAL JUNCTION PANEL{pipelineInfo}");
             }
 
             SetupWires();
@@ -1170,8 +1127,8 @@ namespace TheLastSignal.UI.Tasks
             UpdateSequenceHUD();
             UpdateProgressText();
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
-                "TRẠNG THÁI MẠCH: ỔN ĐỊNH // ĐANG CHỜ TÍN HIỆU NỐI ĐẤT +5V",
-                "BUS STATUS: NOMINAL // AWAITING +5V GROUND REFERENCE"));
+                "MẠCH ỔN ĐỊNH - CHỜ DÂY +5V",
+                "BUS NOMINAL - AWAITING +5V WIRE"));
         }
 
         public WirePointUI FindHoveredTarget(Vector2 screenPos)
@@ -1200,6 +1157,18 @@ namespace TheLastSignal.UI.Tasks
             if (leftPoint.ColorType != rightPoint.ColorType)
             {
                 PlaySfx(proceduralMismatchClip);
+                if (Time.unscaledTime - lastMismatchFaultTime >= 0.8f)
+                {
+                    lastMismatchFaultTime = Time.unscaledTime;
+                    if (activeTaskLocation != null)
+                    {
+                        activeTaskLocation.ReportMinigameFault(activePlayer, 20f);
+                    }
+                    else if (activePlayer != null)
+                    {
+                        TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 20f);
+                    }
+                }
                 string lVolt = WireColorHelper.GetVoltageText(leftPoint.ColorType);
                 string rVolt = WireColorHelper.GetVoltageText(rightPoint.ColorType);
                 SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
@@ -1261,13 +1230,13 @@ namespace TheLastSignal.UI.Tasks
         {
             isFaultLocked = true;
 
-            if (activePlayer != null)
+            if (activeTaskLocation != null)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                    activePlayer.transform.position,
-                    10f,
-                    true,
-                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                activeTaskLocation.ReportMinigameFault(activePlayer, 26f);
+            }
+            else if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 26f);
             }
 
             if (attemptedLeft != null) attemptedLeft.ResetWire();
@@ -1341,8 +1310,8 @@ namespace TheLastSignal.UI.Tasks
 
             yield return new WaitForSecondsRealtime(0.35f);
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
-                "TRẠNG THÁI BUS: ỔN ĐỊNH // CHỜ DÂY NGUỒN +5V",
-                "BUS STATUS: NOMINAL // AWAITING +5V GROUND REFERENCE"));
+                "MẠCH ỔN ĐỊNH - CHỜ DÂY +5V",
+                "BUS NOMINAL - AWAITING +5V WIRE"));
             isFaultLocked = false;
         }
 
@@ -1402,26 +1371,17 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            // Update Directive Banner
+            // Directive banner removed; hide if serialized from an older prefab
             if (activeDirectiveText != null)
             {
-                if (currentSequenceStep < RequiredSequence.Length)
+                Transform parentBox = activeDirectiveText.transform.parent;
+                if (parentBox != null && parentBox.name == "DirectiveBox")
                 {
-                    WireColorType target = RequiredSequence[currentSequenceStep];
-                    string v = WireColorHelper.GetVoltageText(target);
-                    string r = WireColorHelper.GetSubsystem(target);
-                    string cName = WireColorHelper.GetColorDisplayName(target);
-                    activeDirectiveText.text = TheLastSignal.Core.GameLocalization.Text(
-                        $">>> MỤC TIÊU: [BƯỚC {currentSequenceStep + 1}/4] NỐI {v} {r} ({cName}) <<<",
-                        $">>> TARGET: [PHASE {currentSequenceStep + 1}/4] CONNECT {v} {r} ({cName}) <<<");
-                    activeDirectiveText.color = WireColorHelper.GetColor(target);
+                    parentBox.gameObject.SetActive(false);
                 }
                 else
                 {
-                    activeDirectiveText.text = TheLastSignal.Core.GameLocalization.Text(
-                        ">>> TẤT CẢ CÁC PHA ĐÃ ĐỒNG BỘ & KHÓA HOÀN TẤT <<<",
-                        ">>> ALL CIRCUIT PHASES SYNCHRONIZED & LOCKED <<<");
-                    activeDirectiveText.color = new Color(0f, 1f, 0.5f, 1f);
+                    activeDirectiveText.gameObject.SetActive(false);
                 }
             }
         }
@@ -1481,8 +1441,8 @@ namespace TheLastSignal.UI.Tasks
             }
 
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
-                "<color=#00FF7F><b>>>> ĐIỆN ÁP HỆ THỐNG ỔN ĐỊNH // ĐÃ KHÓA RƠ-LE <<<</b></color>",
-                "<color=#00FF7F><b>>>> SYSTEM VOLTAGE NOMINAL // CIRCUIT RELAYS LOCKED <<<</b></color>"));
+                "<color=#00FF7F><b>>>> ĐIỆN ÁP ỔN ĐỊNH - ĐÃ KHÓA RƠ-LE <<<</b></color>",
+                "<color=#00FF7F><b>>>> VOLTAGE NOMINAL - RELAYS LOCKED <<<</b></color>"));
             PlaySfx(taskCompletedSfx ?? proceduralCompleteClip);
 
             yield return new WaitForSeconds(0.9f);

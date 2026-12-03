@@ -51,6 +51,7 @@ namespace TheLastSignal.Entities.Environment
 
         private readonly Dictionary<ulong, int> serverSessionStartSteps = new Dictionary<ulong, int>();
         private bool hasNotifiedCompletion = false;
+        private float lastFaultReportTime = -10f;
 
         public float Progress => IsSpawned ? progress.Value : offlineProgress;
         public bool IsCompleted => IsSpawned ? completed.Value : offlineCompleted;
@@ -620,6 +621,50 @@ namespace TheLastSignal.Entities.Environment
             if (hasNotifiedCompletion) return;
             hasNotifiedCompletion = true;
             GameManager.Instance?.NotifyMachineRepaired(this);
+        }
+
+        /// <summary>
+        /// Broadcasts a minigame malfunction/error noise alert from this station so both AI Shades
+        /// (Solo) and human Shade players (Multiplayer) hear and locate the mistake.
+        /// </summary>
+        public void ReportMinigameFault(PlayerController requester, float radius = 24f)
+        {
+            float clampedRadius = Mathf.Clamp(radius, 8f, 40f);
+            Vector2 faultPos = requester != null ? (Vector2)requester.transform.position : (Vector2)transform.position;
+            string stationLabel = (taskLocation != null && !string.IsNullOrEmpty(taskLocation.StationDisplayName))
+                ? taskLocation.StationDisplayName
+                : gameObject.name;
+
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                ReportMinigameFaultRpc(faultPos, clampedRadius, stationLabel ?? string.Empty);
+            }
+            else
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(faultPos, clampedRadius, stationLabel);
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void ReportMinigameFaultRpc(Vector2 clientPos, float radius, string stationLabel, RpcParams rpcParams = default)
+        {
+            if (IsCompleted || !IsActiveForMatch) return;
+            if (!TryGetValidatedSender(rpcParams.Receive.SenderClientId, out PlayerController requester)) return;
+
+            if (Time.unscaledTime - lastFaultReportTime < 0.6f) return;
+            lastFaultReportTime = Time.unscaledTime;
+
+            Vector2 authPos = requester != null ? (Vector2)requester.transform.position : clientPos;
+            string authLabel = (taskLocation != null && !string.IsNullOrEmpty(taskLocation.StationDisplayName))
+                ? taskLocation.StationDisplayName
+                : (stationLabel ?? string.Empty);
+            BroadcastMinigameFaultClientRpc(authPos, Mathf.Clamp(radius, 8f, 40f), authLabel);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void BroadcastMinigameFaultClientRpc(Vector2 worldPos, float radius, string stationLabel)
+        {
+            TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(worldPos, radius, stationLabel);
         }
 
         private bool TryGetValidatedSender(ulong clientId, out PlayerController requester)

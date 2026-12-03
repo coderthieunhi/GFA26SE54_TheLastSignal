@@ -207,8 +207,8 @@ namespace TheLastSignal.UI.Tasks
                     pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"CÂN BẰNG XUNG ĐIỆN // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}",
-                    $"POWER SURGE CALIBRATOR // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}");
+                    $"CÂN BẰNG XUNG ĐIỆN{pipelineInfo}",
+                    $"POWER SURGE CALIBRATOR{pipelineInfo}");
             }
 
             if (closeButton != null)
@@ -409,13 +409,13 @@ namespace TheLastSignal.UI.Tasks
         {
             isHandlingHit = true;
 
-            if (activePlayer != null)
+            if (activeTaskLocation != null)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                    activePlayer.transform.position,
-                    11f,
-                    true,
-                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                activeTaskLocation.ReportMinigameFault(activePlayer, 26f);
+            }
+            else if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 26f);
             }
 
             // Flash needle red & play buzz
@@ -720,7 +720,7 @@ namespace TheLastSignal.UI.Tasks
                     "Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn",
                     "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
             if (terminalBox.Find("ChamberHousing/ChamberHeader")?.TryGetComponent(out TextMeshProUGUI ch) == true)
-                ch.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG // DẢI CỘNG HƯỞNG", "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK");
+                ch.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG", "PULSE RESONANCE TRACK");
             if (terminalBox.Find("ChamberHousing/TrackArea/SafeZone/SafeLabel")?.TryGetComponent(out TextMeshProUGUI sl) == true)
                 sl.text = TheLastSignal.Core.GameLocalization.Text("[VÙNG AN TOÀN]", "[SAFE ZONE]");
             Transform bay = terminalBox.Find("ControlsBay");
@@ -875,7 +875,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("CÂN BẰNG XUNG ĐIỆN // ĐỒNG BỘ XUNG", "POWER SURGE CALIBRATOR // PULSE ALIGNMENT");
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("CÂN BẰNG XUNG ĐIỆN", "POWER SURGE CALIBRATOR");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
@@ -947,7 +947,7 @@ namespace TheLastSignal.UI.Tasks
             chHeadRect.anchoredPosition = new Vector2(0, 114);
             chHeadRect.sizeDelta = new Vector2(500, 22);
             TextMeshProUGUI chHeadTxt = chHeadGo.GetComponent<TextMeshProUGUI>();
-            chHeadTxt.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG // DẢI CỘNG HƯỞNG", "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK");
+            chHeadTxt.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG", "PULSE RESONANCE TRACK");
             chHeadTxt.fontSize = 12;
             chHeadTxt.fontStyle = FontStyles.Bold;
             chHeadTxt.alignment = TextAlignmentOptions.Center;

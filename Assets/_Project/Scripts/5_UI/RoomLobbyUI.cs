@@ -3231,9 +3231,10 @@ namespace TheLastSignal.UI
             guideHdrTxt.fontSizeMax = 22f;
 
             GameObject missionBox = CreateSubCard("MissionBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
-            CreateLabel(missionBox.transform, L("1. MỤC TIÊU SINH TỒN (2 GIAI ĐOẠN)", "1. SURVIVAL OBJECTIVES (2 PHASES)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
-            CreateLabel(missionBox.transform, L("• Giai đoạn 1: Di chuyển xuống khu SubLevel, sửa các trạm & kích hoạt Lò Phản Ứng.", "• Phase 1: Head to SubLevel, repair stations & activate the Reactor Core."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(missionBox.transform, L("• Giai đoạn 2: Chạy thoát về Phòng An Toàn (Exit Zone) trước khi đếm ngược phát nổ (00:00).", "• Phase 2: Escape back to Bedroom (Exit Zone) before the meltdown countdown hits 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("1. MỤC TIÊU SINH TỒN (3 GIAI ĐOẠN)", "1. SURVIVAL OBJECTIVES (3 PHASES)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 1: Xuống khu SubLevel và sửa đủ các trạm máy.", "• Phase 1: Head to SubLevel and repair all required stations."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 2: Gạt công tắc Lò Phản Ứng (Reactor Core) để mở lối thoát.", "• Phase 2: Activate the Reactor Core lever to unlock the exit."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 3: Chạy thoát về Phòng An Toàn (chỗ Spawn đầu trận) trước khi phát nổ (00:00).", "• Phase 3: Escape back to Safe Room (Spawn) before meltdown hits 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject controlsBox = CreateSubCard("ControlsBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
             CreateLabel(controlsBox.transform, L("2. PHÍM TẮT ĐIỀU KHIỂN", "2. CONTROLS"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
@@ -3610,10 +3611,10 @@ namespace TheLastSignal.UI
             {
                 soloRoleDescText.text = selectedSoloRole switch
                 {
-                    SurvivorRole.Engineer => L("Ngoại hình Kỹ Sư — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Engineer Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
-                    SurvivorRole.DroneOperator => L("Ngoại hình Điều Khiển Drone — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Drone Operator Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
-                    SurvivorRole.Logistics => L("Ngoại hình Hậu Cần — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Logistics Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q])."),
-                    _ => L("Ngoại hình Ngẫu nhiên — Chế độ đơn mở khóa toàn bộ kỹ năng cả 3 vai trò (Sửa +40%, 140 Thể lực, Drone, EMP [Q]).", "Random Skin — Solo unlocks all 3 role abilities (+40% Repair, 140 Stamina, Drone, EMP [Q]).")
+                    SurvivorRole.Engineer => L("Ngoại hình Kỹ Sư — Chế độ đơn mở khóa toàn bộ kỹ năng (Sửa +40%, 140 Thể lực (+40), Drone, EMP [Q]).", "Engineer Skin — Solo unlocks all role abilities (+40% Repair, 140 Stamina (+40), Drone, EMP [Q])."),
+                    SurvivorRole.DroneOperator => L("Ngoại hình Điều Khiển Drone — Chế độ đơn mở khóa toàn bộ kỹ năng (Sửa +40%, 100 Thể lực, Drone, EMP [Q]).", "Drone Operator Skin — Solo unlocks all role abilities (+40% Repair, 100 Stamina, Drone, EMP [Q])."),
+                    SurvivorRole.Logistics => L("Ngoại hình Hậu Cần — Chế độ đơn mở khóa toàn bộ kỹ năng (Sửa +40%, 100 Thể lực, Drone, EMP [Q]).", "Logistics Skin — Solo unlocks all role abilities (+40% Repair, 100 Stamina, Drone, EMP [Q])."),
+                    _ => L("Ngoại hình Ngẫu nhiên — Chế độ đơn mở khóa toàn bộ kỹ năng (Sửa +40%, Drone, EMP [Q]; Kỹ Sư 140 Thể lực).", "Random Skin — Solo unlocks all role abilities (+40% Repair, Drone, EMP [Q]; Engineer 140 Stamina).")
                 };
             }
 

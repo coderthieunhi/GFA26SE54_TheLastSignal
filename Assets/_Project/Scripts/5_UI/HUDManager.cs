@@ -400,10 +400,8 @@ namespace TheLastSignal.UI
 
         private void HandleRepairProgressChanged(int repaired, int required)
         {
-            if (objectiveDescLabel != null && !string.IsNullOrEmpty(_lastObjective.Id))
-            {
-                objectiveDescLabel.text = LocalizeObjectiveDescription(_lastObjective);
-            }
+            if (string.IsNullOrEmpty(_lastObjective.Id)) return;
+            RefreshObjectiveCardLabels(_lastObjective);
         }
 
         private void HandleObjectiveChanged(ObjectiveData objective)
@@ -424,13 +422,34 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            RefreshObjectiveCardLabels(objective);
+        }
+
+        private void RefreshObjectiveCardLabels(ObjectiveData objective)
+        {
             bool isEvac = objective.Id == ObjectiveData.EvacuateObjectiveId;
+            bool readyForLever = !isEvac
+                && objective.Id == "activate_reactor"
+                && GameManager.Instance != null
+                && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs;
+
             if (objectivePhaseLabel != null)
             {
-                objectivePhaseLabel.text = isEvac
-                    ? GameLocalization.Text("KHẨN CẤP  //  GIAI ĐOẠN 2/2", "EMERGENCY  //  PHASE 2/2")
-                    : GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/2", "OBJECTIVE  //  PHASE 1/2");
-                objectivePhaseLabel.color = isEvac ? new Color(1f, 0.36f, 0.32f, 1f) : new Color(0.22f, 0.74f, 0.97f, 1f);
+                if (isEvac)
+                {
+                    objectivePhaseLabel.text = GameLocalization.Text("KHẨN CẤP  //  GIAI ĐOẠN 3/3", "EMERGENCY  //  PHASE 3/3");
+                    objectivePhaseLabel.color = new Color(1f, 0.36f, 0.32f, 1f);
+                }
+                else if (readyForLever)
+                {
+                    objectivePhaseLabel.text = GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 2/3", "OBJECTIVE  //  PHASE 2/3");
+                    objectivePhaseLabel.color = new Color(0.98f, 0.75f, 0.14f, 1f);
+                }
+                else
+                {
+                    objectivePhaseLabel.text = GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/3", "OBJECTIVE  //  PHASE 1/3");
+                    objectivePhaseLabel.color = new Color(0.22f, 0.74f, 0.97f, 1f);
+                }
             }
 
             if (objectiveDescLabel != null)
@@ -443,14 +462,14 @@ namespace TheLastSignal.UI
         {
             if (objective.Id == ObjectiveData.EvacuateObjectiveId)
             {
-                return GameLocalization.Text("Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (Bedroom)!", "Reactor meltdown imminent! Run to Safe Room (Bedroom)!");
+                return GameLocalization.Text("Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (chỗ Spawn)!", "Reactor meltdown imminent! Run back to Safe Room (Spawn)!");
             }
             if (objective.Id == "activate_reactor")
             {
                 bool readyForLever = GameManager.Instance != null
                     && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs;
                 return readyForLever
-                    ? GameLocalization.Text("Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát", "All repairs complete! Pull Reactor Core lever to open exits")
+                    ? GameLocalization.Text("Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát", "All repairs complete! Pull Reactor Core lever to unlock exit")
                     : GameLocalization.Text("Xuống SubLevel sửa đủ các trạm rồi gạt Lò Phản Ứng (Reactor Core)", "Repair stations in SubLevel, then activate the Reactor Core");
             }
             if (objective.Id == "reach_exit")
@@ -491,7 +510,7 @@ namespace TheLastSignal.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/2", "OBJECTIVE  //  PHASE 1/2"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
+            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/3", "OBJECTIVE  //  PHASE 1/3"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
             objectiveDescLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("Xuống khu SubLevel & Kích hoạt Lò Phản Ứng", "Reach SubLevel & Activate Reactor Core"), new Color(0.95f, 0.98f, 1f, 1f), 14.5f, FontStyles.Bold, 0f);
             objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, new Color(1f, 0.36f, 0.32f, 1f), 16f, FontStyles.Bold, 22f);
             objectiveTimerLabel.gameObject.SetActive(false);

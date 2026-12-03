@@ -213,8 +213,8 @@ namespace TheLastSignal.UI.Tasks
                     pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"BỘ NHỚ LÒ PHẢN ỨNG // {station.StationDisplayName.ToUpper()}{pipelineInfo}",
-                    $"REACTOR MEMORY CORE // {station.StationDisplayName.ToUpper()}{pipelineInfo}");
+                    $"BỘ NHỚ LÒ PHẢN ỨNG{pipelineInfo}",
+                    $"REACTOR MEMORY CORE{pipelineInfo}");
             }
 
             if (closeButton != null)
@@ -370,13 +370,13 @@ namespace TheLastSignal.UI.Tasks
             isShowingSequence = true;
             SetKeypadInteractable(false);
 
-            if (activePlayer != null)
+            if (activeTaskLocation != null)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                    activePlayer.transform.position,
-                    9.5f,
-                    true,
-                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                activeTaskLocation.ReportMinigameFault(activePlayer, 24f);
+            }
+            else if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 24f);
             }
 
             PlayErrorSound();
@@ -942,7 +942,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("BỘ NHỚ LÒ PHẢN ỨNG // MK-IV", "REACTOR MEMORY CORE // MK-IV");
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("BỘ NHỚ LÒ PHẢN ỨNG", "REACTOR MEMORY CORE");
             headerTxt.fontSize = 22;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
