@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TheLastSignal.Core.Audio;
 
 namespace TheLastSignal.UI
 {
@@ -32,6 +33,7 @@ namespace TheLastSignal.UI
         private AudioClip confirmHeavyClip;
         private AudioClip alertCancelClip;
         private float suppressSelectSfxUntil;
+        private float lastHoverSfxTime = -10f;
 
         private RectTransform keyArtRect;
         private Graphic signalPulseGraphic;
@@ -178,10 +180,13 @@ namespace TheLastSignal.UI
 
         public void PlayHover()
         {
+            if (Time.unscaledTime - lastHoverSfxTime < 0.045f) return;
+            lastHoverSfxTime = Time.unscaledTime;
+
             EnsureAudioSources();
-            if (sfxSource != null && hoverClip != null)
+            if (hoverClip != null)
             {
-                sfxSource.PlayOneShot(hoverClip, 0.35f);
+                ProceduralAudioUtility.PlayUiOneShot(hoverClip, 0.26f, Random.Range(0.96f, 1.04f));
             }
         }
 
@@ -190,7 +195,6 @@ namespace TheLastSignal.UI
         public void PlayClick(MenuSfxKind kind)
         {
             EnsureAudioSources();
-            if (sfxSource == null) return;
 
             AudioClip clip = kind switch
             {
@@ -198,10 +202,10 @@ namespace TheLastSignal.UI
                 MenuSfxKind.AlertCancel => alertCancelClip != null ? alertCancelClip : clickClip,
                 _ => clickClip
             };
-            float vol = kind == MenuSfxKind.ConfirmHeavy ? 0.65f : 0.52f;
+            float vol = kind == MenuSfxKind.ConfirmHeavy ? 0.52f : 0.44f;
             if (clip != null)
             {
-                sfxSource.PlayOneShot(clip, vol);
+                ProceduralAudioUtility.PlayUiOneShot(clip, vol, 1f);
             }
         }
 
@@ -401,19 +405,17 @@ namespace TheLastSignal.UI
             if (ambientSource == null)
             {
                 ambientSource = gameObject.AddComponent<AudioSource>();
-                ambientSource.playOnAwake = false;
+                ProceduralAudioUtility.ConfigureUiSource(ambientSource, ignoreListenerPause: true);
                 ambientSource.loop = true;
-                ambientSource.spatialBlend = 0f;
-                ambientSource.volume = 0.24f;
+                ambientSource.volume = 0.20f;
             }
 
             if (sfxSource == null)
             {
                 sfxSource = gameObject.AddComponent<AudioSource>();
-                sfxSource.playOnAwake = false;
+                ProceduralAudioUtility.ConfigureUiSource(sfxSource, ignoreListenerPause: true);
                 sfxSource.loop = false;
-                sfxSource.spatialBlend = 0f;
-                sfxSource.volume = 0.7f;
+                sfxSource.volume = 0.65f;
             }
 
             if (ambientClip == null) ambientClip = CreateAmbientDroneClip();
@@ -429,17 +431,19 @@ namespace TheLastSignal.UI
             const float duration = 0.16f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
+            float pLatch = 0f;
+            float pSub = 0f;
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float latch = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(920f, 260f, Mathf.Clamp01(t * 48f)) * t) * Mathf.Exp(-t * 85f) * 0.42f;
-                float sub = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(112f, 44f, Mathf.Clamp01(t * 14f)) * t) * Mathf.Exp(-t * 18f) * 0.56f;
-                float grit = (Mathf.PerlinNoise(t * 620f, 3.3f) * 2f - 1f) * Mathf.Exp(-t * 65f) * 0.15f;
-                data[i] = Mathf.Clamp((latch + sub + grit) * 0.85f, -0.9f, 0.9f);
+                pLatch += 2f * Mathf.PI * Mathf.Lerp(920f, 260f, Mathf.Clamp01(t * 48f)) / sampleRate;
+                pSub += 2f * Mathf.PI * Mathf.Lerp(112f, 44f, Mathf.Clamp01(t * 14f)) / sampleRate;
+                float latch = Mathf.Sin(pLatch) * Mathf.Exp(-t * 65f) * 0.42f;
+                float sub = Mathf.Sin(pSub) * Mathf.Exp(-t * 18f) * 0.56f;
+                float grit = ProceduralAudioUtility.HashNoise(i, 11u) * Mathf.Exp(-t * 65f) * 0.12f;
+                data[i] = (latch + sub + grit) * 0.85f;
             }
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.002f, 0.012f, 0.82f);
         }
 
         private static AudioClip CreateAlertCancelClip(string name)
@@ -448,53 +452,56 @@ namespace TheLastSignal.UI
             const float duration = 0.10f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
+            float pTone = 0f;
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float tone = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(540f, 210f, Mathf.Clamp01(t * 15f)) * t) * Mathf.Exp(-t * 36f) * 0.44f;
-                float noise = (Mathf.PerlinNoise(t * 900f, 8.2f) * 2f - 1f) * Mathf.Exp(-t * 95f) * 0.16f;
-                data[i] = Mathf.Clamp((tone + noise) * 0.8f, -0.9f, 0.9f);
+                pTone += 2f * Mathf.PI * Mathf.Lerp(540f, 210f, Mathf.Clamp01(t * 15f)) / sampleRate;
+                float tone = Mathf.Sin(pTone) * Mathf.Exp(-t * 36f) * 0.44f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 22u) * Mathf.Exp(-t * 95f) * 0.14f;
+                data[i] = (tone + noise) * 0.8f;
             }
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.002f, 0.010f, 0.80f);
         }
 
         private static AudioClip CreateAmbientDroneClip()
         {
             const int sampleRate = 22050;
-            const float duration = 4.0f;
+            const float duration = 8.0f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
+            float lpNoise = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float phase = (float)i / samples;
 
-                // Deep hull vibration (52Hz + 78Hz fifth), integer cycles across 4.0s for seamless loop
+                // Deep hull vibration (52Hz + 78Hz fifth), integer cycles across 8.0s for seamless loop
                 float drone = Mathf.Sin(2f * Mathf.PI * 52f * t) * 0.42f
                             + Mathf.Sin(2f * Mathf.PI * 78f * t) * 0.24f
                             + Mathf.Sin(2f * Mathf.PI * 104f * t) * 0.12f;
 
-                // Slow eerie LFO modulation
-                float swell = 0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 0.25f * t);
+                // Slow eerie LFO modulation (0.125 Hz -> 1 cycle per 8s)
+                float swell = 0.78f + 0.22f * Mathf.Sin(2f * Mathf.PI * 0.125f * t);
 
-                // Subtle distant sonar distress ping near t = 0.4s..0.85s
+                // Subtle distant sonar beacon ping once per 8s loop (softened level)
                 float ping = 0f;
-                if (t >= 0.35f && t < 0.85f)
+                if (t >= 0.8f && t < 1.55f)
                 {
-                    float pt = t - 0.35f;
-                    float env = Mathf.Sin(pt / 0.5f * Mathf.PI) * Mathf.Exp(-pt * 4.2f);
-                    ping = Mathf.Sin(2f * Mathf.PI * 660f * pt) * env * 0.18f;
+                    float pt = t - 0.8f;
+                    float env = Mathf.Sin(pt / 0.75f * Mathf.PI) * Mathf.Exp(-pt * 3.8f);
+                    ping = Mathf.Sin(2f * Mathf.PI * 660f * pt) * env * 0.12f;
                 }
 
-                // Soft filtered air hiss
-                float hiss = (Mathf.PerlinNoise(phase * 120f, 0.37f) * 2f - 1f) * 0.07f;
+                // Soft filtered air hiss (crossfaded across loop boundary later)
+                lpNoise = lpNoise * 0.90f + ProceduralAudioUtility.HashNoise(i, 37u) * 0.10f;
+                float hiss = lpNoise * 0.14f;
 
-                data[i] = Mathf.Clamp((drone * swell + ping + hiss) * 0.55f, -0.9f, 0.9f);
+                data[i] = (drone * swell + ping + hiss) * 0.52f;
             }
 
+            ProceduralAudioUtility.CrossfadeLoopSeams(data, sampleRate / 8);
+            ProceduralAudioUtility.NormalizePeak(data, 0.75f);
             AudioClip clip = AudioClip.Create("MainMenu_SciFiDrone", samples, 1, sampleRate, false);
             clip.SetData(data, 0);
             return clip;
@@ -506,23 +513,21 @@ namespace TheLastSignal.UI
             float actualDuration = Mathf.Max(duration, 0.048f);
             int samples = Mathf.RoundToInt(sampleRate * actualDuration);
             float[] data = new float[samples];
+            float pRelay = 0f;
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                // Crisp mechanical relay transient + faint radio static crackle
-                float relayEnv = Mathf.Exp(-t * 145f);
-                float relaySweep = Mathf.Lerp(freq * 1.35f, 340f, Mathf.Clamp01(t * 75f));
-                float relay = Mathf.Sin(2f * Mathf.PI * relaySweep * t) * relayEnv * 0.45f;
+                float relayEnv = Mathf.Exp(-t * 115f);
+                float relayFreq = Mathf.Lerp(freq * 1.25f, 340f, Mathf.Clamp01(t * 60f));
+                pRelay += 2f * Mathf.PI * relayFreq / sampleRate;
+                float relay = Mathf.Sin(pRelay) * relayEnv * 0.42f;
 
                 float staticEnv = Mathf.Exp(-t * 58f);
-                float radioStatic = (Mathf.PerlinNoise(t * 980f, 2.7f) * 2f - 1f) * staticEnv * 0.22f;
+                float radioStatic = ProceduralAudioUtility.HashNoise(i, 27u) * staticEnv * 0.16f;
 
-                data[i] = Mathf.Clamp(relay + radioStatic, -0.8f, 0.8f);
+                data[i] = relay + radioStatic;
             }
-
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.002f, 0.008f, 0.75f);
         }
 
         private static AudioClip CreateClickClip(string name)
@@ -531,25 +536,25 @@ namespace TheLastSignal.UI
             const float duration = 0.115f;
             int samples = Mathf.RoundToInt(sampleRate * duration);
             float[] data = new float[samples];
+            float pLatch = 0f;
+            float pThud = 0f;
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                // Heavy analog bulkhead switch latch + low sub-bass thud
-                float latchEnv = Mathf.Exp(-t * 95f);
+                float latchEnv = Mathf.Exp(-t * 85f);
                 float latchFreq = Mathf.Lerp(780f, 210f, Mathf.Clamp01(t * 55f));
-                float latch = Mathf.Sin(2f * Mathf.PI * latchFreq * t) * latchEnv * 0.48f;
+                pLatch += 2f * Mathf.PI * latchFreq / sampleRate;
+                float latch = Mathf.Sin(pLatch) * latchEnv * 0.48f;
 
                 float thudEnv = Mathf.Exp(-t * 28f);
                 float thudFreq = Mathf.Lerp(118f, 48f, Mathf.Clamp01(t * 18f));
-                float thud = Mathf.Sin(2f * Mathf.PI * thudFreq * t) * thudEnv * 0.46f;
+                pThud += 2f * Mathf.PI * thudFreq / sampleRate;
+                float thud = Mathf.Sin(pThud) * thudEnv * 0.46f;
 
-                float grit = (Mathf.PerlinNoise(t * 720f, 5.1f) * 2f - 1f) * Mathf.Exp(-t * 80f) * 0.14f;
-                data[i] = Mathf.Clamp((latch + thud + grit) * 0.82f, -0.9f, 0.9f);
+                float grit = ProceduralAudioUtility.HashNoise(i, 51u) * Mathf.Exp(-t * 80f) * 0.12f;
+                data[i] = (latch + thud + grit) * 0.82f;
             }
-
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.002f, 0.010f, 0.82f);
         }
     }
 }

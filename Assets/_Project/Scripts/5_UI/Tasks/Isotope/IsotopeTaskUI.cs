@@ -7,6 +7,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -230,8 +231,8 @@ namespace TheLastSignal.UI.Tasks
                 if (coreTempText != null)
                 {
                     coreTempText.text = TheLastSignal.Core.GameLocalization.Text(
-                        $"ĐANG XẢ LÕI // LÀM MÁT: {Mathf.Max(0f, purgeCooldownTimer):F1}s",
-                        $"CORE PURGING // COOLING: {Mathf.Max(0f, purgeCooldownTimer):F1}s");
+                        $"ĐANG LÀM MÁT LÕI: {Mathf.Max(0f, purgeCooldownTimer):F1}s",
+                        $"COOLING CORE: {Mathf.Max(0f, purgeCooldownTimer):F1}s");
                 }
 
                 if (purgeCooldownTimer <= 0f)
@@ -338,21 +339,27 @@ namespace TheLastSignal.UI.Tasks
         {
             if (isFinished || isLockoutPurging || isEvaluating || currentAttemptIndex >= MaxAttempts) return;
             AttemptRow row = rows[currentAttemptIndex];
+            bool clearedAny = false;
 
             // If current slot is filled, clear it; otherwise step back and clear
             if (row.chosenIsotopes[currentSlotIndex] != -1)
             {
                 row.chosenIsotopes[currentSlotIndex] = -1;
                 UpdateSlotVisual(row.slots[currentSlotIndex], -1);
+                clearedAny = true;
             }
             else if (currentSlotIndex > 0)
             {
                 currentSlotIndex--;
                 row.chosenIsotopes[currentSlotIndex] = -1;
                 UpdateSlotVisual(row.slots[currentSlotIndex], -1);
+                clearedAny = true;
             }
 
-            PlayKeyInsert(0.35f);
+            if (clearedAny)
+            {
+                PlayKeyInsert(0.35f);
+            }
             UpdateActiveSlotOutlines();
             UpdateSubmitButtonState();
         }
@@ -455,7 +462,7 @@ namespace TheLastSignal.UI.Tasks
                 if (row.pinImages[i] != null)
                 {
                     row.pinImages[i].color = slotPinColors[i];
-                    PlayDiagnosticPing(i);
+                    PlayDiagnosticPing(i, slotPinColors[i]);
                 }
                 // Tint the slot's outline to visually match its diagnostic pin!
                 if (row.slots[i].outline != null)
@@ -528,7 +535,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ GIẢI MÃ // LÕI ỔN ĐỊNH</color>", "<color=#00FF7F>DECRYPTED // CORE STABILIZED</color>");
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ GIẢI MÃ - LÕI ỔN ĐỊNH</color>", "<color=#00FF7F>DECRYPTED - CORE STABILIZED</color>");
             }
             if (accuracyText != null)
             {
@@ -582,24 +589,24 @@ namespace TheLastSignal.UI.Tasks
             isLockoutPurging = true;
             purgeCooldownTimer = PurgeCooldownDuration;
 
-            if (activePlayer != null)
+            if (activeTaskLocation != null)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                    activePlayer.transform.position,
-                    12f,
-                    true,
-                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                activeTaskLocation.ReportMinigameFault(activePlayer, 30f);
+            }
+            else if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 30f);
             }
 
             PlayPurgeAlarm();
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>XẢ BUỒNG CHỨA // KHỞI ĐỘNG LẠI</color>", "<color=#FF3333>CONTAINMENT PURGE // REBOOTING</color>");
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>ĐANG KHỞI ĐỘNG LẠI</color>", "<color=#FF3333>PURGE - REBOOTING</color>");
             }
             if (coreTempText != null)
             {
-                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("QUÁ NHIỆT // ĐANG XẢ DUNG DỊCH LÀM MÁT", "OVERHEAT DETECTED // FLUSHING COOLANT");
+                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("QUÁ NHIỆT - ĐANG LÀM MÁT", "OVERHEAT - FLUSHING COOLANT");
             }
             if (coreTempFill != null)
             {
@@ -767,8 +774,8 @@ namespace TheLastSignal.UI.Tasks
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
-                    $"REACTOR ISOTOPE DECRYPTION // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
+                    $"GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG [BƯỚC {currentStep}/{targetSteps}]",
+                    $"REACTOR ISOTOPE DECRYPTION [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Generate secret code
@@ -832,6 +839,10 @@ namespace TheLastSignal.UI.Tasks
         {
             StopAllCoroutines();
             isEvaluating = false;
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -868,11 +879,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -892,22 +899,29 @@ namespace TheLastSignal.UI.Tasks
             }
         }
 
-        private void PlayDiagnosticPing(int pinIndex)
+        private void PlayDiagnosticPing(int pinIndex, Color pinColor)
         {
-            if (audioSource != null && pinPingClip != null)
+            if (pinPingClip == null || AudioListener.pause) return;
+            float basePitch = 1.0f + (pinIndex * 0.10f);
+            float volume = 0.50f;
+            if (pinColor == ColorPinYellow)
             {
-                float pitch = 1.0f + (pinIndex * 0.12f);
-                audioSource.pitch = pitch;
-                audioSource.PlayOneShot(pinPingClip, 0.55f);
-                audioSource.pitch = 1.0f;
+                basePitch *= 0.84f;
+                volume = 0.44f;
             }
+            else if (pinColor == ColorPinDark)
+            {
+                basePitch = 0.56f + (pinIndex * 0.03f);
+                volume = 0.34f;
+            }
+            ProceduralAudioUtility.PlayUiOneShot(pinPingClip, volume, basePitch);
         }
 
         private void PlayErrorBuzz()
         {
             if (audioSource != null && errorBuzzClip != null)
             {
-                audioSource.PlayOneShot(errorBuzzClip, 0.7f);
+                audioSource.PlayOneShot(errorBuzzClip, 0.65f);
             }
         }
 
@@ -915,7 +929,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && purgeAlarmClip != null)
             {
-                audioSource.PlayOneShot(purgeAlarmClip, 0.85f);
+                audioSource.PlayOneShot(purgeAlarmClip, 0.72f);
             }
         }
 
@@ -923,14 +937,14 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && successChimeClip != null)
             {
-                audioSource.PlayOneShot(successChimeClip, 0.9f);
+                audioSource.PlayOneShot(successChimeClip, 0.78f);
             }
         }
 
         private static AudioClip CreateKeyInsertClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.04f;
+            const int sampleRate = 44100;
+            const float duration = 0.04f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
@@ -939,69 +953,65 @@ namespace TheLastSignal.UI.Tasks
                 float env = 1f - (t / duration);
                 data[i] = Mathf.Sin(2f * Mathf.PI * 1600f * t) * env * 0.45f;
             }
-            AudioClip clip = AudioClip.Create("ISO_KeyInsert", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_KeyInsert", data, sampleRate, 0.002f, 0.008f, 0.68f);
         }
 
         private static AudioClip CreatePinPingClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.08f;
+            const int sampleRate = 44100;
+            const float duration = 0.09f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = 1f - Mathf.Pow(t / duration, 0.6f);
-                data[i] = Mathf.Sin(2f * Mathf.PI * 880f * t) * env * 0.5f;
+                float env = 1f - Mathf.Pow(t / duration, 0.65f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 880f * t) * 0.48f +
+                           Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.16f) * env;
             }
-            AudioClip clip = AudioClip.Create("ISO_PinPing", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_PinPing", data, sampleRate, 0.003f, 0.02f, 0.74f);
         }
 
         private static AudioClip CreateErrorBuzzClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.16f;
+            const int sampleRate = 44100;
+            const float duration = 0.18f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - (t / duration);
-                float square = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 130f * t));
-                data[i] = square * env * 0.45f;
+                float square = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 130f * t);
+                data[i] = square * env * 0.46f;
             }
-            AudioClip clip = AudioClip.Create("ISO_ErrorBuzz", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_ErrorBuzz", data, sampleRate, 0.004f, 0.03f, 0.68f);
         }
 
         private static AudioClip CreatePurgeAlarmClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.5f;
+            const int sampleRate = 44100;
+            const float duration = 0.50f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
+            float phase = 0f;
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float freq = Mathf.Lerp(600f, 220f, t / duration);
-                float env = 1f - (t / duration);
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * freq * t)) * 0.4f;
+                float progress = t / duration;
+                float freq = Mathf.Lerp(600f, 220f, progress);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
+                float env = 1f - progress;
+                float wave = ProceduralAudioUtility.SoftSquare(phase) * 0.42f;
                 data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create("ISO_PurgeAlarm", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_PurgeAlarm", data, sampleRate, 0.006f, 0.06f, 0.72f);
         }
 
         private static AudioClip CreateSuccessChimeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.8f;
+            const int sampleRate = 44100;
+            const float duration = 0.80f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float[] freqs = { 329.63f, 415.30f, 493.88f, 659.25f }; // E Major chord
@@ -1017,14 +1027,13 @@ namespace TheLastSignal.UI.Tasks
                     if (t >= noteStart)
                     {
                         float localT = t - noteStart;
-                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.22f;
+                        float attack = Mathf.Clamp01(localT / 0.006f);
+                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.21f * attack;
                     }
                 }
                 data[i] = sum * env;
             }
-            AudioClip clip = AudioClip.Create("ISO_SuccessChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ISO_SuccessChime", data, sampleRate, 0.005f, 0.07f, 0.82f);
         }
 
         #endregion
@@ -1136,7 +1145,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -30);
             headerRect.sizeDelta = new Vector2(-140, 42);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG // MK-VI", "REACTOR ISOTOPE DECRYPTION // MK-VI");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
             headerText.fontSize = 24;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -1232,7 +1241,7 @@ namespace TheLastSignal.UI.Tasks
             mbtRect.anchoredPosition = new Vector2(0, -12);
             mbtRect.sizeDelta = new Vector2(-20, 26);
             TextMeshProUGUI mbtText = mBayTitleGo.GetComponent<TextMeshProUGUI>();
-            mbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN GIẢI MÃ // 5 LẦN THỬ ]", "[ DECRYPTION MATRIX // 5 ATTEMPTS ]");
+            mbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN GIẢI MÃ (5 LẦN THỬ) ]", "[ DECRYPTION MATRIX (5 ATTEMPTS) ]");
             mbtText.fontSize = 15.5f;
             mbtText.fontStyle = FontStyles.Bold;
             mbtText.alignment = TextAlignmentOptions.Center;
@@ -1293,7 +1302,7 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI containmentTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("BUỒNG CHỨA:", "CONTAINMENT:"), TheLastSignal.Core.GameLocalization.Text("ĐÃ KHÓA // BẬT", "LOCKED // ACTIVE"));
+            TextMeshProUGUI containmentTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("BUỒNG CHỨA:", "CONTAINMENT:"), TheLastSignal.Core.GameLocalization.Text("ĐANG KHÓA", "LOCKED"));
             TextMeshProUGUI fluxTxt = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("THÔNG LƯỢNG BỨC XẠ:", "RADIATION FLUX:"), TheLastSignal.Core.GameLocalization.Text("0.048 Sv/h (ỔN ĐỊNH)", "0.048 Sv/h (NOMINAL)"));
             TextMeshProUGUI attemptsTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("LƯỢT CÒN LẠI:", "ATTEMPTS LEFT:"), "5 / 5");
             TextMeshProUGUI accuracyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("ĐỘ KHỚP PHỔ:", "SPECTRAL MATCH:"), TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)"));
@@ -1310,7 +1319,7 @@ namespace TheLastSignal.UI.Tasks
             Image tcImg = tempCardGo.GetComponent<Image>();
             tcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            CreateTelemetryRow(tempCardGo, 0, TheLastSignal.Core.GameLocalization.Text("GIÁM SÁT LÕI:", "CORE MONITOR:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>BÌNH THƯỜNG // ỔN ĐỊNH</color>", "<color=#00FF7F>NORMAL // STABLE</color>"));
+            CreateTelemetryRow(tempCardGo, 0, TheLastSignal.Core.GameLocalization.Text("GIÁM SÁT LÕI:", "CORE MONITOR:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>"));
 
             // Progress Bar Frame for Core Temp
             GameObject barFrameGo = new GameObject("TempBarFrame", typeof(RectTransform), typeof(Image));

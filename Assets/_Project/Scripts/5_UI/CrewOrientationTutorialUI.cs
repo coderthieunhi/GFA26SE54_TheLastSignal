@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.UI
@@ -263,14 +264,24 @@ namespace TheLastSignal.UI
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
 
+            GameAudioDirector.PlayTerminalOpen();
+            suppressOpenSwitchAudio = true;
             SelectChapter(currentTabIndex);
+            suppressOpenSwitchAudio = false;
         }
+
+        private bool suppressOpenSwitchAudio = false;
 
         public void CloseTutorial()
         {
+            bool wasOpen = IsOpen;
             if (modalPanel != null)
             {
                 modalPanel.SetActive(false);
+            }
+            if (wasOpen)
+            {
+                GameAudioDirector.PlayTerminalClose();
             }
 
             if (activePlayer != null)
@@ -363,6 +374,11 @@ namespace TheLastSignal.UI
             if (index < 0 || index >= 5) return;
             currentTabIndex = index;
             chaptersVisited[index] = true;
+
+            if (!suppressOpenSwitchAudio)
+            {
+                GameAudioDirector.PlayTerminalSwitch();
+            }
 
             UpdateContent();
             UpdateNavigationState();

@@ -101,7 +101,7 @@ namespace TheLastSignal.UI
             {
                 joinCodeInputField.characterLimit = 12;
                 joinCodeInputField.onValueChanged.AddListener(OnJoinCodeInputChanged);
-                joinCodeInputField.onSubmit.AddListener(_ => OnJoinButtonPressed());
+                joinCodeInputField.onSubmit.AddListener(OnJoinCodeSubmitted);
             }
 
             if (copyCodeButton != null)
@@ -116,7 +116,7 @@ namespace TheLastSignal.UI
             if (joinCodeDisplayField != null)
             {
                 joinCodeDisplayField.readOnly = true;
-                joinCodeDisplayField.onSelect.AddListener(_ => OnCopyCodeButtonPressed());
+                joinCodeDisplayField.onSelect.AddListener(OnJoinCodeDisplaySelected);
             }
 
             SubscribeToRoster();
@@ -189,6 +189,9 @@ namespace TheLastSignal.UI
             RefreshStatusText();
         }
 
+        private void OnJoinCodeSubmitted(string _) => OnJoinButtonPressed();
+        private void OnJoinCodeDisplaySelected(string _) => OnCopyCodeButtonPressed();
+
         private void OnDestroy()
         {
             if (hostButton != null)
@@ -204,11 +207,17 @@ namespace TheLastSignal.UI
             if (joinCodeInputField != null)
             {
                 joinCodeInputField.onValueChanged.RemoveListener(OnJoinCodeInputChanged);
+                joinCodeInputField.onSubmit.RemoveListener(OnJoinCodeSubmitted);
             }
 
             if (copyCodeButton != null)
             {
                 copyCodeButton.onClick.RemoveListener(OnCopyCodeButtonPressed);
+            }
+
+            if (joinCodeDisplayField != null)
+            {
+                joinCodeDisplayField.onSelect.RemoveListener(OnJoinCodeDisplaySelected);
             }
 
             if (subscribedToRoster && sessionManager != null)
@@ -358,6 +367,11 @@ namespace TheLastSignal.UI
 
         private void HandleLocalDisconnected(ulong clientId)
         {
+            // Ignore when RoomLobbyUI/DedicatedServer room session is driving the connection
+            if (TheLastSignal.Core.Backend.RoomManager.Instance != null && TheLastSignal.Core.Backend.RoomManager.Instance.IsInRoom)
+            {
+                return;
+            }
             if (NetworkManager.Singleton != null &&
                 NetworkManager.Singleton.IsServer &&
                 clientId != NetworkManager.Singleton.LocalClientId)
@@ -371,7 +385,6 @@ namespace TheLastSignal.UI
                 connectionTimeoutCoroutine = null;
             }
 
-            // A client is only ever notified about its OWN disconnection, so no id check is needed here.
             // Catches a join attempt that never produced a roster entry (bad code, timeout, refusal).
             if (localJoinStatus == LocalJoinStatus.Connecting)
             {
@@ -389,7 +402,9 @@ namespace TheLastSignal.UI
                 }
                 else
                 {
-                    SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text("Phòng đã đầy (tối đa 4 người).", "Room is full (maximum 4 players)."));
+                    SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text(
+                        "Không thể kết nối hoặc đã hết thời gian chờ.",
+                        "Connection failed or timed out."));
                 }
 
                 networkManagerExt?.Shutdown();
@@ -436,10 +451,10 @@ namespace TheLastSignal.UI
             if (localJoinStatus == LocalJoinStatus.Connecting)
             {
                 Debug.LogWarning("[LobbyUI] Connection attempt timed out after 10 seconds.");
-                networkManagerExt?.Shutdown();
                 SetLocalStatus(LocalJoinStatus.Failed, TheLastSignal.Core.GameLocalization.Text(
                     "Hết thời gian kết nối. Vui lòng kiểm tra mã phòng hoặc mạng.",
                     "Connection timed out. Please check room code or network."));
+                networkManagerExt?.Shutdown();
                 SetControlsInteractable(true);
             }
             connectionTimeoutCoroutine = null;
@@ -447,6 +462,10 @@ namespace TheLastSignal.UI
 
         private bool CanAttemptConnection()
         {
+            if (GameManager.Instance != null && GameManager.Instance.ServicesState == GameManager.ServicesStatus.Failed)
+            {
+                _ = GameManager.Instance.EnsureUnityServicesReadyAsync();
+            }
             return localJoinStatus != LocalJoinStatus.Connecting
                    && GameManager.Instance != null
                    && GameManager.Instance.IsSignedIn
@@ -458,6 +477,12 @@ namespace TheLastSignal.UI
 
         private void HandlePlayersChanged(NetworkListEvent<LobbyPlayerData> changeEvent)
         {
+            if (TheLastSignal.Core.Backend.RoomManager.Instance != null &&
+                TheLastSignal.Core.Backend.RoomManager.Instance.IsInRoom)
+            {
+                return;
+            }
+
             RefreshPlayerList();
 
             if (HasLocalEntry())

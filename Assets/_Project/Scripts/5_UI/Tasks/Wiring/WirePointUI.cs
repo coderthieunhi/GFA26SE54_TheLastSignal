@@ -110,6 +110,11 @@ namespace TheLastSignal.UI.Tasks
         {
             if (!isLeft || isConnected || (manager != null && manager.IsFaultLocked)) return;
 
+            if (manager != null)
+            {
+                manager.PlayDragStartSfx();
+            }
+
             if (wireLine != null)
             {
                 EnsureWireParenting();
@@ -142,6 +147,10 @@ namespace TheLastSignal.UI.Tasks
                 return;
             }
 
+            if (manager != null)
+            {
+                manager.PlaySnapBackSfx();
+            }
             ResetWire();
         }
 
@@ -225,10 +234,12 @@ namespace TheLastSignal.UI.Tasks
                     if (draggedPoint.ColorType == colorType)
                     {
                         if (socketLight != null) socketLight.color = Color.yellow; // Hover highlight
+                        if (manager != null) manager.PlaySocketHoverSfx(true);
                     }
                     else
                     {
                         if (socketLight != null) socketLight.color = new Color(0.9f, 0.2f, 0.2f, 1f); // Mismatch hover warning
+                        if (manager != null) manager.PlaySocketHoverSfx(false);
                     }
                 }
             }

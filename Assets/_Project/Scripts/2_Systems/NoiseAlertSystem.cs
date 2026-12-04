@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using TheLastSignal.Entities.Monster;
@@ -6,11 +7,42 @@ namespace TheLastSignal.Systems
 {
     /// <summary>
     /// Emits localized acoustic ripples (sprint footsteps, door toggles, minigame malfunctions)
-    /// that alert nearby AI Shades to investigate without adding noisy HUD meters.
+    /// that alert nearby AI Shades and human Shade players to investigate.
     /// </summary>
     public static class NoiseAlertSystem
     {
+        public static event Action<Vector2, float, string> OnFaultNoiseEmitted;
+
         private static Sprite cachedRingSprite;
+        private static AudioClip cachedFaultClip;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCache()
+        {
+            OnFaultNoiseEmitted = null;
+            cachedRingSprite = null;
+            cachedFaultClip = null;
+        }
+
+        /// <summary>
+        /// Emits a localized minigame malfunction/fault noise:
+        /// alerts offline AI Shades in range, spawns a visual ripple, plays 3D spatial alarm audio,
+        /// and notifies human Shade HUD listeners with the fault position.
+        /// </summary>
+        public static void EmitMinigameFault(
+            Vector2 worldPosition,
+            float hearingRadius = 24f,
+            string sourceLabel = null)
+        {
+            EmitNoise(
+                worldPosition,
+                hearingRadius,
+                true,
+                new Color(1.0f, 0.35f, 0.25f, 0.72f));
+
+            PlayWorldFaultSound(worldPosition, hearingRadius);
+            OnFaultNoiseEmitted?.Invoke(worldPosition, hearingRadius, sourceLabel);
+        }
 
         /// <summary>
         /// Emits a noise event at <paramref name="worldPosition"/> with hearing radius <paramref name="hearingRadius"/>.
@@ -62,7 +94,7 @@ namespace TheLastSignal.Systems
         private static void SpawnRippleEffect(Vector2 worldPos, float targetRadius, Color color)
         {
             Sprite ringSprite = GetOrCreateRingSprite();
-            if (ringSprite == null) return;
+            if (ringSprite == null || Application.isBatchMode) return;
 
             GameObject go = new GameObject("NoiseRippleFX");
             go.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);
@@ -122,6 +154,55 @@ namespace TheLastSignal.Systems
                 size * 0.5f);
             cachedRingSprite.name = "ProceduralNoiseRing";
             return cachedRingSprite;
+        }
+
+        private static void PlayWorldFaultSound(Vector2 worldPos, float hearingRadius)
+        {
+            if (Application.isBatchMode) return;
+            AudioClip clip = GetOrCreateFaultAlertClip();
+            if (clip == null) return;
+
+            GameObject go = new GameObject("FaultNoiseAudio");
+            go.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);
+
+            AudioSource src = go.AddComponent<AudioSource>();
+            src.clip = clip;
+            src.playOnAwake = false;
+            src.spatialBlend = 1f;
+            src.rolloffMode = AudioRolloffMode.Linear;
+            src.minDistance = 2.5f;
+            src.maxDistance = Mathf.Max(18f, hearingRadius * 1.35f);
+            src.volume = 0.78f;
+            src.Play();
+
+            UnityEngine.Object.Destroy(go, clip.length + 0.1f);
+        }
+
+        private static AudioClip GetOrCreateFaultAlertClip()
+        {
+            if (cachedFaultClip != null) return cachedFaultClip;
+
+            const int sampleRate = 22050;
+            const float duration = 0.42f;
+            int samples = (int)(sampleRate * duration);
+            float[] data = new float[samples];
+            System.Random rng = new System.Random(4099);
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float env = Mathf.Clamp01(1f - (t / duration));
+                // Electrical arc burst + dual-tone mechanical klaxon pulse
+                float pulseGate = (t < 0.16f || (t >= 0.21f && t < 0.39f)) ? 1f : 0.25f;
+                float klaxon = Mathf.Sin(2f * Mathf.PI * 540f * t) * 0.45f
+                             + Mathf.Sin(2f * Mathf.PI * 270f * t) * 0.35f;
+                float spark = ((float)rng.NextDouble() * 2f - 1f) * Mathf.Exp(-t * 14f) * 0.45f;
+                data[i] = Mathf.Clamp((klaxon * pulseGate + spark) * env * 0.85f, -1f, 1f);
+            }
+
+            cachedFaultClip = AudioClip.Create("MinigameFaultWorldAlert", samples, 1, sampleRate, false);
+            cachedFaultClip.SetData(data, 0);
+            return cachedFaultClip;
         }
 
         private sealed class NoiseRippleBehaviour : MonoBehaviour

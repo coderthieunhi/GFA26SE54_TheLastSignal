@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.Entities.Monster
@@ -63,8 +64,18 @@ namespace TheLastSignal.Entities.Monster
         private float lightBurnSmokeTimer = 0f;
         private float currentStealthAlpha = 1f;
 
+        private static bool IsDedicatedHeadless =>
+            SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
+            TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer;
+
         private void Awake()
         {
+            if (IsDedicatedHeadless)
+            {
+                enabled = false;
+                return;
+            }
+
             controller = GetComponent<PlayerController>();
             stunState = GetComponent<ShadeStunState>();
             baseScale = transform.localScale.sqrMagnitude > 0.0001f ? transform.localScale : Vector3.one;
@@ -78,9 +89,8 @@ namespace TheLastSignal.Entities.Monster
             if (audioSource == null)
             {
                 audioSource = gameObject.AddComponent<AudioSource>();
-                audioSource.spatialBlend = 0.5f;
-                audioSource.playOnAwake = false;
             }
+            ProceduralAudioUtility.Configure3DSource(audioSource, 1.8f, 16.5f);
 
             LoadShadeSprites();
             EnsureEyesHierarchy();
@@ -106,10 +116,7 @@ namespace TheLastSignal.Entities.Monster
                 return;
             }
 
-            if (audioSource != null)
-            {
-                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetEmpStunClip(), 0.90f);
-            }
+            ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetShadeGrowlClip(), transform.position, 0.36f, 0.82f, 2.0f, 16.5f);
 
             StartCoroutine(EmpSparkBurstRoutine(durationSeconds));
         }
@@ -253,6 +260,8 @@ namespace TheLastSignal.Entities.Monster
 
         private void EnsureEyesHierarchy()
         {
+            if (IsDedicatedHeadless) return;
+
             Transform found = transform.Find("ShadeRedEyes");
             if (found != null)
             {
@@ -325,10 +334,7 @@ namespace TheLastSignal.Entities.Monster
         public void ConfigureAudioForAI()
         {
             if (audioSource == null) return;
-            audioSource.spatialBlend = 1.0f;
-            audioSource.rolloffMode = AudioRolloffMode.Linear;
-            audioSource.minDistance = 1.8f;
-            audioSource.maxDistance = 16.0f;
+            ProceduralAudioUtility.Configure3DSource(audioSource, 1.8f, 16.5f);
         }
 
         public void CancelSkillVisuals()
@@ -346,22 +352,30 @@ namespace TheLastSignal.Entities.Monster
 
         public void PlayProximityStepCue(bool stalking)
         {
-            if (audioSource == null) return;
-            float interval = stalking ? 0.42f : 0.68f;
+            if (!isShadeActive || AudioListener.pause) return;
+
+            float interval = stalking ? 0.38f : 0.58f;
             if (Time.time - lastStepCueTime < interval) return;
             lastStepCueTime = Time.time;
 
-            float originalPitch = audioSource.pitch;
-            audioSource.pitch = stalking ? UnityEngine.Random.Range(0.75f, 0.90f) : UnityEngine.Random.Range(0.62f, 0.72f);
-            audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), stalking ? 0.22f : 0.14f);
-            audioSource.pitch = originalPitch;
+            float pitch = stalking ? UnityEngine.Random.Range(0.95f, 1.08f) : UnityEngine.Random.Range(0.86f, 0.96f);
+            float vol = stalking ? 0.46f : 0.34f;
+            bool isLocalMonsterOwner = !aiVisualControlled && controller != null && (!controller.IsSpawned || controller.IsOwner);
+            if (isLocalMonsterOwner)
+            {
+                ProceduralAudioUtility.PlayUiOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), vol * 0.75f, pitch);
+            }
+            else
+            {
+                ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), transform.position, vol, pitch, 3.2f, 20.0f);
+            }
         }
 
         public void TriggerDoorScratchFeedback(Vector2 doorDir)
         {
             if (audioSource != null)
             {
-                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), 0.78f);
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), 0.62f);
             }
 
             Vector2 dir = doorDir.sqrMagnitude > 0.001f ? doorDir.normalized : aiFacing;
@@ -445,6 +459,7 @@ namespace TheLastSignal.Entities.Monster
 
         private void Update()
         {
+            if (IsDedicatedHeadless) return;
             if (!aiVisualControlled && controller == null) return;
 
             bool shouldBeShade = aiVisualControlled || (controller != null && controller.IsMonster);
@@ -485,6 +500,7 @@ namespace TheLastSignal.Entities.Monster
 
         private void LateUpdate()
         {
+            if (IsDedicatedHeadless) return;
             if (!isShadeActive || bodyRenderer == null) return;
             if (!aiVisualControlled && controller == null) return;
 
@@ -539,6 +555,10 @@ namespace TheLastSignal.Entities.Monster
 
             // Preserve active skill tint/transparency, electric cyan flicker on EMP stun, or light/shadow stealth
             bool isStunnedVisual = aiStunnedVisual || (stunState != null && stunState.IsStunned);
+            if (!aiVisualControlled && controller != null && isMovingNow && !isStunnedVisual && !isDashingVisual && skillPoseTimer <= 0f)
+            {
+                PlayProximityStepCue(controller.IsSprinting);
+            }
             bool inStealthDarkness = !isLightExposedVisual && !isStunnedVisual && !isDashingVisual && skillPoseTimer <= 0f;
             float targetAlpha = 1f;
             if (inStealthDarkness)
@@ -767,17 +787,16 @@ namespace TheLastSignal.Entities.Monster
         /// </summary>
         public void PlaySlashEffect(Vector2 position, Vector2 aimDirection, bool hitSurvivor)
         {
+            if (IsDedicatedHeadless) return;
+
             Vector2 dir = aimDirection.sqrMagnitude > 0.0001f ? aimDirection.normalized : Vector2.down;
 
-            // 1. Play cutting whoosh & flesh tearing impact sounds
-            if (audioSource != null)
+            // 1. Play cutting whoosh & flesh tearing impact sounds without digital clipping
+            ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetClawSlashClip(), position, 0.60f, UnityEngine.Random.Range(0.94f, 1.06f), 1.8f, 16.5f);
+            if (hitSurvivor)
             {
-                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawSlashClip(), 0.95f);
-                if (hitSurvivor)
-                {
-                    audioSource.PlayOneShot(ShadeAudioSynthesizer.GetFleshImpactClip(), 1.0f);
-                    audioSource.PlayOneShot(ShadeAudioSynthesizer.GetSurvivorPainClip(), 0.85f);
-                }
+                ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetFleshImpactClip(), position, 0.62f, UnityEngine.Random.Range(0.95f, 1.05f), 2.0f, 16.5f);
+                ProceduralAudioUtility.PlayWorldOneShot(ShadeAudioSynthesizer.GetSurvivorPainClip(), position, 0.52f, UnityEngine.Random.Range(0.96f, 1.04f), 2.0f, 16.5f);
             }
 
             // 2. Non-destructive strike pose + forward phantom lunge echo (never shifts Player transform/Collider2D)
@@ -1060,6 +1079,8 @@ namespace TheLastSignal.Entities.Monster
         /// </summary>
         public void PlayDashEffect(Vector2 startPos, Vector2 endPos, float duration = 0.18f)
         {
+            if (IsDedicatedHeadless) return;
+
             float safeDuration = Mathf.Max(0.05f, duration);
             Vector2 dashDir = endPos - startPos;
             if (dashDir.sqrMagnitude < 0.0001f)
@@ -1082,7 +1103,7 @@ namespace TheLastSignal.Entities.Monster
 
             if (audioSource != null)
             {
-                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetShadowDashClip(), 1.0f);
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetShadowDashClip(), 0.72f);
             }
 
             // Screen Dash Impulse
@@ -1162,7 +1183,7 @@ namespace TheLastSignal.Entities.Monster
             // Re-materialize brake SFX and arrival burst at exact landing
             if (audioSource != null)
             {
-                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), 0.85f);
+                audioSource.PlayOneShot(ShadeAudioSynthesizer.GetClawScrapeClip(), 0.58f);
             }
 
             Vector2 landingPos = ((Vector2)transform.position - endPos).sqrMagnitude < 1.5f

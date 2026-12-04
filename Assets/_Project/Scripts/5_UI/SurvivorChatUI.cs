@@ -73,6 +73,7 @@ namespace TheLastSignal.UI
         private float blockedAlertTimer = 0f;
         private string blockedAlertReason = string.Empty;
         private float submitCooldown = 0f;
+        private bool ownsMovementLock = false;
 
         private static readonly Color[] SlotColors = new Color[]
         {
@@ -109,6 +110,11 @@ namespace TheLastSignal.UI
 
         private void OnDestroy()
         {
+            ReleaseMovementLock();
+            if (Instance == this)
+            {
+                Instance = null;
+            }
             runtimeUiFont = null;
             if (runtimeWhiteSprite != null)
             {
@@ -130,13 +136,44 @@ namespace TheLastSignal.UI
             SurvivorCommsAgent.OnCommsBlocked -= HandleCommsBlocked;
             TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
 
-            // Ensure player movement is unlocked on disable
-            if (localPlayer != null)
-            {
-                localPlayer.IsMovementLocked = false;
-            }
+            // Ensure player movement is unlocked only if Chat owned the lock
+            ReleaseMovementLock();
             wasTypingLocked = false;
             isTauntPickerOpen = false;
+        }
+
+        private void AcquireMovementLock()
+        {
+            if (localPlayer == null) return;
+            if (!localPlayer.IsMovementLocked)
+            {
+                localPlayer.IsMovementLocked = true;
+                ownsMovementLock = true;
+            }
+        }
+
+        private void ReleaseMovementLock()
+        {
+            if (!ownsMovementLock) return;
+            ownsMovementLock = false;
+            if (localPlayer == null) return;
+            if (localPlayer.TryGetComponent(out ShadeStunState stun) && stun.IsStunned) return;
+            localPlayer.IsMovementLocked = false;
+        }
+
+        public void ClearHistory()
+        {
+            if (inputField != null && inputField.isFocused) CancelChat();
+            if (isTauntPickerOpen) CloseTauntPicker();
+            ReleaseMovementLock();
+            messageHistory.Clear();
+            if (messagesLogText != null)
+            {
+                messagesLogText.text = string.Empty;
+            }
+            AddSystemMessage(TheLastSignal.Core.GameLocalization.Text(
+                "Bộ đàm sẵn sàng. [ENTER] chat đội • [TAB] trêu đối thủ • giữ [V] nói.",
+                "Radio ready. [ENTER] team chat • [TAB] taunt • hold [V] voice."));
         }
 
         private bool IsLocalMonster()
@@ -190,7 +227,12 @@ namespace TheLastSignal.UI
             {
                 lastKnownMonsterState = isMonster;
                 currentMode = isMonster ? ChatChannelMode.Taunt : ChatChannelMode.Team;
-                if (isMonster) CancelChat();
+                if (isMonster)
+                {
+                    CancelChat();
+                    messageHistory.Clear();
+                    if (messagesLogText != null) messagesLogText.text = string.Empty;
+                }
                 RefreshChannelModeUI();
                 if (voiceStatusText != null && blockedAlertTimer <= 0f)
                 {
@@ -222,16 +264,13 @@ namespace TheLastSignal.UI
 
             // Guarantee movement lock stays strictly synced with focus even if player clicks outside
             bool isTypingFocused = (isTauntPickerOpen || (inputField != null && inputField.isFocused)) && !hideOverlay;
-            if (localPlayer != null)
+            if (isTypingFocused)
             {
-                if (isTypingFocused)
-                {
-                    localPlayer.IsMovementLocked = true;
-                }
-                else if (wasTypingLocked)
-                {
-                    localPlayer.IsMovementLocked = false;
-                }
+                AcquireMovementLock();
+            }
+            else if (wasTypingLocked)
+            {
+                ReleaseMovementLock();
             }
             wasTypingLocked = isTypingFocused;
 
@@ -396,10 +435,7 @@ namespace TheLastSignal.UI
                 UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
             }
 
-            if (localPlayer != null)
-            {
-                localPlayer.IsMovementLocked = false;
-            }
+            ReleaseMovementLock();
             wasTypingLocked = false;
 
             submitCooldown = 0.20f;
@@ -426,10 +462,7 @@ namespace TheLastSignal.UI
                 UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
             }
 
-            if (localPlayer != null)
-            {
-                localPlayer.IsMovementLocked = false;
-            }
+            ReleaseMovementLock();
             wasTypingLocked = false;
 
             submitCooldown = 0.15f;
@@ -587,10 +620,7 @@ namespace TheLastSignal.UI
             tauntPickerRoot.SetActive(true);
             lastActivityTime = Time.time;
 
-            if (localPlayer != null)
-            {
-                localPlayer.IsMovementLocked = true;
-            }
+            AcquireMovementLock();
         }
 
         public void CloseTauntPicker()
@@ -601,10 +631,7 @@ namespace TheLastSignal.UI
                 tauntPickerRoot.SetActive(false);
             }
 
-            if (localPlayer != null)
-            {
-                localPlayer.IsMovementLocked = false;
-            }
+            ReleaseMovementLock();
             wasTypingLocked = false;
             submitCooldown = 0.12f;
             lastActivityTime = Time.time;
@@ -762,14 +789,21 @@ namespace TheLastSignal.UI
             }
         }
 
+        private float lastCommsDeniedSfxTime = -10f;
+
         private void HandleCommsBlocked(string reason)
         {
             blockedAlertTimer = 2.5f;
             blockedAlertReason = reason;
             lastActivityTime = Time.time;
 
-            // Play electronic error audio
-            AudioSource.PlayClipAtPoint(VoiceAudioSynthesizer.GetCommsDeniedClip(), Vector3.zero, 0.90f);
+            // Play 2D electronic error audio with anti-spam cooldown
+            if (Time.unscaledTime - lastCommsDeniedSfxTime >= 0.25f)
+            {
+                lastCommsDeniedSfxTime = Time.unscaledTime;
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayUiOneShot(
+                    VoiceAudioSynthesizer.GetCommsDeniedClip(), 0.42f, 1f);
+            }
 
             // Screen shake feedback
             TheLastSignal.Entities.Camera.CameraFollow.Shake(0.08f, 0.12f);
@@ -968,6 +1002,10 @@ namespace TheLastSignal.UI
                 }
             }
 
+            if (chatRoot != null && chatRoot.TryGetComponent(out RectTransform existingRootRt))
+            {
+                existingRootRt.anchoredPosition = new Vector2(30f, Mathf.Max(172f, existingRootRt.anchoredPosition.y));
+            }
             EnsureTauntAndModeControls();
         }
 
@@ -985,7 +1023,7 @@ namespace TheLastSignal.UI
             rootRt.anchorMin = new Vector2(0f, 0f);
             rootRt.anchorMax = new Vector2(0f, 0f);
             rootRt.pivot = new Vector2(0f, 0f);
-            rootRt.anchoredPosition = new Vector2(30f, 152f);
+            rootRt.anchoredPosition = new Vector2(30f, 172f);
             rootRt.sizeDelta = new Vector2(440f, 240f);
 
             chatCanvasGroup = chatRoot.AddComponent<CanvasGroup>();
@@ -1157,6 +1195,10 @@ namespace TheLastSignal.UI
             inputField.lineType = TMP_InputField.LineType.SingleLine;
             inputGo.SetActive(true);
 
+            if (chatRoot != null && chatRoot.TryGetComponent(out RectTransform existingRootRt))
+            {
+                existingRootRt.anchoredPosition = new Vector2(30f, Mathf.Max(172f, existingRootRt.anchoredPosition.y));
+            }
             EnsureTauntAndModeControls();
         }
 

@@ -2,6 +2,7 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Systems.Lighting;
 using TheLastSignal.UI;
@@ -227,6 +228,23 @@ namespace TheLastSignal.Entities.Player
             return Mathf.Round(degrees / step) * step;
         }
 
+        public void ServerForceSetEnabled(bool enabled)
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (IsServer && IsSpawned)
+                {
+                    flashlightOn.Value = enabled;
+                }
+            }
+            else
+            {
+                offlineOn = enabled;
+                coneSource?.ServerSetEnabled(offlineOn);
+                OnFlashlightToggled?.Invoke(offlineOn);
+            }
+        }
+
         public void RequestToggle()
         {
             if (IsNetworkSessionActive)
@@ -238,6 +256,7 @@ namespace TheLastSignal.Entities.Player
                 offlineOn = !offlineOn;
                 coneSource?.ServerSetEnabled(offlineOn);
                 OnFlashlightToggled?.Invoke(offlineOn);
+                PlayFlashlightClick(offlineOn);
             }
         }
 
@@ -259,12 +278,19 @@ namespace TheLastSignal.Entities.Player
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void RequestToggleRpc()
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (playerController != null && playerController.IsMonster) return;
+            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
             flashlightOn.Value = !flashlightOn.Value;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void RequestAimRpc(float degrees)
         {
+            if (float.IsNaN(degrees) || float.IsInfinity(degrees)) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (playerController != null && playerController.IsMonster) return;
+            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
             aimAngleDegrees.Value = QuantizeAngle(degrees);
         }
 
@@ -276,6 +302,23 @@ namespace TheLastSignal.Entities.Player
             }
 
             OnFlashlightToggled?.Invoke(current);
+
+            if (previous != current && (playerController == null || !playerController.IsMonster))
+            {
+                PlayFlashlightClick(current);
+            }
+        }
+
+        private void PlayFlashlightClick(bool isOn)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            bool isLocal = !IsNetworkSessionActive || IsOwner;
+            if (!isLocal && PlayerController.Local != null)
+            {
+                float sqrDist = ((Vector2)PlayerController.Local.transform.position - (Vector2)transform.position).sqrMagnitude;
+                if (sqrDist > 12f * 12f) return;
+            }
+            GameAudioDirector.PlayFlashlightSwitch(isOn);
         }
 
         private void HandleAimChanged(float previous, float current)

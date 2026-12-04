@@ -45,6 +45,7 @@ namespace TheLastSignal.Entities.Camera
 
         private UnityEngine.Camera cam;
         private Transform target;
+        private Transform audioListenerProxy;
         private Vector3 velocity;
         private bool hasBounds;
         private Vector2 mapMin;
@@ -69,7 +70,21 @@ namespace TheLastSignal.Entities.Camera
                 defaultOrthoSize = cam.orthographicSize;
                 targetOrthoSize = defaultOrthoSize;
             }
+            SetupPlanarAudioListenerProxy();
             ComputeMapBounds();
+        }
+
+        private void SetupPlanarAudioListenerProxy()
+        {
+            AudioListener camListener = GetComponent<AudioListener>();
+            if (camListener == null || !camListener.enabled) return;
+
+            camListener.enabled = false;
+            GameObject proxyGo = new GameObject("AudioListenerProxy");
+            proxyGo.transform.SetParent(transform, false);
+            proxyGo.transform.localPosition = new Vector3(0f, 0f, -transform.position.z);
+            audioListenerProxy = proxyGo.transform;
+            proxyGo.AddComponent<AudioListener>();
         }
 
         /// <summary>
@@ -201,6 +216,10 @@ namespace TheLastSignal.Entities.Camera
             }
 
             transform.position = smoothed;
+            if (audioListenerProxy != null)
+            {
+                audioListenerProxy.localPosition = new Vector3(0f, 0f, -transform.position.z);
+            }
         }
 
         /// <summary>

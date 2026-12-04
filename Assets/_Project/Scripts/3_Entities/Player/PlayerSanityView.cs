@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using Unity.Netcode;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Systems.Sanity;
 
 namespace TheLastSignal.Entities.Player
@@ -146,12 +147,33 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
+            if (config == null && Core.GameManager.Instance != null)
+            {
+                config = Core.GameManager.Instance.SanityConfig;
+            }
+
             if (!IsLocallyOwned() || vignetteImage == null || config == null)
             {
                 return;
             }
 
+            if (TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible ||
+                TheLastSignal.UI.HUDManager.IsEndMatchVisible ||
+                (Core.GameManager.Instance != null && !Core.GameManager.Instance.IsPlaying))
+            {
+                if (vignetteImage.enabled) vignetteImage.enabled = false;
+                return;
+            }
+
             SanityLevel level = config.LevelFor(currentSanity);
+            if (level == SanityLevel.Breaking || level == SanityLevel.Distressed)
+            {
+                if (Time.time >= nextMurmurTime)
+                {
+                    nextMurmurTime = Time.time + Random.Range(15f, 25f);
+                    GameAudioDirector.PlaySanityMurmur();
+                }
+            }
             if (level != SanityLevel.Breaking)
             {
                 vignetteImage.rectTransform.localPosition = vignetteBasePosition;
@@ -175,9 +197,30 @@ namespace TheLastSignal.Entities.Player
             return !networkSessionActive || (sanityState != null && sanityState.IsOwner);
         }
 
+        private SanityLevel lastSanityLevel = SanityLevel.Normal;
+        private bool sanityLevelInitialized = false;
+        private float nextMurmurTime = 12f;
+
         private void HandleSanityChanged(float newSanity)
         {
             currentSanity = newSanity;
+            if (config == null && Core.GameManager.Instance != null)
+            {
+                config = Core.GameManager.Instance.SanityConfig;
+            }
+
+            if (IsLocallyOwned() && config != null)
+            {
+                SanityLevel level = config.LevelFor(newSanity);
+                if (sanityLevelInitialized && level > lastSanityLevel &&
+                    (level == SanityLevel.Distressed || level == SanityLevel.Breaking))
+                {
+                    GameAudioDirector.PlaySanityThresholdCue(level == SanityLevel.Breaking);
+                    nextMurmurTime = Time.time + Random.Range(12f, 20f);
+                }
+                lastSanityLevel = level;
+                sanityLevelInitialized = true;
+            }
 
             if (vignetteImage == null && IsLocallyOwned())
             {

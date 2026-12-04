@@ -1,6 +1,7 @@
 using System;
 using Unity.Netcode;
 using UnityEngine;
+using TheLastSignal.Core.Bootstrap;
 
 namespace TheLastSignal.Core
 {
@@ -96,19 +97,31 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
+            {
+                maxPlayers = Mathf.Clamp(GameBootstrap.Config.MaxPlayers, 1, 4);
+            }
+            players.Clear();
+
             // In-scene NetworkObjects (this one) finish spawning before NetworkManager invokes
             // OnClientConnectedCallback for the Host's own local connection, so subscribing here is
             // enough to pick up the Host itself — no separate "add myself" call needed on the Host button.
+            NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
             NetworkManager.OnClientConnectedCallback += HandleClientConnected;
+            NetworkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
             NetworkManager.OnClientDisconnectCallback += HandleClientDisconnected;
         }
 
         public override void OnNetworkDespawn()
         {
-            if (IsServer && NetworkManager != null)
+            if (IsServer)
             {
-                NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
-                NetworkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
+                if (NetworkManager != null)
+                {
+                    NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
+                    NetworkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
+                }
+                players.Clear();
             }
 
             base.OnNetworkDespawn();

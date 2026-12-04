@@ -5,9 +5,11 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
 using TheLastSignal.Entities.Camera;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Stations;
+using TheLastSignal.Systems;
 using TheLastSignal.Systems.Lighting;
 using TheLastSignal.UI;
 
@@ -53,11 +55,23 @@ namespace TheLastSignal.Entities.Drone
         [SerializeField] private GameplayLightSource gameplayLightSource;
 
         [Header("Battery & Radar Tunables")]
-        [SerializeField] private float maxBattery = 100f;
-        [SerializeField] private float batteryDrainRate = 4.0f;     // ~25 seconds of continuous flight
-        [SerializeField] private float batteryRechargeRate = 0.8333f; // ~120 seconds (2 minutes) full recharge while docked
+        [SerializeField] private float maxBattery = 138f;
+        [SerializeField] private float batteryDrainRate = 4.0f;     // ~28.75 seconds of continuous flight (+15% capacity)
+        [SerializeField] private float batteryRechargeRate = 0.8333f; // Full recharge while docked
         [SerializeField] private float radarRadius = 12.0f;
         [SerializeField] private float radarPingInterval = 1.5f;
+
+        [Header("Tactical Modules (UV Flash / Remote Door / Shade Interference)")]
+        [SerializeField] private float flashBurstCost = 18f;
+        [SerializeField] private float flashBurstDuration = 2.5f;
+        [SerializeField] private float flashBurstCooldown = 10.0f;
+        [SerializeField] private float flashBurstRange = 10.5f;
+        [SerializeField] private float flashBurstHalfAngle = 38f;
+        [SerializeField] private float flashBurstSlowMultiplier = 0.55f;
+        [SerializeField] private float doorOverrideCost = 10f;
+        [SerializeField] private float doorOverrideCooldown = 1.0f;
+        [SerializeField] private float doorOverrideRange = 2.6f;
+        [SerializeField] private float shadeJamDuration = 8.0f;
 
         [Header("Collision Layers")]
         [SerializeField] private LayerMask obstacleLayers;
@@ -75,11 +89,23 @@ namespace TheLastSignal.Entities.Drone
         private readonly NetworkVariable<bool> netIsActive = new NetworkVariable<bool>(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<bool> netIsReturningToDock = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         private readonly NetworkVariable<float> netBattery = new NetworkVariable<float>(
-            100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+            138f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private readonly NetworkVariable<ulong> netOperatorClientId = new NetworkVariable<ulong>(
             ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private readonly NetworkVariable<float> netFlashBurstRemaining = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private readonly NetworkVariable<float> netFlashCooldownRemaining = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private readonly NetworkVariable<float> netJamRemaining = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         // Local state
         private Rigidbody2D rb;
@@ -89,9 +115,15 @@ namespace TheLastSignal.Entities.Drone
         private Vector2 moveInput;
         private Vector2 currentVelocity;
         private float aimAngleDegrees;
-        private float currentBattery = 100f;
+        private float currentBattery = 138f;
         private bool isFlightActive = false;
         private bool isReturningToDock = false;
+        private float flashBurstTimer = 0f;
+        private float flashCooldownTimer = 0f;
+        private float doorOverrideCooldownTimer = 0f;
+        private float jamTimer = 0f;
+        private float lastServerBatteryDeductTime = -10f;
+        private float abilitySyncTimer = 0f;
         private readonly List<Vector2> flightPathWaypoints = new List<Vector2>();
         private const float WAYPOINT_SPACING = 0.8f;
         private float rthStuckTimer = 0f;
@@ -127,13 +159,13 @@ namespace TheLastSignal.Entities.Drone
         }
 
         // Public accessors
-        public bool IsFlightActive => ((IsNetworkSessionActive && IsSpawned ? netIsActive.Value : isFlightActive) || isReturningToDock);
+        public bool IsFlightActive => ((IsNetworkSessionActive && IsSpawned ? (netIsActive.Value || netIsReturningToDock.Value) : (isFlightActive || isReturningToDock)));
         public bool IsOperatorControlled => isFlightActive && currentOperator != null;
         public static bool IsLocalOperatorFlying =>
             Instance != null &&
             Instance.IsOperatorControlled &&
             (!IsNetworkSessionActive || (Instance.currentOperator != null && Instance.currentOperator.IsOwner));
-        public bool IsReturningToDock => isReturningToDock;
+        public bool IsReturningToDock => IsNetworkSessionActive && IsSpawned ? netIsReturningToDock.Value : isReturningToDock;
         public Vector2 DockPosition => dockAnchorPosition;
         public float CurrentBattery => IsNetworkSessionActive && IsSpawned ? netBattery.Value : currentBattery;
         public float MaxBattery => maxBattery;
@@ -145,6 +177,18 @@ namespace TheLastSignal.Entities.Drone
         public PlayerController CurrentOperator => currentOperator;
         public IReadOnlyList<RadarPingData> DetectedEntities => detectedEntities;
         public bool IsAtDockStation => Vector2.Distance(transform.position, dockAnchorPosition) <= dockRechargeRadius;
+        public bool IsFlashBurstActive => FlashBurstRemaining > 0.001f;
+        public float FlashBurstRemaining => IsNetworkSessionActive && IsSpawned ? netFlashBurstRemaining.Value : flashBurstTimer;
+        public float FlashCooldownRemaining => IsNetworkSessionActive && IsSpawned ? netFlashCooldownRemaining.Value : flashCooldownTimer;
+        public float FlashBurstCost => flashBurstCost;
+        public float FlashBurstDuration => flashBurstDuration;
+        public float FlashBurstCooldown => flashBurstCooldown;
+        public float FlashBurstRange => flashBurstRange;
+        public float DoorOverrideCost => doorOverrideCost;
+        public float DoorOverrideRange => doorOverrideRange;
+        public float DoorOverrideCooldownRemaining => doorOverrideCooldownTimer;
+        public bool IsJammed => JamRemaining > 0.001f;
+        public float JamRemaining => IsNetworkSessionActive && IsSpawned ? netJamRemaining.Value : jamTimer;
 
         // Events
         public event Action<float> OnBatteryChanged;
@@ -153,6 +197,10 @@ namespace TheLastSignal.Entities.Drone
         public event Action<float> OnAimChanged;
         public event Action<IReadOnlyList<RadarPingData>> OnRadarSweep;
         public event Action<string> OnEmergencyDisengage;
+        public event Action OnFlashBurstStarted;
+        public event Action<string, bool> OnDoorOverrideResult;
+        public event Action<string> OnDroneStatusAlert;
+        public event Action<float> OnDroneJammed;
 
         private void Awake()
         {
@@ -264,68 +312,180 @@ namespace TheLastSignal.Entities.Drone
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();
-            netPosition.OnValueChanged += (prev, curr) =>
-            {
-                if (!IsLocalDriver)
-                {
-                    transform.position = curr;
-                    if (rb != null) rb.position = curr;
-                }
-            };
-            netAimAngle.OnValueChanged += (prev, curr) =>
-            {
-                if (!IsLocalDriver)
-                {
-                    aimAngleDegrees = curr;
-                    UpdateSpotlightRotation(curr);
-                    OnAimChanged?.Invoke(curr);
-                    if (gameplayLightSource != null)
-                    {
-                        gameplayLightSource.ServerSetAimAngle(curr);
-                    }
-                }
-            };
-            netIsActive.OnValueChanged += (prev, curr) =>
-            {
-                isFlightActive = curr;
-                if (!curr && !isReturningToDock && currentOperator != null && currentOperator.IsOwner)
-                {
-                    ReleaseOperatorControl();
-                }
-                OnFlightStateChanged?.Invoke(curr);
-                if (gameplayLightSource != null)
-                {
-                    gameplayLightSource.ServerSetEnabled(curr);
-                }
-            };
-            netOperatorClientId.OnValueChanged += (prev, curr) =>
-            {
-                if (curr == ulong.MaxValue)
-                {
-                    if (currentOperator != null && currentOperator.IsOwner && isFlightActive)
-                    {
-                        ReleaseOperatorControl();
-                    }
-                    currentOperator = null;
-                }
-                else
-                {
-                    currentOperator = FindPlayerByClientId(curr);
-                }
-            };
-            netBattery.OnValueChanged += (prev, curr) =>
-            {
-                currentBattery = curr;
-                OnBatteryChanged?.Invoke(curr);
-            };
+            netPosition.OnValueChanged += HandleNetPositionChanged;
+            netAimAngle.OnValueChanged += HandleNetAimAngleChanged;
+            netIsActive.OnValueChanged += HandleNetIsActiveChanged;
+            netIsReturningToDock.OnValueChanged += HandleNetReturningChanged;
+            netOperatorClientId.OnValueChanged += HandleNetOperatorChanged;
+            netBattery.OnValueChanged += HandleNetBatteryChanged;
+            netFlashBurstRemaining.OnValueChanged += HandleNetFlashBurstChanged;
 
             if (IsServer)
             {
+                if (NetworkManager.Singleton != null)
+                {
+                    NetworkManager.Singleton.OnClientDisconnectCallback += HandleServerClientDisconnected;
+                }
                 netBattery.Value = maxBattery;
+                currentBattery = maxBattery;
                 netIsActive.Value = false;
+                netIsReturningToDock.Value = false;
                 netOperatorClientId.Value = ulong.MaxValue;
                 netPosition.Value = transform.position;
+                netFlashBurstRemaining.Value = 0f;
+                netFlashCooldownRemaining.Value = 0f;
+                netJamRemaining.Value = 0f;
             }
+            else
+            {
+                isFlightActive = netIsActive.Value;
+                isReturningToDock = netIsReturningToDock.Value;
+                currentBattery = netBattery.Value;
+                currentOperator = FindPlayerByClientId(netOperatorClientId.Value);
+                transform.position = netPosition.Value;
+                if (rb != null) rb.position = netPosition.Value;
+                RefreshSpotlightConeForFlash(netFlashBurstRemaining.Value > 0.001f);
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            netPosition.OnValueChanged -= HandleNetPositionChanged;
+            netAimAngle.OnValueChanged -= HandleNetAimAngleChanged;
+            netIsActive.OnValueChanged -= HandleNetIsActiveChanged;
+            netIsReturningToDock.OnValueChanged -= HandleNetReturningChanged;
+            netOperatorClientId.OnValueChanged -= HandleNetOperatorChanged;
+            netBattery.OnValueChanged -= HandleNetBatteryChanged;
+            netFlashBurstRemaining.OnValueChanged -= HandleNetFlashBurstChanged;
+
+            if (NetworkManager.Singleton != null)
+            {
+                NetworkManager.Singleton.OnClientDisconnectCallback -= HandleServerClientDisconnected;
+            }
+            base.OnNetworkDespawn();
+        }
+
+        public override void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+            base.OnDestroy();
+        }
+
+        private void HandleNetPositionChanged(Vector2 prev, Vector2 curr)
+        {
+            if (!IsLocalDriver)
+            {
+                transform.position = curr;
+                if (rb != null) rb.position = curr;
+            }
+        }
+
+        private void HandleNetAimAngleChanged(float prev, float curr)
+        {
+            if (!IsLocalDriver)
+            {
+                aimAngleDegrees = curr;
+                UpdateSpotlightRotation(curr);
+                OnAimChanged?.Invoke(curr);
+                if (gameplayLightSource != null)
+                {
+                    gameplayLightSource.ServerSetAimAngle(curr);
+                }
+            }
+        }
+
+        private void HandleNetIsActiveChanged(bool prev, bool curr)
+        {
+            isFlightActive = curr;
+            if (!curr && !netIsReturningToDock.Value && currentOperator != null && currentOperator.IsOwner)
+            {
+                ReleaseOperatorControl();
+            }
+            OnFlightStateChanged?.Invoke(curr || netIsReturningToDock.Value);
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ServerSetEnabled(curr || netIsReturningToDock.Value);
+            }
+        }
+
+        private void HandleNetReturningChanged(bool prev, bool curr)
+        {
+            isReturningToDock = curr;
+            OnAutoReturnStateChanged?.Invoke(curr);
+            OnFlightStateChanged?.Invoke(curr || netIsActive.Value);
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ServerSetEnabled(curr || netIsActive.Value);
+            }
+        }
+
+        private void HandleNetOperatorChanged(ulong prev, ulong curr)
+        {
+            if (curr == ulong.MaxValue)
+            {
+                if (currentOperator != null && currentOperator.IsOwner && isFlightActive)
+                {
+                    ReleaseOperatorControl();
+                }
+                currentOperator = null;
+            }
+            else
+            {
+                currentOperator = FindPlayerByClientId(curr);
+            }
+        }
+
+        private void HandleNetBatteryChanged(float prev, float curr)
+        {
+            if (IsServer)
+            {
+                currentBattery = curr;
+                OnBatteryChanged?.Invoke(curr);
+                return;
+            }
+
+            // If client is locally draining during flight, accept major server deductions (UV flash / door override)
+            // or non-driving state (docked recharge / passive view) immediately.
+            if (!IsLocalDriver || curr < currentBattery - 1.2f)
+            {
+                currentBattery = curr;
+            }
+            OnBatteryChanged?.Invoke(currentBattery);
+        }
+
+        private void HandleNetFlashBurstChanged(float prev, float curr)
+        {
+            bool wasActive = prev > 0.001f;
+            bool isActive = curr > 0.001f;
+            if (wasActive != isActive)
+            {
+                RefreshSpotlightConeForFlash(isActive);
+            }
+        }
+
+        private void RefreshSpotlightConeForFlash(bool flashActive)
+        {
+            if (gameplayLightSource == null) return;
+            if (flashActive)
+            {
+                gameplayLightSource.ConfigureCone(flashBurstRange, flashBurstHalfAngle * 2f);
+            }
+            else
+            {
+                gameplayLightSource.ConfigureCone(spotlightRange, spotlightAngle);
+            }
+        }
+
+        private void HandleServerClientDisconnected(ulong clientId)
+        {
+            if (!IsServer || netOperatorClientId.Value != clientId) return;
+
+            netOperatorClientId.Value = ulong.MaxValue;
+            currentOperator = null;
+            StartAutoReturnFlight();
         }
 
         public void SetDockPosition(Vector2 position)
@@ -361,6 +521,18 @@ namespace TheLastSignal.Entities.Drone
         public void EngageFlight(PlayerController pilot, Vector2? initialLaunchPos = null)
         {
             if (pilot == null) return;
+            if (IsJammed)
+            {
+                OnDroneStatusAlert?.Invoke(GameLocalization.Text(
+                    $"DRONE ĐANG BỊ PHÁ NHIỄU ({Mathf.CeilToInt(JamRemaining)}s)",
+                    $"DRONE SIGNAL JAMMED ({Mathf.CeilToInt(JamRemaining)}s)"));
+                if (TryGetComponent(out DroneView jammedView)) jammedView.PlayAccessDeniedSFX();
+                return;
+            }
+            if (IsNetworkSessionActive && IsSpawned && netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != pilot.OwnerClientId)
+            {
+                return;
+            }
 
             currentOperator = pilot;
             pilotAnchorPosition = pilot.transform.position;
@@ -418,13 +590,14 @@ namespace TheLastSignal.Entities.Drone
             {
                 if (IsServer)
                 {
+                    netIsReturningToDock.Value = false;
                     netIsActive.Value = true;
                     netOperatorClientId.Value = pilot.IsSpawned ? pilot.OwnerClientId : 0UL;
                     netPosition.Value = activePos;
                 }
                 else
                 {
-                    RequestEngageFlightRpc(activePos);
+                    RequestEngageFlightRpc();
                 }
             }
 
@@ -433,23 +606,56 @@ namespace TheLastSignal.Entities.Drone
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestEngageFlightRpc(Vector2 launchPosition, RpcParams rpcParams = default)
+        private void RequestEngageFlightRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (IsJammed) return;
             if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender)
             {
                 return;
             }
+
+            PlayerController pilot = FindPlayerByClientId(sender);
+            if (pilot == null || pilot.IsMonster) return;
+            if (pilot.TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
+            if (pilot.TryGetComponent(out PlayerRole role) && !RoleAbilityValidator.CanUseDroneAbility(role.Role, allowSoloAllRoles: true))
+            {
+                return;
+            }
+
+            DroneStation station = FindAnyObjectByType<DroneStation>();
+            if (station != null && !station.CanInteract(pilot))
+            {
+                return;
+            }
+
+            Vector2 authPos = rb != null ? rb.position : (Vector2)transform.position;
             isFlightActive = true;
             isReturningToDock = false;
+            netIsReturningToDock.Value = false;
             netIsActive.Value = true;
             netOperatorClientId.Value = sender;
-            currentOperator = FindPlayerByClientId(sender);
-            netPosition.Value = launchPosition;
-            transform.position = launchPosition;
+            currentOperator = pilot;
+            pilotAnchorPosition = pilot.transform.position;
+
+            if (operatorHealth != null)
+            {
+                operatorHealth.OnLifeStateChanged -= HandleOperatorLifeStateChanged;
+                operatorHealth.OnHealthChanged -= HandleOperatorHealthChanged;
+            }
+            if (pilot.TryGetComponent(out operatorHealth))
+            {
+                previousOperatorHealth = operatorHealth.CurrentHealth;
+                operatorHealth.OnLifeStateChanged += HandleOperatorLifeStateChanged;
+                operatorHealth.OnHealthChanged += HandleOperatorHealthChanged;
+            }
+
+            netPosition.Value = authPos;
+            transform.position = authPos;
             if (rb != null)
             {
-                rb.position = launchPosition;
+                rb.position = authPos;
                 rb.constraints = RigidbodyConstraints2D.FreezeRotation;
             }
             if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
@@ -495,7 +701,11 @@ namespace TheLastSignal.Entities.Drone
         private void RequestStartAutoReturnRpc(Vector2 currentPos, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender) return;
+            if (netOperatorClientId.Value != sender) return;
+            if (float.IsNaN(currentPos.x) || float.IsNaN(currentPos.y) || float.IsInfinity(currentPos.x) || float.IsInfinity(currentPos.y))
+            {
+                currentPos = transform.position;
+            }
             netOperatorClientId.Value = ulong.MaxValue;
             currentOperator = null;
             transform.position = currentPos;
@@ -575,6 +785,7 @@ namespace TheLastSignal.Entities.Drone
             {
                 if (IsServer)
                 {
+                    netIsReturningToDock.Value = false;
                     netIsActive.Value = false;
                     netOperatorClientId.Value = ulong.MaxValue;
                     netPosition.Value = dockAnchorPosition;
@@ -601,29 +812,56 @@ namespace TheLastSignal.Entities.Drone
         public void ForceDockImmediate(bool resetBattery = false)
         {
             ReleaseOperatorControl();
+            isReturningToDock = false;
+            isFlightActive = false;
             moveInput = Vector2.zero;
             if (resetBattery)
             {
                 currentBattery = maxBattery;
+                flashBurstTimer = 0f;
+                flashCooldownTimer = 0f;
+                doorOverrideCooldownTimer = 0f;
+                jamTimer = 0f;
+                RefreshSpotlightConeForFlash(false);
                 OnBatteryChanged?.Invoke(currentBattery);
-                if (IsNetworkSessionActive && IsServer)
+                if (IsNetworkSessionActive && IsServer && IsSpawned)
                 {
                     netBattery.Value = maxBattery;
+                    netFlashBurstRemaining.Value = 0f;
+                    netFlashCooldownRemaining.Value = 0f;
+                    netJamRemaining.Value = 0f;
                 }
             }
-            FinishDocking();
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                netIsReturningToDock.Value = false;
+                netIsActive.Value = false;
+                netOperatorClientId.Value = ulong.MaxValue;
+                netPosition.Value = dockAnchorPosition;
+            }
+            if (!IsNetworkSessionActive || IsServer)
+            {
+                FinishDocking();
+            }
+            else
+            {
+                OnFlightStateChanged?.Invoke(false);
+                OnAutoReturnStateChanged?.Invoke(false);
+            }
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void RequestDisengageFlightRpc(Vector2 landedPos, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender) return;
+            if (netOperatorClientId.Value != sender) return;
             isFlightActive = false;
+            isReturningToDock = false;
+            netIsReturningToDock.Value = false;
             netIsActive.Value = false;
             netOperatorClientId.Value = ulong.MaxValue;
             currentOperator = null;
-            netPosition.Value = landedPos;
+            netPosition.Value = dockAnchorPosition;
             if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(false);
         }
 
@@ -653,6 +891,8 @@ namespace TheLastSignal.Entities.Drone
                 return;
             }
 
+            TickTacticalTimers(Time.deltaTime);
+
             if (isFlightActive && currentOperator != null)
             {
                 bool isLocallyControlled = !IsNetworkSessionActive || currentOperator.IsOwner;
@@ -667,16 +907,26 @@ namespace TheLastSignal.Entities.Drone
                     SyncNetworkState();
                 }
             }
-            else if (isReturningToDock)
+            else if (isReturningToDock && (!IsNetworkSessionActive || IsServer))
             {
                 // Autonomous return cruise: minimal battery consumption, synced to network
                 UpdateBatteryDrain(Time.deltaTime * 0.4f);
                 SyncNetworkState();
             }
-            else if (!IsFlightActive)
+            else if (!IsFlightActive && (!IsNetworkSessionActive || IsServer))
             {
-                // Recharging at dock
+                // Recharging at dock (Server-authoritative or offline)
+                float prevBattery = currentBattery;
                 UpdateBatteryRecharge(Time.deltaTime);
+                if (IsNetworkSessionActive && IsServer && IsSpawned && Mathf.Abs(currentBattery - prevBattery) > 0.001f)
+                {
+                    networkSyncTimer += Time.deltaTime;
+                    if (networkSyncTimer >= NETWORK_SYNC_INTERVAL * 4f || currentBattery >= maxBattery)
+                    {
+                        networkSyncTimer = 0f;
+                        netBattery.Value = currentBattery;
+                    }
+                }
             }
         }
 
@@ -692,7 +942,7 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
-            if (isReturningToDock)
+            if (isReturningToDock && (!IsNetworkSessionActive || IsServer))
             {
                 ExecuteAutoReturnFlightPhysics();
             }
@@ -721,6 +971,11 @@ namespace TheLastSignal.Entities.Drone
 
             isReturningToDock = true;
             isFlightActive = false;
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                netIsActive.Value = false;
+                netIsReturningToDock.Value = true;
+            }
             rthStuckTimer = 0f;
             rthLastPosition = currentPos;
 
@@ -996,7 +1251,10 @@ namespace TheLastSignal.Entities.Drone
 
         private void HandleFlightHotkeys()
         {
-            if (SurvivorChatUI.IsTyping) return;
+            if (SurvivorChatUI.IsTyping || PauseMenuUI.IsPaused || HUDManager.IsAnyGameplayModalOpen || RoomLobbyUI.IsLobbyVisible)
+            {
+                return;
+            }
 
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return;
@@ -1005,6 +1263,20 @@ namespace TheLastSignal.Entities.Drone
             if (keyboard.escapeKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
             {
                 ExitFlightAndReturnToDock("Operator Pressed ESC - Returning to Dock");
+                return;
+            }
+
+            // [Q] or Left Mouse Button: UV / Flash Burst
+            Mouse mouse = Mouse.current;
+            if (keyboard.qKey.wasPressedThisFrame || (mouse != null && mouse.leftButton.wasPressedThisFrame))
+            {
+                TryTriggerUVFlashBurst();
+            }
+
+            // [E]: Remote Door Override (manual doors only, excludes Node B locked doors)
+            if (keyboard.eKey.wasPressedThisFrame)
+            {
+                TryTriggerRemoteDoorOverride();
             }
         }
 
@@ -1182,10 +1454,425 @@ namespace TheLastSignal.Entities.Drone
         private void RequestSyncDroneStateRpc(Vector2 pos, float aimAngle, float battery, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender) return;
+            if (netOperatorClientId.Value != sender || !netIsActive.Value) return;
+            if (float.IsNaN(pos.x) || float.IsNaN(pos.y) || float.IsInfinity(pos.x) || float.IsInfinity(pos.y)) return;
+            if (float.IsNaN(aimAngle) || float.IsInfinity(aimAngle)) aimAngle = netAimAngle.Value;
+
             netPosition.Value = pos;
             netAimAngle.Value = aimAngle;
-            netBattery.Value = battery;
+
+            // Preserve server-authoritative ability battery deductions (UV flash / door override) against stale client snapshots
+            if (Time.unscaledTime - lastServerBatteryDeductTime >= 0.35f)
+            {
+                float clampedBattery = float.IsNaN(battery) || float.IsInfinity(battery)
+                    ? netBattery.Value
+                    : Mathf.Clamp(battery, 0f, netBattery.Value);
+                netBattery.Value = clampedBattery;
+            }
+        }
+
+        // =====================================================================
+        // TACTICAL MODULES: UV FLASH BURST, REMOTE DOOR OVERRIDE, SHADE JAM
+        // =====================================================================
+
+        private void TickTacticalTimers(float dt)
+        {
+            if (doorOverrideCooldownTimer > 0f)
+            {
+                doorOverrideCooldownTimer = Mathf.Max(0f, doorOverrideCooldownTimer - dt);
+            }
+
+            if (IsNetworkSessionActive && !IsServer) return;
+
+            bool hadFlash = flashBurstTimer > 0.001f;
+            if (flashBurstTimer > 0f)
+            {
+                flashBurstTimer = Mathf.Max(0f, flashBurstTimer - dt);
+                if (flashBurstTimer <= 0.001f)
+                {
+                    flashBurstTimer = 0f;
+                    RefreshSpotlightConeForFlash(false);
+                }
+            }
+
+            if (flashCooldownTimer > 0f)
+            {
+                flashCooldownTimer = Mathf.Max(0f, flashCooldownTimer - dt);
+            }
+
+            if (jamTimer > 0f)
+            {
+                jamTimer = Mathf.Max(0f, jamTimer - dt);
+            }
+
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                bool urgentZero =
+                    (hadFlash && flashBurstTimer <= 0f) ||
+                    (netFlashCooldownRemaining.Value > 0f && flashCooldownTimer <= 0f) ||
+                    (netJamRemaining.Value > 0f && jamTimer <= 0f);
+
+                abilitySyncTimer += dt;
+                if (urgentZero || abilitySyncTimer >= 0.1f)
+                {
+                    abilitySyncTimer = 0f;
+                    if (!Mathf.Approximately(netFlashBurstRemaining.Value, flashBurstTimer))
+                        netFlashBurstRemaining.Value = flashBurstTimer;
+                    if (!Mathf.Approximately(netFlashCooldownRemaining.Value, flashCooldownTimer))
+                        netFlashCooldownRemaining.Value = flashCooldownTimer;
+                    if (!Mathf.Approximately(netJamRemaining.Value, jamTimer))
+                        netJamRemaining.Value = jamTimer;
+                }
+            }
+        }
+
+        public static bool IsFlashBurstHittingPosition(Vector2 worldPos, out float slowMultiplier)
+        {
+            slowMultiplier = 1f;
+            DroneController drone = Instance;
+            if (drone == null || !drone.IsFlightActive || !drone.IsFlashBurstActive)
+            {
+                return false;
+            }
+
+            return drone.IsPositionInFlashCone(worldPos, out slowMultiplier);
+        }
+
+        public bool IsPositionInFlashCone(Vector2 worldPos, out float slowMultiplier)
+        {
+            slowMultiplier = 1f;
+            if (!IsFlightActive || !IsFlashBurstActive) return false;
+
+            Vector2 origin = transform.position;
+            Vector2 toTarget = worldPos - origin;
+            float dist = toTarget.magnitude;
+            if (dist > flashBurstRange) return false;
+
+            if (dist > 0.25f)
+            {
+                float angleRad = AimAngle * Mathf.Deg2Rad;
+                Vector2 aimDir = new Vector2(Mathf.Cos(angleRad), Mathf.Sin(angleRad));
+                float angle = Vector2.Angle(aimDir, toTarget / dist);
+                if (angle > flashBurstHalfAngle) return false;
+
+                RaycastHit2D[] hits = Physics2D.LinecastAll(origin, worldPos, obstacleLayers);
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    Collider2D col = hits[i].collider;
+                    if (col == null || col.isTrigger || col.gameObject == gameObject) continue;
+                    if (col.GetComponent<PlayerController>() != null || col.GetComponentInParent<PlayerController>() != null) continue;
+
+                    DoorController door = col.GetComponentInParent<DoorController>();
+                    if (door != null)
+                    {
+                        if (!door.IsOpen) return false;
+                        continue;
+                    }
+                    return false;
+                }
+            }
+
+            slowMultiplier = flashBurstSlowMultiplier;
+            return true;
+        }
+
+        public bool TryGetNearestDoorTarget(out DoorController door, out bool lockedByNodeB)
+        {
+            door = null;
+            lockedByNodeB = false;
+
+            Vector2 dronePos = transform.position;
+            float maxDistSqr = doorOverrideRange * doorOverrideRange;
+            float bestManualSqr = float.MaxValue;
+            float bestLockedSqr = float.MaxValue;
+            DoorController bestLockedDoor = null;
+
+            foreach (var kvp in DoorController.AllDoors)
+            {
+                DoorController candidate = kvp.Value;
+                if (candidate == null || !candidate.gameObject.activeInHierarchy) continue;
+
+                float distSqr = ((Vector2)candidate.transform.position - dronePos).sqrMagnitude;
+                if (distSqr > maxDistSqr) continue;
+
+                if (candidate.IsNodeBControlledDoor)
+                {
+                    if (distSqr < bestLockedSqr)
+                    {
+                        bestLockedSqr = distSqr;
+                        bestLockedDoor = candidate;
+                    }
+                }
+                else if (distSqr < bestManualSqr)
+                {
+                    bestManualSqr = distSqr;
+                    door = candidate;
+                }
+            }
+
+            if (door == null && bestLockedDoor != null)
+            {
+                door = bestLockedDoor;
+                lockedByNodeB = true;
+            }
+
+            return door != null;
+        }
+
+        public bool TryTriggerUVFlashBurst()
+        {
+            if (!isFlightActive || isReturningToDock || IsJammed) return false;
+
+            if (FlashCooldownRemaining > 0.05f || IsFlashBurstActive)
+            {
+                return false;
+            }
+
+            if (CurrentBattery < flashBurstCost)
+            {
+                OnDroneStatusAlert?.Invoke(GameLocalization.Text(
+                    $"THIẾU PIN ĐỂ BẬT ĐÈN UV (CẦN {flashBurstCost:0} PIN)",
+                    $"INSUFFICIENT BATTERY FOR UV FLASH ({flashBurstCost:0} REQ)"));
+                if (TryGetComponent(out DroneView deniedView)) deniedView.PlayAccessDeniedSFX();
+                return false;
+            }
+
+            if (IsNetworkSessionActive && !IsServer)
+            {
+                RequestTriggerFlashBurstRpc();
+                return true;
+            }
+
+            return ExecuteFlashBurstAuthoritative();
+        }
+
+        private bool ExecuteFlashBurstAuthoritative()
+        {
+            float available = IsNetworkSessionActive && IsSpawned ? netBattery.Value : currentBattery;
+            if (available < flashBurstCost || flashCooldownTimer > 0.05f || IsJammed)
+            {
+                return false;
+            }
+
+            currentBattery = Mathf.Max(0f, available - flashBurstCost);
+            flashBurstTimer = flashBurstDuration;
+            flashCooldownTimer = flashBurstCooldown;
+            lastServerBatteryDeductTime = Time.unscaledTime;
+            RefreshSpotlightConeForFlash(true);
+
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                netBattery.Value = currentBattery;
+                netFlashBurstRemaining.Value = flashBurstTimer;
+                netFlashCooldownRemaining.Value = flashCooldownTimer;
+                NotifyFlashBurstClientRpc();
+            }
+            else
+            {
+                PlayFlashBurstEffects();
+            }
+
+            OnBatteryChanged?.Invoke(currentBattery);
+            NoiseAlertSystem.EmitNoise(transform.position, 6.0f, true, new Color(0.35f, 0.92f, 1.0f, 0.35f), 0.9f);
+
+            if (currentBattery <= 0.01f)
+            {
+                ExitFlightAndReturnToDock("BATTERY DEPLETED AFTER UV BURST");
+            }
+            return true;
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestTriggerFlashBurstRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (netOperatorClientId.Value != sender || !netIsActive.Value) return;
+            ExecuteFlashBurstAuthoritative();
+        }
+
+        [ClientRpc]
+        private void NotifyFlashBurstClientRpc()
+        {
+            PlayFlashBurstEffects();
+        }
+
+        private void PlayFlashBurstEffects()
+        {
+            OnFlashBurstStarted?.Invoke();
+            if (TryGetComponent(out DroneView view))
+            {
+                view.PlayFlashBurstSFX();
+            }
+        }
+
+        public bool TryTriggerRemoteDoorOverride()
+        {
+            if (!isFlightActive || isReturningToDock || IsJammed) return false;
+            if (doorOverrideCooldownTimer > 0f) return false;
+
+            if (!TryGetNearestDoorTarget(out DoorController targetDoor, out bool lockedByNodeB))
+            {
+                OnDroneStatusAlert?.Invoke(GameLocalization.Text(
+                    "KHÔNG CÓ CỬA THỦ CÔNG TRONG TẦM CAN THIỆP",
+                    "NO MANUAL DOOR WITHIN OVERRIDE RANGE"));
+                return false;
+            }
+
+            if (lockedByNodeB)
+            {
+                OnDroneStatusAlert?.Invoke(GameLocalization.Text(
+                    "CỬA KHÓA BỞI NODE B — KHÔNG THỂ ĐIỀU KHIỂN TỪ XA",
+                    "DOOR LOCKED BY NODE B — REMOTE OVERRIDE DENIED"));
+                if (TryGetComponent(out DroneView deniedView)) deniedView.PlayAccessDeniedSFX();
+                return false;
+            }
+
+            if (CurrentBattery < doorOverrideCost)
+            {
+                OnDroneStatusAlert?.Invoke(GameLocalization.Text(
+                    $"THIẾU PIN ĐỂ ĐÓNG/MỞ CỬA (CẦN {doorOverrideCost:0} PIN)",
+                    $"INSUFFICIENT BATTERY FOR DOOR OVERRIDE ({doorOverrideCost:0} REQ)"));
+                if (TryGetComponent(out DroneView deniedView)) deniedView.PlayAccessDeniedSFX();
+                return false;
+            }
+
+            doorOverrideCooldownTimer = doorOverrideCooldown;
+
+            if (IsNetworkSessionActive && !IsServer)
+            {
+                string doorKey = string.IsNullOrEmpty(targetDoor.DoorName) ? targetDoor.gameObject.name : targetDoor.DoorName;
+                RequestRemoteDoorOverrideRpc(doorKey);
+                return true;
+            }
+
+            return ExecuteDoorOverrideAuthoritative(targetDoor);
+        }
+
+        private bool ExecuteDoorOverrideAuthoritative(DoorController targetDoor)
+        {
+            if (targetDoor == null || targetDoor.IsNodeBControlledDoor) return false;
+            float available = IsNetworkSessionActive && IsSpawned ? netBattery.Value : currentBattery;
+            if (available < doorOverrideCost || IsJammed) return false;
+
+            if (!targetDoor.ServerToggleFromDrone()) return false;
+
+            currentBattery = Mathf.Max(0f, available - doorOverrideCost);
+            lastServerBatteryDeductTime = Time.unscaledTime;
+
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                netBattery.Value = currentBattery;
+                NotifyDoorOverrideClientRpc(targetDoor.DisplayName, targetDoor.IsOpen);
+            }
+            else
+            {
+                PlayDoorOverrideEffects(targetDoor.DisplayName, targetDoor.IsOpen);
+            }
+
+            OnBatteryChanged?.Invoke(currentBattery);
+
+            if (currentBattery <= 0.01f)
+            {
+                ExitFlightAndReturnToDock("BATTERY DEPLETED AFTER DOOR OVERRIDE");
+            }
+            return true;
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestRemoteDoorOverrideRpc(string doorKey, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (netOperatorClientId.Value != sender || !netIsActive.Value) return;
+            if (string.IsNullOrEmpty(doorKey)) return;
+
+            DoorController targetDoor = DoorController.GetDoor(doorKey);
+            if (targetDoor == null || targetDoor.IsNodeBControlledDoor) return;
+
+            float maxAllowedDist = doorOverrideRange + 0.9f;
+            if (((Vector2)targetDoor.transform.position - (Vector2)transform.position).sqrMagnitude > maxAllowedDist * maxAllowedDist)
+            {
+                return;
+            }
+
+            ExecuteDoorOverrideAuthoritative(targetDoor);
+        }
+
+        [ClientRpc]
+        private void NotifyDoorOverrideClientRpc(string doorDisplayName, bool isNowOpen)
+        {
+            PlayDoorOverrideEffects(doorDisplayName, isNowOpen);
+        }
+
+        private void PlayDoorOverrideEffects(string doorDisplayName, bool isNowOpen)
+        {
+            OnDoorOverrideResult?.Invoke(doorDisplayName, isNowOpen);
+            if (TryGetComponent(out DroneView view))
+            {
+                view.PlayDoorOverrideSFX();
+            }
+        }
+
+        /// <summary>
+        /// Server/Solo entry point called when The Shade hits the deployed Recon Drone with Claw Slash.
+        /// Immediately cancels UV burst, jams uplinks for 8 seconds, and recalls Drone back to dock.
+        /// </summary>
+        public void ApplyShadeJam(float durationOverride = -1f)
+        {
+            if (IsNetworkSessionActive && !IsServer) return;
+            if (!IsFlightActive && !IsReturningToDock && IsAtDockStation) return;
+
+            float duration = durationOverride > 0f ? durationOverride : shadeJamDuration;
+            jamTimer = Mathf.Max(jamTimer, duration);
+            flashBurstTimer = 0f;
+            RefreshSpotlightConeForFlash(false);
+
+            ulong previousOpId = IsNetworkSessionActive && IsSpawned
+                ? netOperatorClientId.Value
+                : (currentOperator != null ? 0UL : ulong.MaxValue);
+
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                netJamRemaining.Value = jamTimer;
+                netFlashBurstRemaining.Value = 0f;
+                netOperatorClientId.Value = ulong.MaxValue;
+                NotifyDroneJammedClientRpc(jamTimer, previousOpId);
+            }
+            else
+            {
+                HandleJamFeedbackLocal(jamTimer, wasLocalPilot: currentOperator != null);
+            }
+
+            ReleaseOperatorControl();
+            StartAutoReturnFlight();
+            Debug.Log($"<color=#FF4444>[DroneController]</color> Recon Drone JAMMED by The Shade for {duration:0.0}s! Recalling to dock.");
+        }
+
+        [ClientRpc]
+        private void NotifyDroneJammedClientRpc(float duration, ulong previousOperatorClientId)
+        {
+            bool wasLocalPilot = NetworkManager.Singleton != null &&
+                                 previousOperatorClientId != ulong.MaxValue &&
+                                 NetworkManager.Singleton.LocalClientId == previousOperatorClientId;
+            HandleJamFeedbackLocal(duration, wasLocalPilot);
+        }
+
+        private void HandleJamFeedbackLocal(float duration, bool wasLocalPilot)
+        {
+            OnDroneJammed?.Invoke(duration);
+            if (TryGetComponent(out DroneView view))
+            {
+                view.PlayJamGlitchSFX();
+            }
+
+            if (wasLocalPilot)
+            {
+                HUDManager.ShowToast(
+                    GameLocalization.Text(
+                        $"CẢNH BÁO: THE SHADE PHÁ NHIỄU DRONE ({duration:0}s)! ĐANG TỰ QUAY VỀ TRẠM",
+                        $"WARNING: THE SHADE JAMMED DRONE ({duration:0}s)! EMERGENCY RECALL"),
+                    new Color(1f, 0.25f, 0.25f, 1f),
+                    4.0f);
+            }
         }
 
         private void OnDrawGizmosSelected()

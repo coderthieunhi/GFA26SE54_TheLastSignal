@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Entities.Camera;
@@ -180,7 +181,14 @@ namespace TheLastSignal.UI
                 TextMeshProUGUI mTxt = endMatchMenuButton.GetComponentInChildren<TextMeshProUGUI>(true);
                 if (mTxt != null) mTxt.text = GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU");
             }
+            if (endMatchOverlay != null && endMatchOverlay.activeSelf)
+            {
+                ShowEndMatchScreen(_lastEndIsVictory, _lastEndIsMeltdown, playAudio: false);
+            }
         }
+
+        private bool _lastEndIsVictory = false;
+        private bool _lastEndIsMeltdown = false;
 
         private void Start()
         {
@@ -400,10 +408,8 @@ namespace TheLastSignal.UI
 
         private void HandleRepairProgressChanged(int repaired, int required)
         {
-            if (objectiveDescLabel != null && !string.IsNullOrEmpty(_lastObjective.Id))
-            {
-                objectiveDescLabel.text = LocalizeObjectiveDescription(_lastObjective);
-            }
+            if (string.IsNullOrEmpty(_lastObjective.Id)) return;
+            RefreshObjectiveCardLabels(_lastObjective);
         }
 
         private void HandleObjectiveChanged(ObjectiveData objective)
@@ -424,13 +430,34 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            RefreshObjectiveCardLabels(objective);
+        }
+
+        private void RefreshObjectiveCardLabels(ObjectiveData objective)
+        {
             bool isEvac = objective.Id == ObjectiveData.EvacuateObjectiveId;
+            bool readyForLever = !isEvac
+                && objective.Id == "activate_reactor"
+                && GameManager.Instance != null
+                && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs;
+
             if (objectivePhaseLabel != null)
             {
-                objectivePhaseLabel.text = isEvac
-                    ? GameLocalization.Text("KHẨN CẤP  //  GIAI ĐOẠN 2/2", "EMERGENCY  //  PHASE 2/2")
-                    : GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/2", "OBJECTIVE  //  PHASE 1/2");
-                objectivePhaseLabel.color = isEvac ? new Color(1f, 0.36f, 0.32f, 1f) : new Color(0.22f, 0.74f, 0.97f, 1f);
+                if (isEvac)
+                {
+                    objectivePhaseLabel.text = GameLocalization.Text("KHẨN CẤP  //  GIAI ĐOẠN 3/3", "EMERGENCY  //  PHASE 3/3");
+                    objectivePhaseLabel.color = new Color(1f, 0.36f, 0.32f, 1f);
+                }
+                else if (readyForLever)
+                {
+                    objectivePhaseLabel.text = GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 2/3", "OBJECTIVE  //  PHASE 2/3");
+                    objectivePhaseLabel.color = new Color(0.98f, 0.75f, 0.14f, 1f);
+                }
+                else
+                {
+                    objectivePhaseLabel.text = GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/3", "OBJECTIVE  //  PHASE 1/3");
+                    objectivePhaseLabel.color = new Color(0.22f, 0.74f, 0.97f, 1f);
+                }
             }
 
             if (objectiveDescLabel != null)
@@ -443,14 +470,14 @@ namespace TheLastSignal.UI
         {
             if (objective.Id == ObjectiveData.EvacuateObjectiveId)
             {
-                return GameLocalization.Text("Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (Bedroom)!", "Reactor meltdown imminent! Run to Safe Room (Bedroom)!");
+                return GameLocalization.Text("Lò phản ứng sắp nổ! Chạy về Phòng An Toàn (chỗ Spawn)!", "Reactor meltdown imminent! Run back to Safe Room (Spawn)!");
             }
             if (objective.Id == "activate_reactor")
             {
                 bool readyForLever = GameManager.Instance != null
                     && GameManager.Instance.RepairedMachinesCount >= GameManager.Instance.RequiredRepairs;
                 return readyForLever
-                    ? GameLocalization.Text("Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát", "All repairs complete! Pull Reactor Core lever to open exits")
+                    ? GameLocalization.Text("Đã sửa đủ trạm! Gạt Lò Phản Ứng (Reactor Core) để mở lối thoát", "All repairs complete! Pull Reactor Core lever to unlock exit")
                     : GameLocalization.Text("Xuống SubLevel sửa đủ các trạm rồi gạt Lò Phản Ứng (Reactor Core)", "Repair stations in SubLevel, then activate the Reactor Core");
             }
             if (objective.Id == "reach_exit")
@@ -491,7 +518,7 @@ namespace TheLastSignal.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/2", "OBJECTIVE  //  PHASE 1/2"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
+            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/3", "OBJECTIVE  //  PHASE 1/3"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
             objectiveDescLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("Xuống khu SubLevel & Kích hoạt Lò Phản Ứng", "Reach SubLevel & Activate Reactor Core"), new Color(0.95f, 0.98f, 1f, 1f), 14.5f, FontStyles.Bold, 0f);
             objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, new Color(1f, 0.36f, 0.32f, 1f), 16f, FontStyles.Bold, 22f);
             objectiveTimerLabel.gameObject.SetActive(false);
@@ -548,6 +575,7 @@ namespace TheLastSignal.UI
                 HideEndMatchScreen();
                 if (state == GameSessionState.GameStart)
                 {
+                    ProceduralAudioUtility.StopAllWorldOneShots();
                     CloseAllGameplayModals(keepControlLocked: false);
                 }
                 if (state == GameSessionState.Gameplay)
@@ -610,12 +638,15 @@ namespace TheLastSignal.UI
             }
         }
 
-        private void ShowEndMatchScreen(bool isVictory, bool isMeltdown)
+        private void ShowEndMatchScreen(bool isVictory, bool isMeltdown, bool playAudio = true)
         {
             if (RoomLobbyUI.IsLobbyVisible)
             {
                 return;
             }
+
+            _lastEndIsVictory = isVictory;
+            _lastEndIsMeltdown = isMeltdown;
 
             EnsureEndMatchUi();
             if (endMatchOverlay == null)
@@ -623,7 +654,10 @@ namespace TheLastSignal.UI
                 return;
             }
 
-            Color accent = isVictory
+            bool localIsMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            bool displayVictory = localIsMonster ? !isVictory : isVictory;
+
+            Color accent = displayVictory
                 ? new Color(0.20f, 0.85f, 0.56f, 1f)
                 : new Color(0.95f, 0.28f, 0.28f, 1f);
 
@@ -631,28 +665,57 @@ namespace TheLastSignal.UI
             if (endMatchBadgeText != null)
             {
                 endMatchBadgeText.color = accent;
-                endMatchBadgeText.text = isVictory
-                    ? GameLocalization.Text("HOÀN THÀNH SỨ MỆNH", "MISSION ACCOMPLISHED")
-                    : GameLocalization.Text("MẤT TÍN HIỆU", "SIGNAL LOST");
+                if (localIsMonster)
+                {
+                    endMatchBadgeText.text = displayVictory
+                        ? GameLocalization.Text("SĂN MỒI THÀNH CÔNG", "HUNT COMPLETE")
+                        : GameLocalization.Text("CON MỒI ĐÃ THOÁT", "PREY ESCAPED");
+                }
+                else
+                {
+                    endMatchBadgeText.text = displayVictory
+                        ? GameLocalization.Text("HOÀN THÀNH SỨ MỆNH", "MISSION ACCOMPLISHED")
+                        : GameLocalization.Text("MẤT TÍN HIỆU", "SIGNAL LOST");
+                }
             }
 
             if (endMatchTitleText != null)
             {
-                endMatchTitleText.color = isVictory ? new Color(0.32f, 0.94f, 0.66f, 1f) : new Color(1.0f, 0.36f, 0.36f, 1f);
-                endMatchTitleText.text = isVictory
-                    ? GameLocalization.Text("CHIẾN THẮNG", "VICTORY")
-                    : (isMeltdown
-                        ? GameLocalization.Text("LÒ PHẢN ỨNG PHÁT NỔ", "REACTOR MELTDOWN")
-                        : GameLocalization.Text("THẤT BẠI", "DEFEAT"));
+                endMatchTitleText.color = displayVictory ? new Color(0.32f, 0.94f, 0.66f, 1f) : new Color(1.0f, 0.36f, 0.36f, 1f);
+                if (localIsMonster)
+                {
+                    endMatchTitleText.text = displayVictory
+                        ? GameLocalization.Text("CHIẾN THẮNG", "VICTORY")
+                        : GameLocalization.Text("THẤT BẠI", "DEFEAT");
+                }
+                else
+                {
+                    endMatchTitleText.text = displayVictory
+                        ? GameLocalization.Text("CHIẾN THẮNG", "VICTORY")
+                        : (isMeltdown
+                            ? GameLocalization.Text("LÒ PHẢN ỨNG PHÁT NỔ", "REACTOR MELTDOWN")
+                            : GameLocalization.Text("THẤT BẠI", "DEFEAT"));
+                }
             }
 
             if (endMatchSubtitleText != null)
             {
-                endMatchSubtitleText.text = isVictory
-                    ? GameLocalization.Text("Bạn đã kích hoạt lò phản ứng và thoát về phòng an toàn thành công!", "You activated the Reactor Core and extracted to the Safe Room!")
-                    : (isMeltdown
-                        ? GameLocalization.Text("Không kịp quay về phòng an toàn trước khi lò phản ứng phát nổ.", "Failed to reach the Safe Room before Reactor Core meltdown.")
-                        : GameLocalization.Text("Bạn đã bị The Shade hạ gục trong trạm nghiên cứu.", "You were eliminated by The Shade inside the research station."));
+                if (localIsMonster)
+                {
+                    endMatchSubtitleText.text = displayVictory
+                        ? (isMeltdown
+                            ? GameLocalization.Text("Lò phản ứng phát nổ trước khi phi hành đoàn kịp trốn thoát!", "The Reactor meltdown trapped the remaining crew inside the station!")
+                            : GameLocalization.Text("Toàn bộ phi hành đoàn đã bị tiêu diệt. Bóng tối chiếm trọn trạm.", "All Survivors have been eliminated. Darkness claims the station."))
+                        : GameLocalization.Text("Phi hành đoàn đã kích hoạt lò phản ứng và thoát khỏi trạm.", "The Survivors activated the Reactor Core and escaped the station.");
+                }
+                else
+                {
+                    endMatchSubtitleText.text = displayVictory
+                        ? GameLocalization.Text("Bạn đã kích hoạt lò phản ứng và thoát về phòng an toàn thành công!", "You activated the Reactor Core and extracted to the Safe Room!")
+                        : (isMeltdown
+                            ? GameLocalization.Text("Không kịp quay về phòng an toàn trước khi lò phản ứng phát nổ.", "Failed to reach the Safe Room before Reactor Core meltdown.")
+                            : GameLocalization.Text("Bạn đã bị The Shade hạ gục trong trạm nghiên cứu.", "You were eliminated by The Shade inside the research station."));
+                }
             }
 
             if (endMatchStatsText != null)
@@ -660,7 +723,9 @@ namespace TheLastSignal.UI
                 float elapsed = _matchStartRealtime > 0f ? Mathf.Max(0f, Time.unscaledTime - _matchStartRealtime) : 0f;
                 int mins = Mathf.FloorToInt(elapsed / 60f);
                 int secs = Mathf.FloorToInt(elapsed % 60f);
-                endMatchStatsText.text = GameLocalization.Text($"Thời gian sinh tồn: {mins:00}:{secs:00}", $"Time Survived: {mins:00}:{secs:00}");
+                endMatchStatsText.text = localIsMonster
+                    ? GameLocalization.Text($"Thời gian đi săn: {mins:00}:{secs:00}", $"Hunt Duration: {mins:00}:{secs:00}")
+                    : GameLocalization.Text($"Thời gian sinh tồn: {mins:00}:{secs:00}", $"Time Survived: {mins:00}:{secs:00}");
             }
 
             if (endMatchRestartButton != null)
@@ -672,6 +737,10 @@ namespace TheLastSignal.UI
 
             endMatchOverlay.SetActive(true);
             endMatchOverlay.transform.SetAsLastSibling();
+            if (playAudio && (displayVictory || !isMeltdown))
+            {
+                GameAudioDirector.PlayMatchResult(displayVictory);
+            }
         }
 
         private void HideEndMatchScreen()
@@ -844,6 +913,7 @@ namespace TheLastSignal.UI
         private void TriggerMeltdownExplosionFeedback()
         {
             CameraFollow.Shake(1.0f, 0.45f);
+            GameAudioDirector.PlayMeltdownExplosion();
             EnsureFlashOverlay();
             if (explosionFlashOverlay == null)
             {
@@ -901,7 +971,7 @@ namespace TheLastSignal.UI
 
             while (elapsed < duration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 Color c = t < 0.25f
                     ? Color.Lerp(peakColor, midColor, t / 0.25f)
@@ -936,6 +1006,7 @@ namespace TheLastSignal.UI
             objectiveTimerLabel.text = GameLocalization.Text(
                 $"<color={colorHex}>THOÁT HIỂM TRƯỚC KHI NỔ: {minutes:00}:{seconds:00}.{tenths}</color>",
                 $"<color={colorHex}>EVACUATE BEFORE MELTDOWN: {minutes:00}:{seconds:00}.{tenths}</color>");
+            GameAudioDirector.PlayEvacTimerFeedback(Mathf.CeilToInt(remainingSeconds));
         }
 
         public static void ShowToast(string message, Color accentColor, float duration = 3.2f)
@@ -1001,8 +1072,8 @@ namespace TheLastSignal.UI
             rt.anchorMin = new Vector2(0.5f, 0f);
             rt.anchorMax = new Vector2(0.5f, 0f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = new Vector2(0f, 148f);
-            rt.sizeDelta = new Vector2(540f, 44f);
+            rt.anchoredPosition = new Vector2(0f, 158f);
+            rt.sizeDelta = new Vector2(580f, 44f);
 
             toastBannerBg = toastBanner.GetComponent<Image>();
             toastBannerBg.color = new Color(0.05f, 0.08f, 0.13f, 0.92f);
@@ -1019,6 +1090,9 @@ namespace TheLastSignal.UI
             toastBannerText = txtGo.AddComponent<TextMeshProUGUI>();
             if (runtimeEndUiFont != null) toastBannerText.font = runtimeEndUiFont;
             toastBannerText.fontSize = 15f;
+            toastBannerText.enableAutoSizing = true;
+            toastBannerText.fontSizeMin = 11.5f;
+            toastBannerText.fontSizeMax = 15f;
             toastBannerText.fontStyle = FontStyles.Bold;
             toastBannerText.alignment = TextAlignmentOptions.Center;
             toastBannerText.raycastTarget = false;
@@ -1040,6 +1114,8 @@ namespace TheLastSignal.UI
             if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen) TaskIntermissionUI.Instance.TriggerExit();
             if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) BedroomMissionTerminalUI.Instance.CloseTerminal();
             if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) CrewOrientationTutorialUI.Instance.CloseTutorial();
+            if (NodeBPowerControlUI.Instance != null && NodeBPowerControlUI.Instance.IsOpen) NodeBPowerControlUI.Instance.Close();
+            if (DroneHUDOverlay.Instance != null && DroneHUDOverlay.Instance.IsOpen) DroneHUDOverlay.Instance.Close();
 
             RoomInspectionConsole[] consoles = FindObjectsByType<RoomInspectionConsole>(FindObjectsInactive.Include);
             for (int i = 0; i < consoles.Length; i++)

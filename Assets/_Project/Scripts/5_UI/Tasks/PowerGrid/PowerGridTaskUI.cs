@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -487,7 +488,7 @@ namespace TheLastSignal.UI.Tasks
 
                     if (breakerStatusText != null)
                     {
-                        breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ NẠP // SẴN SÀNG</color>", "<color=#00FF7F>ARMED // READY</color>");
+                        breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
                     }
                     if (breakerCooldownFill != null)
                     {
@@ -517,6 +518,12 @@ namespace TheLastSignal.UI.Tasks
             // Normal Flow Operation
             UpdateConduitGraphics();
 
+            if (energizedCount > lastEnergizedCount && energizedCount > 1)
+            {
+                PlayHumPulse();
+            }
+            lastEnergizedCount = energizedCount;
+
             // Telemetry Updates
             if (nodesEnergizedText != null)
             {
@@ -543,11 +550,11 @@ namespace TheLastSignal.UI.Tasks
                 {
                     if (!powerConnectedAtInlet)
                     {
-                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#8899AA>NGẮT MẠCH // CỔNG [VÀO] ĐÓNG</color>", "<color=#8899AA>DISCONNECTED // [IN] INLET CLOSED</color>");
+                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#8899AA>NGẮT MẠCH (CỔNG [VÀO] ĐÓNG)</color>", "<color=#8899AA>DISCONNECTED ([IN] CLOSED)</color>");
                     }
                     else
                     {
-                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>ĐANG DẪN MẠCH // ĐANG NỐI</color>", "<color=#00F0FF>ROUTING // IN PROGRESS</color>");
+                        circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>ĐANG DẪN MẠCH</color>", "<color=#00F0FF>ROUTING</color>");
                     }
                 }
             }
@@ -563,13 +570,13 @@ namespace TheLastSignal.UI.Tasks
                 tripCooldownTimer = TripCooldownDuration;
                 PlaySparkZap();
                 StartCoroutine(FlashOverloadRoutine(trippedCell));
-                if (activePlayer != null)
+                if (activeTaskLocation != null)
                 {
-                    TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                        activePlayer.transform.position,
-                        11f,
-                        true,
-                        new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                    activeTaskLocation.ReportMinigameFault(activePlayer, 26f);
+                }
+                else if (activePlayer != null)
+                {
+                    TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 26f);
                 }
             }
 
@@ -585,11 +592,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (circuitStateText != null)
             {
-                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ TẢI // SẬP CẦU DAO</color>", "<color=#FF3333>OVERLOAD // BREAKER TRIPPED</color>");
+                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ TẢI - SẬP CẦU DAO</color>", "<color=#FF3333>OVERLOAD - BREAKER TRIPPED</color>");
             }
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI // CẦN NGẮT [!]</color>", "<color=#FF3333>FAULT DETECTED // DISCONNECT [!]</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI [!]</color>", "<color=#FF3333>FAULT DETECTED [!]</color>");
             }
             if (nodesEnergizedText != null)
             {
@@ -629,11 +636,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (circuitStateText != null)
             {
-                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>MẠCH KÍN // ĐÃ CẤP ĐIỆN LẠI</color>", "<color=#00FF7F>CIRCUIT CLOSED // POWER RESTORED</color>");
+                circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ CẤP ĐIỆN LẠI</color>", "<color=#00FF7F>POWER RESTORED</color>");
             }
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>TRỰC TUYẾN // 100% ỔN ĐỊNH</color>", "<color=#00FF7F>ONLINE // 100% NOMINAL</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH (100%)</color>", "<color=#00FF7F>ONLINE (100%)</color>");
             }
             if (efficiencyText != null)
             {
@@ -1098,8 +1105,8 @@ namespace TheLastSignal.UI.Tasks
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"ĐỊNH TUYẾN LƯỚI ĐIỆN // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
-                    $"POWER ROUTING TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
+                    $"ĐỊNH TUYẾN LƯỚI ĐIỆN [BƯỚC {currentStep}/{targetSteps}]",
+                    $"POWER ROUTING TERMINAL [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Generate puzzle using stable seed
@@ -1117,7 +1124,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ NẠP // SẴN SÀNG</color>", "<color=#00FF7F>ARMED // READY</color>");
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
             }
             if (breakerCooldownFill != null)
             {
@@ -1138,12 +1145,17 @@ namespace TheLastSignal.UI.Tasks
             }
 
             // Initial Flow check
+            lastEnergizedCount = 0;
             EvaluateCircuitFlow();
         }
 
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -1180,12 +1192,11 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
+
+        private int lastEnergizedCount = 0;
+        private float lastHumPulseTime = -10f;
 
         private void GenerateProceduralAudio()
         {
@@ -1197,17 +1208,24 @@ namespace TheLastSignal.UI.Tasks
 
         private void PlayRelayClick(float volume = 0.45f)
         {
-            if (audioSource != null && relayClickClip != null)
-            {
-                audioSource.PlayOneShot(relayClickClip, volume);
-            }
+            if (relayClickClip == null || AudioListener.pause) return;
+            ProceduralAudioUtility.PlayUiOneShot(relayClickClip, volume, UnityEngine.Random.Range(0.95f, 1.06f));
+        }
+
+        private void PlayHumPulse()
+        {
+            if (audioSource == null || humPulseClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - lastHumPulseTime < 0.14f) return;
+            lastHumPulseTime = now;
+            audioSource.PlayOneShot(humPulseClip, 0.28f);
         }
 
         private void PlaySparkZap()
         {
             if (audioSource != null && sparkZapClip != null)
             {
-                audioSource.PlayOneShot(sparkZapClip, 0.85f);
+                audioSource.PlayOneShot(sparkZapClip, 0.70f);
             }
         }
 
@@ -1215,52 +1233,48 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && powerSurgeClip != null)
             {
-                audioSource.PlayOneShot(powerSurgeClip, 0.9f);
+                audioSource.PlayOneShot(powerSurgeClip, 0.78f);
             }
         }
 
         private static AudioClip CreateRelayClickClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.05f;
+            const int sampleRate = 44100;
+            const float duration = 0.05f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - (t / duration);
-                float noise = (UnityEngine.Random.value * 2f - 1f) * 0.4f;
-                float tone = Mathf.Sin(2f * Mathf.PI * 1400f * t) * 0.6f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 3109) * 0.32f;
+                float tone = Mathf.Sin(2f * Mathf.PI * 1400f * t) * 0.62f;
                 data[i] = (tone + noise) * env * 0.5f;
             }
-            AudioClip clip = AudioClip.Create("PG_RelayClick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_RelayClick", data, sampleRate, 0.002f, 0.008f, 0.70f);
         }
 
         private static AudioClip CreateSparkZapClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.32f;
+            const int sampleRate = 44100;
+            const float duration = 0.32f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.7f);
-                float buzz = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 90f * t)) * 0.45f;
-                float noise = (UnityEngine.Random.value * 2f - 1f) * 0.55f;
+                float buzz = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 95f * t) * 0.42f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 8191) * 0.38f;
                 data[i] = (buzz + noise) * env * 0.75f;
             }
-            AudioClip clip = AudioClip.Create("PG_SparkZap", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_SparkZap", data, sampleRate, 0.004f, 0.04f, 0.78f);
         }
 
         private static AudioClip CreatePowerSurgeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.75f;
+            const int sampleRate = 44100;
+            const float duration = 0.75f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float[] freqs = { 261.63f, 329.63f, 392.00f, 523.25f };
@@ -1276,31 +1290,29 @@ namespace TheLastSignal.UI.Tasks
                     if (t >= noteStart)
                     {
                         float localT = t - noteStart;
-                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.22f;
+                        float attack = Mathf.Clamp01(localT / 0.006f);
+                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.21f * attack;
                     }
                 }
                 data[i] = sum * env;
             }
-            AudioClip clip = AudioClip.Create("PG_PowerSurge", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_PowerSurge", data, sampleRate, 0.005f, 0.07f, 0.80f);
         }
 
         private static AudioClip CreateHumPulseClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.15f;
+            const int sampleRate = 44100;
+            const float duration = 0.15f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Sin(Mathf.PI * (t / duration));
-                data[i] = Mathf.Sin(2f * Mathf.PI * 120f * t) * 0.35f * env;
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 120f * t) * 0.32f +
+                           Mathf.Sin(2f * Mathf.PI * 240f * t) * 0.12f) * env;
             }
-            AudioClip clip = AudioClip.Create("PG_HumPulse", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_HumPulse", data, sampleRate, 0.005f, 0.025f, 0.65f);
         }
 
         #endregion
@@ -1405,7 +1417,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN // MK-VII", "POWER ROUTING TERMINAL // MK-VII");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN", "POWER ROUTING TERMINAL");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -1496,7 +1508,7 @@ namespace TheLastSignal.UI.Tasks
             gbtRect.anchoredPosition = new Vector2(0, -12);
             gbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI gbtText = gBayTitleGo.GetComponent<TextMeshProUGUI>();
-            gbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN ỐNG DẪN 4x4 // BUS NGUỒN ]", "[ 4x4 CONDUIT MATRIX // POWER BUS ]");
+            gbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN ỐNG DẪN 4x4 ]", "[ 4x4 CONDUIT MATRIX ]");
             gbtText.fontSize = 13;
             gbtText.fontStyle = FontStyles.Bold;
             gbtText.alignment = TextAlignmentOptions.Center;
@@ -1617,7 +1629,7 @@ namespace TheLastSignal.UI.Tasks
             Image bcImg = breakerCardGo.GetComponent<Image>();
             bcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI breakerStatusTxt = CreateTelemetryRow(breakerCardGo, 0, TheLastSignal.Core.GameLocalization.Text("RƠ-LE CẦU DAO:", "RELAY BREAKER:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ NẠP // SẴN SÀNG</color>", "<color=#00FF7F>ARMED // READY</color>"));
+            TextMeshProUGUI breakerStatusTxt = CreateTelemetryRow(breakerCardGo, 0, TheLastSignal.Core.GameLocalization.Text("RƠ-LE CẦU DAO:", "RELAY BREAKER:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>"));
 
             // Progress Bar Frame for Breaker Cooldown
             GameObject barFrameGo = new GameObject("CooldownBarFrame", typeof(RectTransform), typeof(Image));

@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -117,6 +118,8 @@ namespace TheLastSignal.UI.Tasks
         // Gear Ratchet Sound Accumulator
         private float accumulatedRatchetAngle = 0f;
         private const float AnglePerRatchetClick = 8f;
+        private float lastRatchetSoundTime = -10f;
+        private float lastPrismPulseTime = -10f;
         private TheLastSignal.Core.GameLanguage builtLanguage = TheLastSignal.Core.GameLanguage.English;
 
         private float fluxJitterTimer = 0f;
@@ -332,9 +335,17 @@ namespace TheLastSignal.UI.Tasks
 
         public void SelectRing(int ringIdx)
         {
+            SelectRing(ringIdx, true);
+        }
+
+        private void SelectRing(int ringIdx, bool playAudio)
+        {
             activeRingIndex = Mathf.Clamp(ringIdx, 0, NumRings - 1);
             UpdateRingSelectionVisuals();
-            PlayRatchetSound(0.25f);
+            if (playAudio)
+            {
+                PlayRatchetSound(0.25f);
+            }
         }
 
         private void UpdateRingSelectionVisuals()
@@ -390,8 +401,8 @@ namespace TheLastSignal.UI.Tasks
             accumulatedRatchetAngle += Mathf.Abs(delta);
             if (accumulatedRatchetAngle >= AnglePerRatchetClick)
             {
-                accumulatedRatchetAngle = 0f;
-                PlayRatchetSound(0.35f);
+                accumulatedRatchetAngle %= AnglePerRatchetClick;
+                PlayRatchetSound(0.32f);
             }
         }
 
@@ -479,7 +490,7 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (lockStateText != null)
                 {
-                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>TIA ĐANG DẪN // ĐANG KHÓA</color>", "<color=#00FF7F>BEAM CONDUCTING // ENGAGING</color>");
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐANG KHÓA TIA</color>", "<color=#00FF7F>BEAM ENGAGING</color>");
                 }
 
                 if (holdTimer >= RequiredHoldDuration)
@@ -519,11 +530,10 @@ namespace TheLastSignal.UI.Tasks
         {
             isFinished = true;
             PlayDeadboltLock();
-            PlaySuccessChime();
 
             if (lockStateText != null)
             {
-                lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>CHỐT ĐÃ KHÓA // 100% ỔN ĐỊNH</color>", "<color=#00FF7F>DEADBOLT LOCKED // 100% NOMINAL</color>");
+                lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ KHÓA CHỐT (100%)</color>", "<color=#00FF7F>DEADBOLT LOCKED (100%)</color>");
             }
             if (stabilizationPercentText != null)
             {
@@ -535,6 +545,9 @@ namespace TheLastSignal.UI.Tasks
 
         private IEnumerator VictoryRoutine()
         {
+            yield return new WaitForSeconds(0.14f);
+            PlaySuccessChime();
+
             // Flash laser and chamber with brilliant power surge
             for (int step = 0; step < 3; step++)
             {
@@ -574,6 +587,9 @@ namespace TheLastSignal.UI.Tasks
             subTaskReported = false;
             holdTimer = 0f;
             isDragging = false;
+            accumulatedRatchetAngle = 0f;
+            lastRatchetSoundTime = -10f;
+            lastPrismPulseTime = -10f;
 
             if (activePlayer != null)
             {
@@ -591,8 +607,8 @@ namespace TheLastSignal.UI.Tasks
                     targetSteps = repair.GetTargetStepsForPlayer(player);
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"CĂN CHỈNH VÒNG MẬT MÃ // {taskLocation.StationDisplayName.ToUpper()} [BƯỚC {currentStep}/{targetSteps}]",
-                    $"CONCENTRIC CIPHER TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]");
+                    $"CĂN CHỈNH VÒNG MẬT MÃ [BƯỚC {currentStep}/{targetSteps}]",
+                    $"CONCENTRIC CIPHER TERMINAL [STAGE {currentStep}/{targetSteps}]");
             }
 
             // Scramble initial angles with non-aligned offsets
@@ -616,7 +632,7 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            SelectRing(0);
+            SelectRing(0, false);
             UpdateAlignmentState();
             BindAllButtons();
 
@@ -630,6 +646,10 @@ namespace TheLastSignal.UI.Tasks
         public void CloseMinigame()
         {
             StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -666,11 +686,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -681,27 +697,29 @@ namespace TheLastSignal.UI.Tasks
             if (successChimeClip == null) successChimeClip = CreateSuccessChimeClip();
         }
 
-        private void PlayRatchetSound(float volume = 0.35f)
+        private void PlayRatchetSound(float volume = 0.32f)
         {
-            if (audioSource != null && ratchetClickClip != null)
-            {
-                audioSource.PlayOneShot(ratchetClickClip, volume);
-            }
+            if (ratchetClickClip == null || AudioListener.pause) return;
+            float now = Time.unscaledTime;
+            if (now - lastRatchetSoundTime < 0.04f) return;
+            lastRatchetSoundTime = now;
+            ProceduralAudioUtility.PlayUiOneShot(ratchetClickClip, volume, UnityEngine.Random.Range(0.95f, 1.07f));
         }
 
         private void PlayPrismPulse()
         {
-            if (audioSource != null && prismPulseClip != null)
-            {
-                audioSource.PlayOneShot(prismPulseClip, 0.65f);
-            }
+            if (audioSource == null || prismPulseClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - lastPrismPulseTime < 0.22f) return;
+            lastPrismPulseTime = now;
+            audioSource.PlayOneShot(prismPulseClip, 0.58f);
         }
 
         private void PlayDeadboltLock()
         {
             if (audioSource != null && deadboltLockClip != null)
             {
-                audioSource.PlayOneShot(deadboltLockClip, 0.90f);
+                audioSource.PlayOneShot(deadboltLockClip, 0.72f);
             }
         }
 
@@ -709,33 +727,31 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && successChimeClip != null)
             {
-                audioSource.PlayOneShot(successChimeClip, 0.90f);
+                audioSource.PlayOneShot(successChimeClip, 0.78f);
             }
         }
 
         private static AudioClip CreateRatchetClickClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.035f;
+            const int sampleRate = 44100;
+            const float duration = 0.035f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - (t / duration);
-                float noise = (UnityEngine.Random.value * 2f - 1f) * 0.35f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 7103) * 0.30f;
                 float tone = Mathf.Sin(2f * Mathf.PI * 1800f * t) * 0.65f;
                 data[i] = (tone + noise) * env * 0.45f;
             }
-            AudioClip clip = AudioClip.Create("CR_Ratchet", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_Ratchet", data, sampleRate, 0.002f, 0.008f, 0.70f);
         }
 
         private static AudioClip CreatePrismPulseClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.22f;
+            const int sampleRate = 44100;
+            const float duration = 0.22f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
@@ -743,37 +759,33 @@ namespace TheLastSignal.UI.Tasks
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.7f);
                 float tone = Mathf.Sin(2f * Mathf.PI * 1046.5f * t) * 0.5f + // C6
-                             Mathf.Sin(2f * Mathf.PI * 2093.0f * t) * 0.3f;
+                             Mathf.Sin(2f * Mathf.PI * 2093.0f * t) * 0.25f;
                 data[i] = tone * env * 0.55f;
             }
-            AudioClip clip = AudioClip.Create("CR_PrismPulse", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_PrismPulse", data, sampleRate, 0.004f, 0.03f, 0.75f);
         }
 
         private static AudioClip CreateDeadboltLockClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.35f;
+            const int sampleRate = 44100;
+            const float duration = 0.35f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.8f);
-                float thud = Mathf.Sin(2f * Mathf.PI * 65f * t) * 0.6f;
-                float snap = Mathf.Sin(2f * Mathf.PI * 800f * t) * 0.4f * Mathf.Exp(-t * 25f);
-                data[i] = (thud + snap) * env * 0.85f;
+                float thud = Mathf.Sin(2f * Mathf.PI * 65f * t) * 0.58f;
+                float snap = Mathf.Sin(2f * Mathf.PI * 800f * t) * 0.38f * Mathf.Exp(-t * 25f);
+                data[i] = (thud + snap) * env * 0.80f;
             }
-            AudioClip clip = AudioClip.Create("CR_Deadbolt", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_Deadbolt", data, sampleRate, 0.004f, 0.04f, 0.82f);
         }
 
         private static AudioClip CreateSuccessChimeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.85f;
+            const int sampleRate = 44100;
+            const float duration = 0.85f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float[] freqs = { 261.63f, 329.63f, 392.00f, 523.25f, 659.25f }; // C major 9th
@@ -789,14 +801,13 @@ namespace TheLastSignal.UI.Tasks
                     if (t >= noteStart)
                     {
                         float localT = t - noteStart;
-                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.20f;
+                        float noteAttack = Mathf.Clamp01(localT / 0.006f);
+                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.18f * noteAttack;
                     }
                 }
                 data[i] = sum * env;
             }
-            AudioClip clip = AudioClip.Create("CR_SuccessChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_SuccessChime", data, sampleRate, 0.005f, 0.07f, 0.80f);
         }
 
         #endregion
@@ -908,7 +919,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ // KHỚP XOAY", "CONCENTRIC CIPHER TERMINAL // ROTARY COUPLER");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ", "CONCENTRIC CIPHER TERMINAL");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -999,7 +1010,7 @@ namespace TheLastSignal.UI.Tasks
             cbtRect.anchoredPosition = new Vector2(0, -12);
             cbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI cbtText = cBayTitleGo.GetComponent<TextMeshProUGUI>();
-            cbtText.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC // BÁNH RĂNG 3 TẦNG ]", "[ OPTICAL ALIGNMENT CHAMBER // 3-TIER GEAR LINKAGE ]");
+            cbtText.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC ]", "[ OPTICAL ALIGNMENT CHAMBER ]");
             cbtText.fontSize = 13;
             cbtText.fontStyle = FontStyles.Bold;
             cbtText.alignment = TextAlignmentOptions.Center;
@@ -1098,9 +1109,9 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
-            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
-            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("0.0° // KHỚP 0%", "0.0° // 0% SYNC"));
+            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), TheLastSignal.Core.GameLocalization.Text("KHỚP 0%", "0% SYNC"));
+            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), TheLastSignal.Core.GameLocalization.Text("KHỚP 0%", "0% SYNC"));
+            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), TheLastSignal.Core.GameLocalization.Text("KHỚP 0%", "0% SYNC"));
             TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("TẦN SỐ TIA:", "BEAM FREQUENCY:"), "640.0 THz // 468nm");
 
             // Pneumatic Deadbolt Lock Progress Section

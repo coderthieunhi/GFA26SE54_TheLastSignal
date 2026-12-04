@@ -1,6 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Systems.Lighting;
 
@@ -65,7 +66,7 @@ namespace TheLastSignal.Entities.Environment
 
             if (IsServer)
             {
-                lit.Value = false;
+                lit.Value = offlineLit;
             }
 
             ApplyVisual(IsLit);
@@ -92,14 +93,23 @@ namespace TheLastSignal.Entities.Environment
             }
             else
             {
+                bool wasLit = offlineLit;
                 offlineLit = value;
                 ApplyVisual(value);
+                if (value && !wasLit)
+                {
+                    GameAudioDirector.PlayLightRelayClunk(transform.position);
+                }
             }
         }
 
         private void HandleLitChanged(bool previous, bool current)
         {
             ApplyVisual(current);
+            if (current && !previous)
+            {
+                GameAudioDirector.PlayLightRelayClunk(transform.position);
+            }
         }
 
         private void ApplyVisual(bool isLit)

@@ -120,6 +120,16 @@ namespace TheLastSignal.UI
             UnbindEvents();
         }
 
+        private static bool ShouldShowGameplayHud()
+        {
+            if (RoomLobbyUI.IsLobbyVisible) return false;
+            if (PauseMenuUI.IsPaused) return false;
+            if (HUDManager.IsEndMatchVisible) return false;
+            if (HUDManager.IsAnyGameplayModalOpen) return false;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return false;
+            return true;
+        }
+
         private void Update()
         {
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
@@ -128,11 +138,12 @@ namespace TheLastSignal.UI
 
             bool isMonster = localPlayer != null && localPlayer.IsMonster;
             bool isPilotingDrone = IsLocalPilotingDrone();
+            bool canShowHud = localPlayer != null && !isPilotingDrone && ShouldShowGameplayHud();
 
             // 1. Update Shared Machine Repair Progress HUD (Top-Center)
             if (repairProgressPanel != null)
             {
-                bool showRepair = localPlayer != null && !isPilotingDrone;
+                bool showRepair = canShowHud;
                 if (repairProgressPanel.activeSelf != showRepair)
                 {
                     repairProgressPanel.SetActive(showRepair);
@@ -149,12 +160,12 @@ namespace TheLastSignal.UI
             }
 
             // 2. Update Screen-Edge Waypoint Icons (Survivors only, outside Drone)
-            UpdateObjectiveWaypoints(!isMonster && !isPilotingDrone && localPlayer != null);
+            UpdateObjectiveWaypoints(canShowHud && !isMonster);
 
             // 3. Update Role & Ability HUD (Bottom-Right, Survivors only)
             if (rolePanel == null) return;
 
-            bool shouldShowRole = localPlayer != null && !isMonster && !isPilotingDrone;
+            bool shouldShowRole = canShowHud && !isMonster;
             if (rolePanel.activeSelf != shouldShowRole)
             {
                 rolePanel.SetActive(shouldShowRole);
@@ -215,8 +226,8 @@ namespace TheLastSignal.UI
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
                     string hex = pulse > 0.5f ? "#22C55E" : "#86EFAC";
                     repairCounterText.text = GameLocalization.Text(
-                        $"<b><color={hex}>CỬA THOÁT HIỂM ĐÃ MỞ ({repaired} / {required}) — CHẠY VỀ LỐI THOÁT!</color></b>",
-                        $"<b><color={hex}>EMERGENCY EXITS UNLOCKED ({repaired} / {required}) — ESCAPE TO EXIT ZONE!</color></b>");
+                        $"<b><color={hex}>LỐI THOÁT PHÒNG AN TOÀN ĐÃ MỞ — CHẠY VỀ CHỖ SPAWN!</color></b>",
+                        $"<b><color={hex}>SAFE ROOM EXIT UNLOCKED — RETURN TO SPAWN!</color></b>");
                 }
                 else if (allRepairsComplete)
                 {

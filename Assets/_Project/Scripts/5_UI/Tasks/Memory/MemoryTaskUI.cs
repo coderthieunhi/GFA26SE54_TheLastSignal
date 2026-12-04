@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -213,8 +214,8 @@ namespace TheLastSignal.UI.Tasks
                     pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
                 headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"BỘ NHỚ LÒ PHẢN ỨNG // {station.StationDisplayName.ToUpper()}{pipelineInfo}",
-                    $"REACTOR MEMORY CORE // {station.StationDisplayName.ToUpper()}{pipelineInfo}");
+                    $"BỘ NHỚ LÒ PHẢN ỨNG{pipelineInfo}",
+                    $"REACTOR MEMORY CORE{pipelineInfo}");
             }
 
             if (closeButton != null)
@@ -313,14 +314,13 @@ namespace TheLastSignal.UI.Tasks
         {
             if (isShowingSequence || isFinished) return;
 
-            // Play the corresponding audio note
-            PlayTone(index);
-
             // Check correctness
             int expected = sequence[playerInputIndex];
 
             if (index == expected)
             {
+                // Play the corresponding audio note only on valid hit
+                PlayTone(index);
                 // Correct button pressed
                 StartCoroutine(FlashKeypadTile(index, KeypadTileFlash, 0.18f));
                 playerInputIndex++;
@@ -356,11 +356,12 @@ namespace TheLastSignal.UI.Tasks
                 monitorStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>KHỚP CHUỖI!</color>", "<color=#00FF7F>SEQUENCE MATCHED!</color>");
             }
 
+            yield return new WaitForSeconds(0.10f);
             PlaySuccessSound();
 
             // Quick green ripple on all keypad tiles
             yield return FlashAllKeypadTiles(KeypadTileFlash, 0.25f);
-            yield return new WaitForSeconds(0.35f);
+            yield return new WaitForSeconds(0.30f);
 
             StartStage(currentStage + 1);
         }
@@ -370,13 +371,13 @@ namespace TheLastSignal.UI.Tasks
             isShowingSequence = true;
             SetKeypadInteractable(false);
 
-            if (activePlayer != null)
+            if (activeTaskLocation != null)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                    activePlayer.transform.position,
-                    9.5f,
-                    true,
-                    new Color(1.0f, 0.35f, 0.25f, 0.65f));
+                activeTaskLocation.ReportMinigameFault(activePlayer, 24f);
+            }
+            else if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 24f);
             }
 
             PlayErrorSound();
@@ -405,6 +406,7 @@ namespace TheLastSignal.UI.Tasks
             isShowingSequence = true;
             SetKeypadInteractable(false);
 
+            yield return new WaitForSeconds(0.10f);
             PlaySuccessSound();
 
             // Light all stage LEDs
@@ -454,6 +456,10 @@ namespace TheLastSignal.UI.Tasks
         {
             StopAllCoroutines();
             activePlayRoutine = null;
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -741,10 +747,7 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
 
             // 9 musical frequencies (Major scale from C4 to D5)
             float[] freqs = new float[] {
@@ -762,7 +765,7 @@ namespace TheLastSignal.UI.Tasks
             noteClips = new AudioClip[9];
             for (int i = 0; i < 9; i++)
             {
-                noteClips[i] = CreateSineTone(freqs[i], 0.28f, 0.45f);
+                noteClips[i] = CreateSineTone(freqs[i], 0.28f, 0.42f);
             }
 
             successClip = CreateChimeTone();
@@ -774,7 +777,7 @@ namespace TheLastSignal.UI.Tasks
             if (audioSource == null || noteClips == null) return;
             if (index >= 0 && index < noteClips.Length && noteClips[index] != null)
             {
-                audioSource.PlayOneShot(noteClips[index]);
+                audioSource.PlayOneShot(noteClips[index], 0.85f);
             }
         }
 
@@ -782,7 +785,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && successClip != null)
             {
-                audioSource.PlayOneShot(successClip);
+                audioSource.PlayOneShot(successClip, 0.80f);
             }
         }
 
@@ -790,64 +793,57 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && errorClip != null)
             {
-                audioSource.PlayOneShot(errorClip);
+                audioSource.PlayOneShot(errorClip, 0.75f);
             }
         }
 
-        private static AudioClip CreateSineTone(float frequency, float duration, float volume = 0.5f)
+        private static AudioClip CreateSineTone(float frequency, float duration, float volume = 0.45f)
         {
-            int sampleRate = 44100;
+            const int sampleRate = 44100;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float envelope = 1f;
-                if (t < 0.02f) envelope = t / 0.02f;
+                if (t < 0.018f) envelope = t / 0.018f;
                 else if (t > duration - 0.06f) envelope = (duration - t) / 0.06f;
                 data[i] = Mathf.Sin(2f * Mathf.PI * frequency * t) * volume * envelope;
             }
-            AudioClip clip = AudioClip.Create($"Tone_{frequency}", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip($"Tone_{frequency:F0}", data, sampleRate, 0.004f, 0.025f, 0.72f);
         }
 
         private static AudioClip CreateChimeTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.45f;
+            const int sampleRate = 44100;
+            const float duration = 0.45f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = Mathf.Clamp01((duration - t) / duration);
-                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.3f +
-                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.3f +
-                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.3f) * env;
+                float env = 1f - Mathf.Pow(t / duration, 0.8f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.26f +
+                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.25f +
+                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.24f) * env;
             }
-            AudioClip clip = AudioClip.Create("Chime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("MemoryChime", data, sampleRate, 0.005f, 0.04f, 0.80f);
         }
 
         private static AudioClip CreateErrorTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.35f;
+            const int sampleRate = 44100;
+            const float duration = 0.35f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Clamp01((duration - t) / duration);
-                // Low harsh square/saw wave tone
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 130f * t));
-                data[i] = wave * 0.35f * env;
+                float wave = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 130f * t) * 0.42f;
+                data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create("ErrorBuzz", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("ErrorBuzz", data, sampleRate, 0.005f, 0.04f, 0.68f);
         }
 
         #endregion
@@ -942,7 +938,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("BỘ NHỚ LÒ PHẢN ỨNG // MK-IV", "REACTOR MEMORY CORE // MK-IV");
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("BỘ NHỚ LÒ PHẢN ỨNG", "REACTOR MEMORY CORE");
             headerTxt.fontSize = 22;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;

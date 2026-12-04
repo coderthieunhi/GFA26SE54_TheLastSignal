@@ -56,6 +56,17 @@ namespace TheLastSignal.Entities
             ApplyUnlockedVisual(unlocked);
         }
 
+        public bool IsPointInsideOrNear(Vector2 worldPos, float tolerance = 1.5f)
+        {
+            Collider2D col = GetComponent<Collider2D>();
+            if (col != null)
+            {
+                Vector2 closest = col.ClosestPoint(worldPos);
+                return (closest - worldPos).sqrMagnitude <= (tolerance * tolerance);
+            }
+            return ((Vector2)transform.position - worldPos).sqrMagnitude <= (tolerance * tolerance + 9.0f);
+        }
+
         private void ApplyUnlockedVisual(bool unlocked)
         {
             if (zoneRenderer != null)
