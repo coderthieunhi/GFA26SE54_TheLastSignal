@@ -16,6 +16,10 @@ Assets/_Project/*.png -filter -diff -merge -text
 # disk. A literal-path carve-out doesn't work here (git's gitattributes patterns don't support
 # backslash-escaped spaces the way .gitignore's do), hence this root-only glob instead.
 Assets/*.png -filter -diff -merge -text
+
+# Same raw-blob-vs-LFS-pointer mismatch as above, but for the Screenshots reference-image
+# folder: these were committed before LFS tracking existed too.
+Assets/Screenshots/*.png -filter -diff -merge -text
 *.jpg filter=lfs diff=lfs merge=lfs -text
 *.jpeg filter=lfs diff=lfs merge=lfs -text
 *.tga filter=lfs diff=lfs merge=lfs -text
