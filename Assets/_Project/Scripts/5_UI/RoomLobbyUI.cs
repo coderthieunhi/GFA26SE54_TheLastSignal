@@ -26,6 +26,7 @@ namespace TheLastSignal.UI
         [Header("Backend & Network Wiring")]
         [SerializeField] private RoomManager roomManager;
         [SerializeField] private MatchmakingManager matchmakingManager;
+        [SerializeField] private StoreManager storeManager;
         [SerializeField] private NetworkManagerExt networkManagerExt;
 
         [Header("Configuration")]
@@ -38,6 +39,7 @@ namespace TheLastSignal.UI
             Auth,
             OnlineMenu,
             Queue,
+            Store,
             RoomLobby,
             Guide,
             Settings,
@@ -69,6 +71,7 @@ namespace TheLastSignal.UI
         private GameObject authPanel;
         private GameObject menuPanel;
         private GameObject queuePanel;
+        private GameObject storePanel;
         private GameObject roomPanel;
         private GameObject guidePanel;
         private GameObject settingsPanel;
@@ -86,6 +89,10 @@ namespace TheLastSignal.UI
         private Button quickMatchButton;
         private TextMeshProUGUI queueStatusText;
         private Button cancelQueueButton;
+
+        private Transform skinListContainer;
+        private TextMeshProUGUI storeStatusText;
+        private readonly List<GameObject> spawnedSkinRows = new List<GameObject>();
 
         private TMP_InputField authServerUrlInputField;
         private TMP_InputField authUsernameField;
@@ -243,6 +250,16 @@ namespace TheLastSignal.UI
                 }
             }
 
+            if (storeManager == null)
+            {
+                storeManager = FindAnyObjectByType<StoreManager>();
+                if (storeManager == null)
+                {
+                    GameObject storeGo = new GameObject("StoreManager");
+                    storeManager = storeGo.AddComponent<StoreManager>();
+                }
+            }
+
             if (networkManagerExt == null)
             {
                 networkManagerExt = FindAnyObjectByType<NetworkManagerExt>();
@@ -301,6 +318,16 @@ namespace TheLastSignal.UI
                 matchmakingManager.OnError += HandleMatchmakingError;
             }
 
+            if (storeManager != null)
+            {
+                storeManager.OnCatalogUpdated += HandleStoreCatalogUpdated;
+                storeManager.OnCheckoutStarted += HandleStoreCheckoutStarted;
+                storeManager.OnPurchaseCompleted += HandleStorePurchaseCompleted;
+                storeManager.OnPurchaseFailed += HandleStorePurchaseFailed;
+                storeManager.OnEquipped += HandleStoreEquipped;
+                storeManager.OnError += HandleStoreError;
+            }
+
             if (NetworkManager.Singleton != null)
             {
                 NetworkManager.Singleton.OnClientConnectedCallback += HandleNetcodeConnected;
@@ -342,6 +369,16 @@ namespace TheLastSignal.UI
                 matchmakingManager.OnMatched -= HandleMatchmakingMatched;
                 matchmakingManager.OnCancelled -= HandleMatchmakingCancelled;
                 matchmakingManager.OnError -= HandleMatchmakingError;
+            }
+
+            if (storeManager != null)
+            {
+                storeManager.OnCatalogUpdated -= HandleStoreCatalogUpdated;
+                storeManager.OnCheckoutStarted -= HandleStoreCheckoutStarted;
+                storeManager.OnPurchaseCompleted -= HandleStorePurchaseCompleted;
+                storeManager.OnPurchaseFailed -= HandleStorePurchaseFailed;
+                storeManager.OnEquipped -= HandleStoreEquipped;
+                storeManager.OnError -= HandleStoreError;
             }
 
             if (NetworkManager.Singleton != null)
@@ -956,7 +993,8 @@ namespace TheLastSignal.UI
                 return;
             }
 
-            Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId}");
+            string reason = NetworkManager.Singleton != null ? NetworkManager.Singleton.DisconnectReason : string.Empty;
+            Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId}, reason: '{reason}'");
             gameObject.SetActive(true);
             ShowErrorMessage(L("Đã mất kết nối tới máy chủ trận đấu.", "Disconnected from game server."));
             SetBusy(false);
@@ -1003,6 +1041,22 @@ namespace TheLastSignal.UI
             ShowView(MenuScreenView.Queue);
         }
 
+        /// <summary>WF-01 F-04: opens the skin store - requires login same as Online, and kicks off a
+        /// catalog refresh so the list is never stale from a previous session/purchase.</summary>
+        private void ShowStoreView()
+        {
+            if (!AuthSession.IsLoggedIn)
+            {
+                ShowView(MenuScreenView.Auth);
+                return;
+            }
+            ShowView(MenuScreenView.Store);
+            if (storeManager != null)
+            {
+                _ = storeManager.RefreshCatalogAsync(roomManager != null ? roomManager.BackendUrl : null);
+            }
+        }
+
         private void ShowRoomView() => ShowView(MenuScreenView.RoomLobby);
         private void ShowGuideView()
         {
@@ -1038,6 +1092,7 @@ namespace TheLastSignal.UI
                 soloRoleButtons.Clear();
                 soloDiffButtons.Clear();
                 spawnedPlayerRows.Clear();
+                spawnedSkinRows.Clear();
 
                 for (int i = transform.childCount - 1; i >= 0; i--)
                 {
@@ -1082,6 +1137,7 @@ namespace TheLastSignal.UI
             if (authPanel != null) authPanel.SetActive(view == MenuScreenView.Auth);
             if (menuPanel != null) menuPanel.SetActive(view == MenuScreenView.OnlineMenu);
             if (queuePanel != null) queuePanel.SetActive(view == MenuScreenView.Queue);
+            if (storePanel != null) storePanel.SetActive(view == MenuScreenView.Store);
             if (roomPanel != null) roomPanel.SetActive(view == MenuScreenView.RoomLobby);
             if (guidePanel != null) guidePanel.SetActive(view == MenuScreenView.Guide);
             if (settingsPanel != null) settingsPanel.SetActive(view == MenuScreenView.Settings);
@@ -1124,6 +1180,7 @@ namespace TheLastSignal.UI
                 MenuScreenView.Auth => authPanel,
                 MenuScreenView.OnlineMenu => menuPanel,
                 MenuScreenView.Queue => queuePanel,
+                MenuScreenView.Store => storePanel,
                 MenuScreenView.RoomLobby => roomPanel,
                 MenuScreenView.Guide => guidePanel,
                 MenuScreenView.Settings => settingsPanel,
@@ -1348,6 +1405,127 @@ namespace TheLastSignal.UI
                     }
                 }
             }
+        }
+
+        // ---------------------------------------------------------------- WF-01 F-04: Cửa hàng skin
+
+        private void ClearSpawnedSkinRows()
+        {
+            for (int i = 0; i < spawnedSkinRows.Count; i++)
+            {
+                if (spawnedSkinRows[i] != null)
+                {
+                    Destroy(spawnedSkinRows[i]);
+                }
+            }
+            spawnedSkinRows.Clear();
+        }
+
+        private GameObject CreateSkinRow(SkinDto skin)
+        {
+            GameObject row = new GameObject($"SkinRow_{skin.code}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            row.transform.SetParent(skinListContainer, false);
+
+            LayoutElement rowLe = row.GetComponent<LayoutElement>();
+            rowLe.minHeight = 56f;
+            rowLe.preferredHeight = 56f;
+
+            row.GetComponent<Image>().color = skin.equipped
+                ? new Color(0.10f, 0.30f, 0.16f, 0.92f)
+                : new Color(0.032f, 0.038f, 0.055f, 0.88f);
+            AddOutline(row, skin.owned
+                ? new Color(0.25f, 0.88f, 0.50f, 0.5f)
+                : new Color(0.28f, 0.34f, 0.42f, 0.42f), 1f);
+
+            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(12, 12, 6, 6);
+            layout.spacing = 10f;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            layout.childAlignment = TextAnchor.MiddleLeft;
+
+            TextMeshProUGUI nameLbl = CreateLabel(row.transform, $"{skin.name} ({skin.characterRole})", 0f,
+                Color.white, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(nameLbl.gameObject, 1f);
+
+            CreateLabel(row.transform, $"{skin.price:N0}đ", 95f, new Color(1f, 0.85f, 0.3f, 1f),
+                13f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 24f);
+
+            if (skin.equipped)
+            {
+                CreateLabel(row.transform, "ĐANG DÙNG", 100f, new Color(0.25f, 0.88f, 0.50f, 1f),
+                    12f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
+            }
+            else if (skin.owned)
+            {
+                string skinId = skin.skinId;
+                Button equipBtn = CreateStyledButton(row.transform, "TRANG BỊ", new Color(0.15f, 0.45f, 0.65f, 1f), 100f, 34f, 12f);
+                equipBtn.onClick.AddListener(() => OnEquipSkinClicked(skinId));
+            }
+            else
+            {
+                string skinId = skin.skinId;
+                Button buyBtn = CreateStyledButton(row.transform, "MUA", new Color(0.55f, 0.15f, 0.55f, 1f), 100f, 34f, 12f);
+                buyBtn.onClick.AddListener(() => OnBuySkinClicked(skinId));
+            }
+
+            return row;
+        }
+
+        private async void OnBuySkinClicked(string skinId)
+        {
+            if (storeManager == null || storeManager.IsAwaitingPayment) return;
+            SetStoreStatus("Đang tạo đơn thanh toán...");
+            await storeManager.CheckoutAsync(skinId);
+        }
+
+        private async void OnEquipSkinClicked(string skinId)
+        {
+            if (storeManager == null) return;
+            SetStoreStatus("Đang trang bị skin...");
+            await storeManager.EquipAsync(skinId);
+        }
+
+        private void SetStoreStatus(string message)
+        {
+            if (storeStatusText != null) storeStatusText.text = message;
+        }
+
+        private void HandleStoreCatalogUpdated(List<SkinDto> catalog)
+        {
+            ClearSpawnedSkinRows();
+            if (skinListContainer == null || catalog == null) return;
+            for (int i = 0; i < catalog.Count; i++)
+            {
+                spawnedSkinRows.Add(CreateSkinRow(catalog[i]));
+            }
+        }
+
+        private void HandleStoreCheckoutStarted(string checkoutUrl)
+        {
+            SetStoreStatus("Đã mở trang thanh toán PayOS trong trình duyệt. Đang chờ xác nhận...");
+        }
+
+        private void HandleStorePurchaseCompleted(string skinId)
+        {
+            SetStoreStatus("Thanh toán thành công! Skin đã được mở khóa.");
+        }
+
+        private void HandleStorePurchaseFailed(string reason)
+        {
+            SetStoreStatus(reason);
+        }
+
+        private void HandleStoreEquipped(string skinId)
+        {
+            SetStoreStatus("Đã trang bị skin.");
+        }
+
+        private void HandleStoreError(string message)
+        {
+            SetStoreStatus(message);
         }
 
         private void ClearSpawnedPlayerRows()
@@ -1632,6 +1810,7 @@ namespace TheLastSignal.UI
 
             BuildBackdropLayer();
             BuildAuthPanel();
+            BuildStorePanel();
 
             // Shared Option 1 Horror Theme across Main Menu & all connected Modals
             Color cardSurface = new Color(0.024f, 0.028f, 0.042f, 0.96f);
@@ -1718,6 +1897,11 @@ namespace TheLastSignal.UI
             quickMatchButton = CreateStyledButton(onlineCard.transform, L("⚡ TÌM TRẬN NHANH (GHÉP TỰ ĐỘNG)", "⚡ QUICK MATCH (AUTO)"),
                 new Color(0.62f, 0.38f, 0.08f, 1f), 0f, 42f, 15f);
             quickMatchButton.onClick.AddListener(OnQuickMatchClicked);
+
+            // WF-01 F-04: cửa hàng skin trang phục
+            Button openStoreButton = CreateStyledButton(onlineCard.transform, L("🛒 CỬA HÀNG SKIN", "🛒 SKIN STORE"),
+                new Color(0.42f, 0.18f, 0.52f, 1f), 0f, 42f, 15f);
+            openStoreButton.onClick.AddListener(ShowStoreView);
 
             // Thanh gọn hiển thị server hiện tại + nút mở cài đặt nâng cao (thu gọn mặc định)
             GameObject serverSummaryRow = new GameObject("ServerSummaryRow", typeof(RectTransform), typeof(LayoutElement));
@@ -2396,6 +2580,79 @@ namespace TheLastSignal.UI
             authBackBtn.onClick.AddListener(ShowMainMenuView);
 
             authPanel.SetActive(false);
+        }
+
+        /// <summary>WF-01 F-04: skin catalog - a scrollable list of skin rows (name, price,
+        /// owned/equipped state, Buy/Equip button), filled by HandleStoreCatalogUpdated whenever
+        /// StoreManager's catalog changes.</summary>
+        private void BuildStorePanel()
+        {
+            storePanel = new GameObject("StorePanel", typeof(RectTransform), typeof(Image));
+            storePanel.transform.SetParent(transform, false);
+            RectTransform storeRect = storePanel.GetComponent<RectTransform>();
+            storeRect.anchorMin = new Vector2(0.5f, 0.5f);
+            storeRect.anchorMax = new Vector2(0.5f, 0.5f);
+            storeRect.sizeDelta = new Vector2(560f, 640f);
+            storePanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+
+            VerticalLayoutGroup storeLayout = storePanel.AddComponent<VerticalLayoutGroup>();
+            storeLayout.padding = new RectOffset(24, 24, 20, 20);
+            storeLayout.spacing = 10f;
+            storeLayout.childControlWidth = true;
+            storeLayout.childForceExpandWidth = true;
+
+            CreateLabel(storePanel.transform, "CỬA HÀNG SKIN", 0, new Color(0.3f, 0.8f, 1f), 22, FontStyles.Bold, TextAlignmentOptions.Center);
+            storeStatusText = CreateLabel(storePanel.transform, string.Empty, 0, new Color(1f, 0.85f, 0.3f), 13, FontStyles.Normal, TextAlignmentOptions.Center);
+
+            GameObject scrollGo = new GameObject("SkinScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
+            scrollGo.transform.SetParent(storePanel.transform, false);
+            scrollGo.GetComponent<Image>().color = new Color(0.03f, 0.035f, 0.05f, 0.6f);
+            LayoutElement scrollLe = scrollGo.GetComponent<LayoutElement>();
+            scrollLe.minHeight = 420f;
+            scrollLe.preferredHeight = 420f;
+            scrollLe.flexibleHeight = 1f;
+
+            GameObject viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+            viewportGo.transform.SetParent(scrollGo.transform, false);
+            RectTransform viewportRect = viewportGo.GetComponent<RectTransform>();
+            viewportRect.anchorMin = Vector2.zero;
+            viewportRect.anchorMax = Vector2.one;
+            viewportRect.offsetMin = Vector2.zero;
+            viewportRect.offsetMax = Vector2.zero;
+
+            GameObject contentGo = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            contentGo.transform.SetParent(viewportGo.transform, false);
+            RectTransform contentRect = contentGo.GetComponent<RectTransform>();
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.anchoredPosition = Vector2.zero;
+            contentRect.sizeDelta = Vector2.zero;
+
+            VerticalLayoutGroup contentLayout = contentGo.GetComponent<VerticalLayoutGroup>();
+            contentLayout.padding = new RectOffset(6, 6, 6, 6);
+            contentLayout.spacing = 8f;
+            contentLayout.childControlWidth = true;
+            contentLayout.childControlHeight = true;
+            contentLayout.childForceExpandWidth = true;
+            contentLayout.childForceExpandHeight = false;
+
+            ContentSizeFitter contentFitter = contentGo.GetComponent<ContentSizeFitter>();
+            contentFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            ScrollRect scrollRect = scrollGo.GetComponent<ScrollRect>();
+            scrollRect.content = contentRect;
+            scrollRect.viewport = viewportRect;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+
+            skinListContainer = contentGo.transform;
+
+            Button storeBackBtn = CreateStyledButton(storePanel.transform, "← QUAY LẠI MENU", new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f);
+            storeBackBtn.onClick.AddListener(ShowMenuView);
+
+            storePanel.SetActive(false);
         }
 
         private void BuildMainMenuPanel(Color accentCyan, Color textPrimary, Color textMuted)

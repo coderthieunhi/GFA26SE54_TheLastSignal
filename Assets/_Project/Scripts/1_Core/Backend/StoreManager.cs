@@ -1,0 +1,239 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace TheLastSignal.Core.Backend
+{
+    /// <summary>
+    /// WF-01 F-04: client-side cosmetic skin store session. Same shape as RoomManager/
+    /// MatchmakingManager's own fetch/poll/event pattern - load the catalog, start a PayOS checkout
+    /// (hands the player off to their system browser via Application.OpenURL, since Unity can't embed
+    /// PayOS's hosted page), then poll the resulting transaction until it leaves PENDING.
+    /// </summary>
+    public class StoreManager : MonoBehaviour
+    {
+        public static StoreManager Instance { get; private set; }
+
+        [Header("Polling")]
+        [SerializeField] private float transactionPollIntervalSeconds = 2f;
+        [SerializeField] private float transactionPollTimeoutSeconds = 600f; // 10 min - player completes payment externally
+        [SerializeField] private int requestTimeoutSeconds = 10;
+
+        public List<SkinDto> Catalog { get; private set; } = new List<SkinDto>();
+        public bool IsAwaitingPayment => pollCoroutine != null;
+
+        public event Action<List<SkinDto>> OnCatalogUpdated;
+        public event Action<string> OnCheckoutStarted; // checkoutUrl
+        public event Action<string> OnPurchaseCompleted; // skinId
+        public event Action<string> OnPurchaseFailed; // reason
+        public event Action<string> OnEquipped; // skinId
+        public event Action<string> OnError;
+
+        private StoreApiClient apiClient;
+        private Coroutine pollCoroutine;
+        private string backendUrl = "http://localhost:8080";
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            StopPolling();
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
+        private StoreApiClient ResolveApiClient(string url)
+        {
+            if (!string.IsNullOrWhiteSpace(url))
+            {
+                backendUrl = url;
+            }
+            if (apiClient == null)
+            {
+                apiClient = new StoreApiClient(backendUrl, requestTimeoutSeconds);
+            }
+            return apiClient;
+        }
+
+        public async Task<bool> RefreshCatalogAsync(string backendUrlOverride = null)
+        {
+            if (!AuthSession.IsLoggedIn)
+            {
+                OnError?.Invoke("Vui lòng đăng nhập trước khi mở cửa hàng.");
+                return false;
+            }
+
+            try
+            {
+                List<SkinDto> catalog = await ResolveApiClient(backendUrlOverride).GetCatalogAsync();
+                Catalog = catalog ?? new List<SkinDto>();
+                OnCatalogUpdated?.Invoke(Catalog);
+                return true;
+            }
+            catch (RoomApiException ex)
+            {
+                Debug.LogWarning($"[StoreManager] Tải danh sách skin thất bại: {ex.Message}");
+                OnError?.Invoke(ex.Message);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[StoreManager] Lỗi hệ thống khi tải danh sách skin: {ex.Message}");
+                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                return false;
+            }
+        }
+
+        public async Task<bool> CheckoutAsync(string skinId)
+        {
+            if (!AuthSession.IsLoggedIn)
+            {
+                OnError?.Invoke("Vui lòng đăng nhập trước khi mua skin.");
+                return false;
+            }
+
+            try
+            {
+                CheckoutResponseDto checkout = await ResolveApiClient(null).CheckoutAsync(skinId);
+                if (checkout == null || string.IsNullOrEmpty(checkout.checkoutUrl))
+                {
+                    OnError?.Invoke("Không nhận được link thanh toán từ PayOS.");
+                    return false;
+                }
+
+                Application.OpenURL(checkout.checkoutUrl);
+                OnCheckoutStarted?.Invoke(checkout.checkoutUrl);
+                StartPolling(checkout.transactionId, skinId);
+                return true;
+            }
+            catch (RoomApiException ex)
+            {
+                Debug.LogWarning($"[StoreManager] Tạo đơn thanh toán thất bại: {ex.Message}");
+                OnError?.Invoke(ex.Message);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[StoreManager] Lỗi hệ thống khi tạo đơn thanh toán: {ex.Message}");
+                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                return false;
+            }
+        }
+
+        public async Task<bool> EquipAsync(string skinId)
+        {
+            if (!AuthSession.IsLoggedIn)
+            {
+                OnError?.Invoke("Vui lòng đăng nhập trước khi trang bị skin.");
+                return false;
+            }
+
+            try
+            {
+                await ResolveApiClient(null).EquipAsync(skinId);
+                OnEquipped?.Invoke(skinId);
+                await RefreshCatalogAsync();
+                return true;
+            }
+            catch (RoomApiException ex)
+            {
+                Debug.LogWarning($"[StoreManager] Trang bị skin thất bại: {ex.Message}");
+                OnError?.Invoke(ex.Message);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[StoreManager] Lỗi hệ thống khi trang bị skin: {ex.Message}");
+                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                return false;
+            }
+        }
+
+        public void CancelAwaitingPayment()
+        {
+            StopPolling();
+        }
+
+        private void StartPolling(string transactionId, string skinId)
+        {
+            StopPolling();
+            pollCoroutine = StartCoroutine(PollTransactionRoutine(transactionId, skinId));
+        }
+
+        private void StopPolling()
+        {
+            if (pollCoroutine != null)
+            {
+                StopCoroutine(pollCoroutine);
+                pollCoroutine = null;
+            }
+        }
+
+        private IEnumerator PollTransactionRoutine(string transactionId, string skinId)
+        {
+            WaitForSeconds wait = new WaitForSeconds(transactionPollIntervalSeconds);
+            float elapsed = 0f;
+            int consecutiveErrors = 0;
+
+            while (elapsed < transactionPollTimeoutSeconds)
+            {
+                yield return wait;
+                elapsed += transactionPollIntervalSeconds;
+
+                Task<PaymentTransactionDto> task = ResolveApiClient(null).GetTransactionAsync(transactionId);
+                while (!task.IsCompleted)
+                {
+                    yield return null;
+                }
+
+                if (task.IsFaulted)
+                {
+                    consecutiveErrors++;
+                    Debug.LogWarning($"[StoreManager] Polling giao dịch lỗi ({consecutiveErrors} lần liên tiếp): {task.Exception?.GetBaseException().Message}");
+                    if (consecutiveErrors >= 4)
+                    {
+                        pollCoroutine = null;
+                        OnError?.Invoke("Mất kết nối với máy chủ khi đang chờ xác nhận thanh toán.");
+                        yield break;
+                    }
+                    continue;
+                }
+
+                consecutiveErrors = 0;
+                PaymentTransactionDto tx = task.Result;
+                if (tx == null) continue;
+
+                if (tx.IsPaid)
+                {
+                    pollCoroutine = null;
+                    OnPurchaseCompleted?.Invoke(skinId);
+                    _ = RefreshCatalogAsync();
+                    yield break;
+                }
+
+                if (tx.IsCancelled || tx.IsFailed)
+                {
+                    pollCoroutine = null;
+                    OnPurchaseFailed?.Invoke(tx.IsCancelled ? "Giao dịch đã bị hủy." : "Thanh toán thất bại.");
+                    yield break;
+                }
+                // Still PENDING - keep polling.
+            }
+
+            pollCoroutine = null;
+            OnPurchaseFailed?.Invoke("Hết thời gian chờ xác nhận thanh toán. Vui lòng kiểm tra lại giao dịch sau.");
+        }
+    }
+}
