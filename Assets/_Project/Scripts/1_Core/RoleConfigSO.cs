@@ -1,43 +1,33 @@
 using System;
 using UnityEngine;
+using TheLastSignal.Core.Backend;
 
 namespace TheLastSignal.Core
 {
-    /// <summary>Per-role tunables. Fields beyond staminaCapacity/repairSpeedMultiplier are only
-    /// meaningful for the role that actually uses them (currently Logistics' stun) — kept on every
-    /// entry rather than role-specific subclasses so a future role's ability can reuse them without a
-    /// data-shape change, per the design brief's "keep the config fields ready" note.</summary>
     [Serializable]
     public class RoleData
     {
         public SurvivorRole role;
         public string displayName;
-        [Tooltip("Replicated to every Survivor's PlayerStamina at role assignment.")]
         public float staminaCapacity = 100f;
-        [Tooltip("Multiplies StationRepair's progress-per-interact for whoever is repairing.")]
         public float repairSpeedMultiplier = 1f;
 
-        [Header("Drone Operator ability (FR-SUR-06, BR-17)")]
+        [Header("Drone Operator ability")]
         public float droneBatteryCapacity = 138f;
         public float droneBatteryDrainRate = 4.0f;
-        public float droneBatteryRechargeRate = 0.8333f; // 115 units in ~138s (~0.8333/s)
+        public float droneBatteryRechargeRate = 0.8333f;
         public float droneMoveSpeed = 2.4f;
         public float droneSpotlightRange = 8.0f;
         public float droneSpotlightAngle = 45f;
         public float droneRadarRadius = 12f;
         public float droneRadarPingInterval = 1.5f;
 
-        [Header("Logistics stun ability (unused by other roles)")]
+        [Header("Logistics stun ability")]
         public float stunDuration = 3f;
         public float stunCooldown = 15f;
         public float stunRange = 4f;
     }
 
-    /// <summary>
-    /// Designer-tunable per-role data: name, stamina capacity, repair speed multiplier, and ability
-    /// parameters. Consumed by PlayerRole/PlayerStamina/LogisticsStunAbility/StationRepair — no magic
-    /// numbers in those classes.
-    /// </summary>
     [CreateAssetMenu(menuName = "TheLastSignal/Configs/Role Config", fileName = "RoleConfigSO")]
     public class RoleConfigSO : ScriptableObject
     {
@@ -84,6 +74,29 @@ namespace TheLastSignal.Core
                 SurvivorRole.Logistics => logistics,
                 _ => mechanic
             };
+        }
+
+        public void ApplyRuntimeValues(GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+
+            engineer.staminaCapacity = cfg.engineerStaminaCapacity;
+            engineer.repairSpeedMultiplier = cfg.engineerRepairSpeedMultiplier;
+
+            mechanic.staminaCapacity = cfg.droneOperatorStaminaCapacity;
+            mechanic.droneBatteryCapacity = cfg.droneMaxBattery;
+            mechanic.droneBatteryDrainRate = cfg.droneBatteryDrainPerSec;
+            mechanic.droneBatteryRechargeRate = cfg.droneBatteryRechargePerSec;
+            mechanic.droneMoveSpeed = cfg.droneFlightSpeed;
+            mechanic.droneSpotlightRange = cfg.droneSpotlightRange;
+            mechanic.droneSpotlightAngle = cfg.droneSpotlightAngle;
+            mechanic.droneRadarRadius = cfg.droneRadarRadius;
+            mechanic.droneRadarPingInterval = cfg.droneRadarPingIntervalSec;
+
+            logistics.staminaCapacity = cfg.logisticsStaminaCapacity;
+            logistics.stunDuration = cfg.logisticsStunDurationSec;
+            logistics.stunCooldown = cfg.logisticsStunCooldownSec;
+            logistics.stunRange = cfg.logisticsStunRange;
         }
     }
 }

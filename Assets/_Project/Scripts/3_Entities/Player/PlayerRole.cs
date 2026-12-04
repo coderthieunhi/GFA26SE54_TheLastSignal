@@ -18,6 +18,21 @@ namespace TheLastSignal.Entities.Player
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
         [SerializeField] private RoleConfigSO roleConfig;
+        private RoleConfigSO runtimeRoleConfigClone;
+
+        public void ApplyRuntimeRoleConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            if (runtimeRoleConfigClone == null)
+            {
+                runtimeRoleConfigClone = roleConfig != null
+                    ? Instantiate(roleConfig)
+                    : ScriptableObject.CreateInstance<RoleConfigSO>();
+                roleConfig = runtimeRoleConfigClone;
+            }
+            runtimeRoleConfigClone.ApplyRuntimeValues(cfg);
+            OnRoleChanged?.Invoke(Role);
+        }
 
         private readonly NetworkVariable<SurvivorRole> role = new NetworkVariable<SurvivorRole>(
             SurvivorRole.DroneOperator, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);

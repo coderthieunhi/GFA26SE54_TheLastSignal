@@ -211,7 +211,7 @@ namespace TheLastSignal.Systems.Sanity
 
             if (nearEngineer)
             {
-                delta += 0.75f;
+                delta += config.EngineerAuraBonusPerSecond;
             }
 
             return Mathf.Clamp(currentValue + delta * tickSeconds, 0f, config.MaxSanity);
