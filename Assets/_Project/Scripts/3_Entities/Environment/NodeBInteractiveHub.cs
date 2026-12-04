@@ -42,6 +42,18 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private float monsterChannelDuration = 1.0f;
         [SerializeField] private float emergencyResetDuration = 5.0f;
 
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            maxFuseSwitches = Mathf.Max(1, cfg.nodeBMaxFuseSwitches);
+            remainingFuseSwitches = maxFuseSwitches;
+            emergencyResetDuration = Mathf.Max(0.5f, cfg.nodeBEmergencyResetSec);
+            if (IsSpawned && IsServer)
+            {
+                netRemainingFuses.Value = maxFuseSwitches;
+            }
+        }
+
         [Header("Door References")]
         [SerializeField] private DoorController doorNorth;
         [SerializeField] private DoorController doorSouth;
@@ -693,7 +705,8 @@ namespace TheLastSignal.Entities.Environment
         private void AlertNearbyMonsters()
         {
             // Loud arc flash & mechanical noise informs nearby monsters of survivor activity
-            TheLastSignal.Entities.Monster.ShadeAIController.NotifyNoise(transform.position, 24.0f);
+            float noiseRad = TheLastSignal.Core.Backend.GameBalanceConfig.Active.nodeBBreakerNoiseRadius;
+            TheLastSignal.Entities.Monster.ShadeAIController.NotifyNoise(transform.position, noiseRad);
             Debug.LogWarning("[NodeBJunctionTerminal] Breaker arc flash & noise emitted at Node B!");
         }
 

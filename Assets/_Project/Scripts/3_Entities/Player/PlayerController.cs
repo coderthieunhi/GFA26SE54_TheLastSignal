@@ -118,9 +118,20 @@ namespace TheLastSignal.Entities.Player
         private float sprintNoiseTimer = 0f;
         private float footstepTimer = 0.2f;
         private float lastPingServerTime = -10f;
-        private const float SprintSpeedMultiplier = 1.24f;
         private const float SprintNoiseInterval = 0.65f;
-        private const float SprintNoiseRadius = 6.5f;
+
+        public int MachinesRepairedCount { get; private set; }
+        public int TeammatesRevivedCount { get; private set; }
+
+        public void RecordMachineRepaired() => MachinesRepairedCount++;
+        public void RecordTeammateRevived() => TeammatesRevivedCount++;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            moveSpeed = IsMonster ? cfg.shadePvpBaseSpeed : cfg.survivorMoveSpeed;
+            interactionRange = cfg.survivorInteractionRange;
+        }
 
         private bool isMovementLocked = false;
         private Vector2 knockbackVelocity;
@@ -819,7 +830,8 @@ namespace TheLastSignal.Entities.Player
         {
             if ((!IsNetworkSessionActive || IsServer) && playerStamina != null && !IsMonster)
             {
-                playerStamina.TickSprint(IsSprinting, Time.deltaTime);
+                var cfg = TheLastSignal.Core.Backend.GameBalanceConfig.Active;
+                playerStamina.TickSprint(IsSprinting, Time.deltaTime, cfg.staminaDrainPerSec, cfg.staminaRegenPerSec);
             }
 
             if (IsSpawned && !IsOwner)
@@ -884,7 +896,7 @@ namespace TheLastSignal.Entities.Player
                     sprintNoiseTimer = SprintNoiseInterval;
                     TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
                         rb != null ? rb.position : (Vector2)transform.position,
-                        SprintNoiseRadius,
+                        TheLastSignal.Core.Backend.GameBalanceConfig.Active.sprintNoiseRadius,
                         true,
                         new Color(0.55f, 0.85f, 1.0f, 0.40f));
                 }
@@ -1191,7 +1203,7 @@ namespace TheLastSignal.Entities.Player
             float speed = moveSpeed * speedMultiplier * GetSanityMoveSpeedMultiplier();
             if (IsSprinting)
             {
-                speed *= SprintSpeedMultiplier;
+                speed *= TheLastSignal.Core.Backend.GameBalanceConfig.Active.survivorSprintMultiplier;
             }
             if (playerHealth != null && playerHealth.IsDowned)
             {

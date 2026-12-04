@@ -36,6 +36,15 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private float monsterChannelDuration = 0.8f;
         [SerializeField] private float monsterSlowMultiplier = 0.8f; // -20% speed debuff in light
 
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            powerDuration = Mathf.Max(1f, cfg.nodeAPowerDurationSec);
+            survivorChannelDuration = Mathf.Max(0.2f, cfg.nodeASurvivorChannelSec);
+            monsterChannelDuration = Mathf.Max(0.1f, cfg.nodeAMonsterChannelSec);
+            monsterSlowMultiplier = Mathf.Clamp(cfg.nodeAShadeSlowMultiplier, 0.1f, 1f);
+        }
+
         [Header("Internal & Outward Lighting")]
         [SerializeField] private Light2D consoleLight;
         [SerializeField] private Light2D coreLight;

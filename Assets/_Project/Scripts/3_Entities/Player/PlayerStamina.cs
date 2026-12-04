@@ -1,16 +1,9 @@
 using Unity.Netcode;
 using UnityEngine;
+using TheLastSignal.Core.Backend;
 
 namespace TheLastSignal.Entities.Player
 {
-    /// <summary>
-    /// Replicated stamina capacity, set once from the player's assigned role (Engineer: larger
-    /// capacity). No drain/regen loop exists yet — there is no sprint/exertion mechanic anywhere in
-    /// this project to consume it — so this is deliberately a capacity-only scaffold: it replicates
-    /// Max/Current (current starts full) so the role's effect is visible and testable, and gives a
-    /// future stamina-consuming system (sprinting, repair effort, ...) a ready server-authoritative
-    /// value to drain rather than inventing one then. See the task's own report for this call-out.
-    /// </summary>
     [RequireComponent(typeof(PlayerRole))]
     public class PlayerStamina : NetworkBehaviour
     {
@@ -18,10 +11,6 @@ namespace TheLastSignal.Entities.Player
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
         private const float DefaultBaseStamina = 100f;
-        private const float EngineerBonusStamina = 40f;
-        private const float NormalRegenDelay = 0.55f;
-        private const float ExhaustedRegenDelay = 1.05f;
-        private const float ExhaustedRecoverRatio = 0.22f;
 
         private readonly NetworkVariable<float> maxStamina = new NetworkVariable<float>(
             DefaultBaseStamina, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -75,24 +64,22 @@ namespace TheLastSignal.Entities.Player
             ApplyCapacityForCurrentRole();
         }
 
-        /// <summary>Server-only (and the offline-fallback writer). Resets capacity to the role's
-        /// configured value (Engineer gets +40 stamina over other roles: 140 vs 100) and refills current to full.</summary>
-        private void ApplyCapacityForCurrentRole()
+        public void ApplyCapacityForCurrentRole()
         {
+            var cfg = GameBalanceConfig.Active;
+            float fallbackCapacity = playerRole.Role == TheLastSignal.Core.SurvivorRole.Engineer
+                ? cfg.engineerStaminaCapacity
+                : cfg.survivorBaseStamina;
+
             float capacity = playerRole.Data != null
                 ? playerRole.Data.staminaCapacity
-                : (playerRole.Role == TheLastSignal.Core.SurvivorRole.Engineer
-                    ? DefaultBaseStamina + EngineerBonusStamina
-                    : DefaultBaseStamina);
+                : fallbackCapacity;
 
             regenDelayTimer = 0f;
 
             if (IsNetworkSessionActive)
             {
-                if (!IsServer)
-                {
-                    return;
-                }
+                if (!IsServer) return;
 
                 maxStamina.Value = capacity;
                 currentStamina.Value = capacity;
@@ -106,13 +93,14 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
-        /// <summary>
-        /// Server-authoritative (and offline fallback) stamina consumption/regeneration tick for sprinting.
-        /// Enforces a regen delay after sprinting and an exhaustion lockout until 22% stamina recovers.
-        /// </summary>
         public void TickSprint(bool isSprinting, float deltaTime, float drainPerSec = 18f, float regenPerSec = 14f)
         {
             if (deltaTime <= 0f) return;
+
+            var cfg = GameBalanceConfig.Active;
+            float normalDelay = Mathf.Max(0f, cfg.staminaNormalRegenDelaySec);
+            float exhaustedDelay = Mathf.Max(0.05f, cfg.staminaExhaustedRegenDelaySec);
+            float recoverRatio = Mathf.Clamp(cfg.staminaExhaustedRecoverRatio, 0.05f, 0.95f);
 
             if (IsNetworkSessionActive)
             {
@@ -129,11 +117,11 @@ namespace TheLastSignal.Entities.Player
                     {
                         cur = 0f;
                         exhausted = true;
-                        regenDelayTimer = ExhaustedRegenDelay;
+                        regenDelayTimer = exhaustedDelay;
                     }
                     else
                     {
-                        regenDelayTimer = NormalRegenDelay;
+                        regenDelayTimer = normalDelay;
                     }
                 }
                 else
@@ -145,7 +133,7 @@ namespace TheLastSignal.Entities.Player
                     else if (cur < maxVal)
                     {
                         cur = Mathf.Min(maxVal, cur + (regenPerSec * deltaTime));
-                        if (exhausted && cur >= maxVal * ExhaustedRecoverRatio)
+                        if (exhausted && cur >= maxVal * recoverRatio)
                         {
                             exhausted = false;
                         }
@@ -171,11 +159,11 @@ namespace TheLastSignal.Entities.Player
                     {
                         offlineCurrent = 0f;
                         offlineExhausted = true;
-                        regenDelayTimer = ExhaustedRegenDelay;
+                        regenDelayTimer = exhaustedDelay;
                     }
                     else
                     {
-                        regenDelayTimer = NormalRegenDelay;
+                        regenDelayTimer = normalDelay;
                     }
                 }
                 else
@@ -187,7 +175,7 @@ namespace TheLastSignal.Entities.Player
                     else if (offlineCurrent < maxVal)
                     {
                         offlineCurrent = Mathf.Min(maxVal, offlineCurrent + (regenPerSec * deltaTime));
-                        if (offlineExhausted && offlineCurrent >= maxVal * ExhaustedRecoverRatio)
+                        if (offlineExhausted && offlineCurrent >= maxVal * recoverRatio)
                         {
                             offlineExhausted = false;
                         }

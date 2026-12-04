@@ -54,11 +54,17 @@ namespace TheLastSignal.UI.Tasks
         [SerializeField] private RectTransform valveWheel;
 
         [Header("Tuning Parameters")]
-        [SerializeField, Range(0.5f, 5f)] private float requiredHoldSeconds = 2.5f;
+        [SerializeField, Range(0.5f, 10f)] private float requiredHoldSeconds = 2.5f;
         [SerializeField] private float minSafePressure = 50f;
         [SerializeField] private float maxSafePressure = 88f;
         [SerializeField] private float pressureDecayRate = 16f;
         [SerializeField] private float valveSensitivity = 0.25f;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            requiredHoldSeconds = Mathf.Clamp(cfg.minigameValveRequiredHoldSec, 0.5f, 10f);
+        }
 
         [Header("Audio")]
         [SerializeField] private AudioSource audioSource;

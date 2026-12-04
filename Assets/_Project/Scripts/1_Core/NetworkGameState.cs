@@ -99,6 +99,11 @@ namespace TheLastSignal.Core
             networkRequiredRepairs.OnValueChanged += HandleRepairProgressChanged;
             networkMatchGeneration.OnValueChanged += HandleMatchGenerationChanged;
 
+            if (IsServer && NetworkManager != null)
+            {
+                NetworkManager.OnClientConnectedCallback += HandleServerClientConnected;
+            }
+
             if (!IsServer)
             {
                 // Late-join / non-Host safety net: apply whatever the Host has already replicated right
@@ -115,7 +120,10 @@ namespace TheLastSignal.Core
 
         public override void OnNetworkDespawn()
         {
-            // TODO: unsubscribe from sanity/monsterState OnValueChanged callbacks (Story 1 scaffold).
+            if (NetworkManager != null)
+            {
+                NetworkManager.OnClientConnectedCallback -= HandleServerClientConnected;
+            }
 
             networkSessionState.OnValueChanged -= HandleSessionStateChanged;
             networkReactorActivated.OnValueChanged -= HandleReactorActivatedChanged;
@@ -460,6 +468,62 @@ namespace TheLastSignal.Core
             if (!IsServer)
             {
                 GameManager.Instance?.ApplyMatchResetFromNetwork();
+            }
+        }
+
+        private void HandleServerClientConnected(ulong clientId)
+        {
+            if (!IsServer || clientId == NetworkManager.ServerClientId) return;
+            string json = TheLastSignal.Core.Backend.GameBalanceConfig.Active.ToJson();
+            ReceiveBalanceConfigClientRpc(json, RpcTarget.Single(clientId, RpcTargetUse.Temp));
+        }
+
+        public void ServerBroadcastBalanceConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (!IsServer || !IsSpawned || cfg == null) return;
+            ReceiveBalanceConfigClientRpc(cfg.ToJson());
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void ReceiveBalanceConfigClientRpc(string json, RpcParams rpcParams = default)
+        {
+            var parsed = TheLastSignal.Core.Backend.GameBalanceConfig.FromJsonOrDefault(json);
+            TheLastSignal.Core.Backend.RuntimeConfigApplier.ApplyToAll(parsed);
+            Debug.Log($"[NetworkGameState] Applied replicated balance config from Server: {parsed.versionCode}");
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        public void RequestLockerHealRpc(Vector2 lockerWorldPosition, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(sender, out NetworkClient client) || client.PlayerObject == null)
+            {
+                return;
+            }
+
+            PlayerController requester = client.PlayerObject.GetComponent<PlayerController>();
+            PlayerHealth health = client.PlayerObject.GetComponent<PlayerHealth>();
+            if (requester == null || requester.IsMonster || health == null || !health.IsAlive)
+            {
+                return;
+            }
+
+            if (((Vector2)requester.transform.position - lockerWorldPosition).sqrMagnitude > 3.5f * 3.5f)
+            {
+                return;
+            }
+
+            NodeBLockerContainer[] lockers = FindObjectsByType<NodeBLockerContainer>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < lockers.Length; i++)
+            {
+                NodeBLockerContainer locker = lockers[i];
+                if (locker == null || locker.IsSearched) continue;
+                if (((Vector2)locker.transform.position - lockerWorldPosition).sqrMagnitude <= 1.5f * 1.5f)
+                {
+                    locker.MarkSearchedAuthoritative();
+                    health.Heal(TheLastSignal.Core.Backend.GameBalanceConfig.Active.nodeBLockerHealAmount);
+                    return;
+                }
             }
         }
     }

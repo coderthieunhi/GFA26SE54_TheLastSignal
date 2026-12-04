@@ -126,7 +126,8 @@ namespace TheLastSignal.UI.Tasks
         private bool isLockoutPurging = false;
         private bool isEvaluating = false;
         private float purgeCooldownTimer = 0f;
-        private const float PurgeCooldownDuration = 2.5f;
+        private static float PurgeCooldownDuration =>
+            2.5f * Mathf.Clamp(TheLastSignal.Core.Backend.GameBalanceConfig.Active.minigameLockoutCooldownScale, 0.25f, 3.0f);
 
         private float fluxJitterTimer = 0f;
         private float displayedFlux = 0.048f;

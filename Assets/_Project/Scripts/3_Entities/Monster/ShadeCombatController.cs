@@ -38,6 +38,21 @@ namespace TheLastSignal.Entities.Monster
         [SerializeField] private float dashDistance = 4.5f;
         [SerializeField] private float dashDuration = 0.18f;
 
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            slashDamage = Mathf.Max(1f, cfg.shadePvpSlashDamage);
+            slashCooldown = Mathf.Max(0.1f, cfg.shadePvpSlashCooldownSec);
+            slashRange = Mathf.Max(0.5f, cfg.shadePvpSlashRange);
+            dashCooldown = Mathf.Max(0.5f, cfg.shadePvpDashCooldownSec);
+            dashDistance = Mathf.Max(0.5f, cfg.shadePvpDashDistance);
+            dashDuration = Mathf.Clamp(cfg.shadePvpDashDurationSec, 0.05f, 1.5f);
+            if (playerController != null && playerController.IsMonster)
+            {
+                playerController.ApplyRuntimeConfig(cfg);
+            }
+        }
+
         [Header("Layer Masks")]
         [SerializeField] private LayerMask obstacleLayer;
 
@@ -243,20 +258,19 @@ namespace TheLastSignal.Entities.Monster
             isInStrongLight = inSafeLight || inSubstationLight || inDroneUvFlash;
             isExposedToLight = isInStrongLight || inSceneLight;
 
+            var cfg = TheLastSignal.Core.Backend.GameBalanceConfig.Active;
             if (isInStrongLight)
             {
-                float strongDebuff = Mathf.Min(0.60f, Mathf.Min(safeDebuff, Mathf.Min(substationDebuff, droneUvDebuff)));
-                playerController.SpeedMultiplier = Mathf.Clamp(strongDebuff, 0.35f, 0.65f);
+                float strongDebuff = Mathf.Min(cfg.shadePvpStrongLightSlowMultiplier, Mathf.Min(safeDebuff, Mathf.Min(substationDebuff, droneUvDebuff)));
+                playerController.SpeedMultiplier = Mathf.Clamp(strongDebuff, 0.15f, 0.95f);
             }
             else if (isExposedToLight)
             {
-                // 0.72x slowed under normal light (flashlight / station lamp / drone beam)
-                playerController.SpeedMultiplier = 0.72f;
+                playerController.SpeedMultiplier = cfg.shadePvpLightSlowMultiplier;
             }
             else
             {
-                // 1.15x predator speed in darkness (3.45 vs survivor walk 3.0 / sprint 3.72)
-                playerController.SpeedMultiplier = 1.15f;
+                playerController.SpeedMultiplier = cfg.shadePvpDarknessSpeedMultiplier;
             }
 
             visualView?.SetLightExposureVisual(isExposedToLight, isInStrongLight);
@@ -469,7 +483,8 @@ namespace TheLastSignal.Entities.Monster
                     }
                     else if (targetHealth.IsDowned)
                     {
-                        targetHealth.DamageDowned(30f);
+                        float bleedDrain = TheLastSignal.Core.Backend.GameBalanceConfig.Active.shadePvpDownedBleedoutDamageSec;
+                        targetHealth.DamageDowned(bleedDrain);
                         hitAnySurvivor = true;
                         Debug.Log($"<color=red>[The Shade]</color> Claw Slash EXECUTE HIT on Downed {targetHealth.name}! (Drained 30s bleedout, {targetHealth.BleedoutRemaining:0.0}s remaining)");
 

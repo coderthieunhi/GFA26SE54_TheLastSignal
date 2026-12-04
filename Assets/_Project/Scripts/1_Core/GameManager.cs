@@ -71,6 +71,25 @@ namespace TheLastSignal.Core
         private IGameSystem[] activeSystems = System.Array.Empty<IGameSystem>();
         private ServicesStatus servicesStatus = ServicesStatus.Uninitialized;
         private ShadeAIController soloAiShade;
+        private SanityConfigSO runtimeSanityConfigClone;
+        private string lastFailureReason = string.Empty;
+
+        public void ApplyRuntimeBalanceConfig(GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            requiredRepairs = Mathf.Max(1, cfg.requiredRepairs);
+            evacuationDuration = Mathf.Max(10f, cfg.evacuationDurationSec);
+            enableSoloAIShade = cfg.enableSoloAiShade;
+
+            if (runtimeSanityConfigClone == null)
+            {
+                runtimeSanityConfigClone = sanityConfig != null
+                    ? Instantiate(sanityConfig)
+                    : ScriptableObject.CreateInstance<SanityConfigSO>();
+                sanityConfig = runtimeSanityConfigClone;
+            }
+            runtimeSanityConfigClone.ApplyRuntimeValues(cfg);
+        }
 
         // TLS-E03-S02/S03: DedicatedServer-only state. Null in LegacyClientHost/Client modes.
         private IBackendClient currentBackendClient;
@@ -169,13 +188,12 @@ namespace TheLastSignal.Core
             // identically to today's LegacyClientHost Client role.
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
             {
-                StartDedicatedServer();
+                _ = StartDedicatedServerAsync();
                 return;
             }
 
-            // Story 3.1: kicked off without awaiting so the Epic 1 single-player session start is not
-            // delayed behind a network round-trip. Relay calls gate on IsSignedIn instead.
             _ = InitializeUnityServicesAsync();
+            _ = FetchAndApplyPublicBalanceConfigAsync();
 
             if (startSessionOnPlay && GameBootstrap.CurrentMode != LaunchMode.Client)
             {
@@ -183,16 +201,20 @@ namespace TheLastSignal.Core
             }
         }
 
-        /// <summary>
-        /// TLS-E03-S01: binds Unity Transport directly (no Relay) via NetworkManagerExt, then starts the
-        /// match with no button press. If either step fails, exits the process (Application.Quit is a
-        /// no-op in the Editor, so this is a deliberate no-op there — real behavior only applies to a
-        /// built Dedicated Server) rather than idling forever doing nothing an orchestrator can observe.
-        /// TLS-E03-S02 will replace the "start immediately" step with "start once the backend/stub has
-        /// approved the expected players" — until then NGO's default ConnectionApproval=false means any
-        /// connecting client is accepted and spawned, which is expected and temporary for this phase.
-        /// </summary>
-        private void StartDedicatedServer()
+        private async Task FetchAndApplyPublicBalanceConfigAsync()
+        {
+            GameBalanceConfig fetched = await GameBalanceConfig.FetchPublicActiveAsync(GameBootstrap.Config.BackendUrl);
+            if (fetched != null && this != null)
+            {
+                RuntimeConfigApplier.ApplyToAll(fetched);
+                if (IsNetworkSessionActive && IsHostAuthoritative)
+                {
+                    NetworkGameState.Instance?.ServerBroadcastBalanceConfig(fetched);
+                }
+            }
+        }
+
+        private async Task StartDedicatedServerAsync()
         {
             NetworkManagerExt networkManagerExt = FindAnyObjectByType<NetworkManagerExt>();
             if (networkManagerExt == null || NetworkManager.Singleton == null)
@@ -202,16 +224,14 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            // TLS-E03-S02: wire join-token connection approval BEFORE the server starts listening —
-            // NetworkConfig.ConnectionApproval/ConnectionApprovalCallback must be set before StartServer()
-            // so no connection slips through unapproved. Empty BackendUrl selects the local stub (no
-            // backend dependency, matching the spike's goal); a real BackendUrl selects the HTTP client
-            // per docs/pivot/02_BACKEND_CONTRACT.md. ServerSecret is never logged (see ServerBootstrap).
             currentBackendClient = string.IsNullOrEmpty(GameBootstrap.Config.BackendUrl)
                 ? new StubBackendClient(GameBootstrap.Config.TestJoinToken, GameBootstrap.Config.StubAcceptAnyToken)
                 : new HttpBackendClient(GameBootstrap.Config.BackendUrl, GameBootstrap.Config.MatchId, GameBootstrap.Config.ServerSecret);
 
-            Debug.Log($"[GameManager] DedicatedServer using {currentBackendClient.GetType().Name} for join-token validation.");
+            Debug.Log($"[GameManager] DedicatedServer using {currentBackendClient.GetType().Name}. Fetching match balance config...");
+            GameBalanceConfig matchBalance = await currentBackendClient.FetchMatchConfigAsync();
+            RuntimeConfigApplier.ApplyToAll(matchBalance);
+
             bool allowSharedToken = currentBackendClient is StubBackendClient;
             serverConnectionApproval = new ServerConnectionApproval(
                 NetworkManager.Singleton,
@@ -220,14 +240,18 @@ namespace TheLastSignal.Core
                 allowSharedToken);
             serverConnectionApproval.Attach();
 
-            // TLS-E03-S03: heartbeat (backend unreachable must never crash/end the match — see
-            // ServerHeartbeatLoop) and the empty-server/match-timeout abort watchdog. Both are ticked
-            // from Update() below, DedicatedServer mode only.
             serverHeartbeatLoop = new ServerHeartbeatLoop(currentBackendClient);
             serverHeartbeatLoop.ShutdownRequested += HandleBackendShutdownRequested;
 
+            float emptyTimeout = matchBalance != null && matchBalance.emptyServerTimeoutSec > 0f
+                ? matchBalance.emptyServerTimeoutSec
+                : GameBootstrap.Config.EmptyTimeoutSeconds;
+            float matchTimeout = matchBalance != null && matchBalance.maxMatchDurationSec > 0f
+                ? matchBalance.maxMatchDurationSec
+                : GameBootstrap.Config.MatchTimeoutSeconds;
+
             serverMatchLifecycle = new ServerMatchLifecycle(
-                NetworkManager.Singleton, GameBootstrap.Config.EmptyTimeoutSeconds, GameBootstrap.Config.MatchTimeoutSeconds);
+                NetworkManager.Singleton, emptyTimeout, matchTimeout);
             serverMatchLifecycle.Aborted += HandleMatchAborted;
 
             bool listening = networkManagerExt.StartServerDirect(GameBootstrap.Config.BindAddress, GameBootstrap.Config.Port);
@@ -239,8 +263,9 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            Debug.Log($"[GameManager] DedicatedServer listening on {GameBootstrap.Config.BindAddress}:{GameBootstrap.Config.Port}. Starting match.");
+            Debug.Log($"[GameManager] DedicatedServer listening on {GameBootstrap.Config.BindAddress}:{GameBootstrap.Config.Port} with balance {matchBalance?.versionCode}. Starting match.");
             ServerStartMatch();
+            NetworkGameState.Instance?.ServerBroadcastBalanceConfig(GameBalanceConfig.Active);
         }
 
         /// <summary>
@@ -374,6 +399,7 @@ namespace TheLastSignal.Core
             }
 
             SetState(GameSessionState.GameStart);
+            RuntimeConfigApplier.ApplyToAll(GameBalanceConfig.Active);
             ResetTriggerZones();
             ResetMatchEnvironment();
             InitializeGame();
@@ -489,6 +515,7 @@ namespace TheLastSignal.Core
             ShadeNavMeshWorld.EnsureInSceneRuntime();
             GameObject aiGo = new GameObject("TheShade_AI");
             soloAiShade = aiGo.AddComponent<ShadeAIController>();
+            soloAiShade.ApplyRuntimeConfig(GameBalanceConfig.Active);
             soloAiShade.Initialize(monsterConfig, soloShadeSpawnPosition);
             soloAiShade.ApplySoloDifficulty(SelectedSoloDifficulty);
             Debug.Log($"[GameManager] Solo AI The Shade ({SelectedSoloDifficulty}) spawned at {soloShadeSpawnPosition}.");
@@ -645,6 +672,7 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            lastFailureReason = reason ?? "Hazard";
             Debug.Log($"[GameManager] Player failed due to: {reason}");
             HandleLose();
         }
@@ -917,9 +945,38 @@ namespace TheLastSignal.Core
             return false;
         }
 
+        private static bool TryParseBackendSurvivorRole(string roleName, out SurvivorRole parsedRole)
+        {
+            parsedRole = SurvivorRole.DroneOperator;
+            if (string.IsNullOrWhiteSpace(roleName)) return false;
+
+            string trimmed = roleName.Trim();
+            if (string.Equals(trimmed, "LeadEngineer", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "ENGINEER", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedRole = SurvivorRole.Engineer;
+                return true;
+            }
+            if (string.Equals(trimmed, "Mechanic", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "LOGISTIC", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedRole = SurvivorRole.Logistics;
+                return true;
+            }
+            if (string.Equals(trimmed, "DRONE_OPERATOR", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedRole = SurvivorRole.DroneOperator;
+                return true;
+            }
+
+            return Enum.TryParse(trimmed, ignoreCase: true, out parsedRole);
+        }
+
         public void NotifyNetworkPlayerSpawned(PlayerController player)
         {
             if (player == null) return;
+
+            RuntimeConfigApplier.ApplyToPlayer(player, GameBalanceConfig.Active);
 
             if (player.TryGetComponent(out PlayerSanityView sanityView))
             {
@@ -932,10 +989,8 @@ namespace TheLastSignal.Core
 
             if (player.SlotIndex != 3 && player.TryGetComponent(out PlayerRole playerRole))
             {
-                // Apply backend-specified role if valid; otherwise assign next unique Survivor role
                 if (TryGetApprovedPlayerInfo(player.OwnerClientId, out _, out string roleName) &&
-                    !string.IsNullOrEmpty(roleName) &&
-                    Enum.TryParse(roleName, ignoreCase: true, out SurvivorRole backendRole))
+                    TryParseBackendSurvivorRole(roleName, out SurvivorRole backendRole))
                 {
                     playerRole.ServerAssignRole(backendRole);
                 }
@@ -1089,10 +1144,18 @@ namespace TheLastSignal.Core
             }
 
             matchResultReported = true;
+            string endedReason = outcome switch
+            {
+                MatchOutcome.SurvivorVictory => "Survivors Escaped",
+                MatchOutcome.ShadeVictory => !string.IsNullOrEmpty(lastFailureReason) ? lastFailureReason : "Shade Victory",
+                _ => "Match Aborted"
+            };
+
             MatchResult result = new MatchResult
             {
                 Outcome = outcome,
                 DurationSeconds = serverMatchLifecycle != null ? serverMatchLifecycle.MatchElapsedSeconds : 0f,
+                EndedReason = endedReason,
                 Players = BuildPlayerResults(outcome)
             };
 
@@ -1116,6 +1179,9 @@ namespace TheLastSignal.Core
                 string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Escaped" : "Incapacitated";
                 string resolvedRole = player.Role;
 
+                int machinesRepaired = 0;
+                int teammatesRevived = 0;
+
                 if (NetworkManager.Singleton != null &&
                     NetworkManager.Singleton.ConnectedClients.TryGetValue(player.ClientId, out NetworkClient netClient) &&
                     netClient.PlayerObject != null)
@@ -1123,6 +1189,12 @@ namespace TheLastSignal.Core
                     PlayerController ctrl = netClient.PlayerObject.GetComponent<PlayerController>();
                     PlayerHealth health = netClient.PlayerObject.GetComponent<PlayerHealth>();
                     PlayerRole playerRole = netClient.PlayerObject.GetComponent<PlayerRole>();
+
+                    if (ctrl != null)
+                    {
+                        machinesRepaired = ctrl.MachinesRepairedCount;
+                        teammatesRevived = ctrl.TeammatesRevivedCount;
+                    }
 
                     if (ctrl != null && ctrl.IsMonster)
                     {
@@ -1162,7 +1234,9 @@ namespace TheLastSignal.Core
                     AccountId = player.AccountId,
                     Role = resolvedRole,
                     Incapacitated = incapacitated,
-                    FinalStatus = finalStatus
+                    FinalStatus = finalStatus,
+                    MachinesRepaired = machinesRepaired,
+                    TeammatesRevived = teammatesRevived
                 };
             }
 

@@ -142,7 +142,8 @@ namespace TheLastSignal.UI.Tasks
         // Breaker Trip & Cooling System
         private bool isBreakerTripped = false;
         private float tripCooldownTimer = 0f;
-        private const float TripCooldownDuration = 1.5f;
+        private static float TripCooldownDuration =>
+            1.5f * Mathf.Clamp(TheLastSignal.Core.Backend.GameBalanceConfig.Active.minigameLockoutCooldownScale, 0.25f, 3.0f);
 
         private float voltageJitterTimer = 0f;
         private float displayedVoltage = 480.0f;

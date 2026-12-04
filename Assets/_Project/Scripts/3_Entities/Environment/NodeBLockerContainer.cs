@@ -16,8 +16,21 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private string lockerTitle = "Technical Supply Locker";
         [SerializeField] private string lootFoundDescription = "Found: Backup Power Cell & Sterile Bandages.";
         [SerializeField] private bool isSearched = false;
+        [SerializeField] private float healAmount = 20f;
 
         public bool IsSearched => isSearched;
+
+        public void MarkSearchedAuthoritative()
+        {
+            isSearched = true;
+            UpdatePrompt();
+        }
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            healAmount = Mathf.Max(1f, cfg.nodeBLockerHealAmount);
+        }
 
         private string GetLocalizedLockerTitle()
         {
@@ -60,17 +73,25 @@ namespace TheLastSignal.Entities.Environment
             {
                 isSearched = true;
                 bool healed = false;
+                float effectiveHeal = Mathf.Max(1f, TheLastSignal.Core.Backend.GameBalanceConfig.Active.nodeBLockerHealAmount);
                 if (player != null && player.TryGetComponent(out PlayerHealth health) && health.IsAlive && health.CurrentHealth < health.MaxHealth)
                 {
-                    health.HealFromClient(20f);
+                    if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+                    {
+                        TheLastSignal.Core.NetworkGameState.Instance?.RequestLockerHealRpc(transform.position);
+                    }
+                    else
+                    {
+                        health.Heal(effectiveHeal);
+                    }
                     healed = true;
                 }
 
                 HUDManager.ShowToast(
                     healed
                         ? TheLastSignal.Core.GameLocalization.Text(
-                            "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP)",
-                            "Node B Supply Locker: Used Sterile Bandage (+20 HP)")
+                            $"Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+{effectiveHeal:0} HP)",
+                            $"Node B Supply Locker: Used Sterile Bandage (+{effectiveHeal:0} HP)")
                         : TheLastSignal.Core.GameLocalization.Text(
                             $"Tìm thấy vật tư dự phòng tại {title}",
                             $"Found emergency supplies in {title}"),

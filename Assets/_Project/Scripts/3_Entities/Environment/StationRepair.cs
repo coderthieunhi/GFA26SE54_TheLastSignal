@@ -261,24 +261,40 @@ namespace TheLastSignal.Entities.Environment
             }
         }
 
-        /// <summary>
-        /// Computes the target number of minigame steps required for this survivor role.
-        /// - Engineer: Normally 3 steps (4 while low-Sanity Distressed/Breaking).
-        /// - Drone Operator / Logistics: 5 steps (6 while low-Sanity Distressed/Breaking).
-        /// </summary>
+        private static int GetBaseQuotaForPlayer(PlayerController player)
+        {
+            var cfg = TheLastSignal.Core.Backend.GameBalanceConfig.Active;
+            if (player != null && player.TryGetComponent(out PlayerRole r))
+            {
+                if (RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true))
+                {
+                    return Mathf.Max(1, cfg.engineerStationSubtasks);
+                }
+                if (r.Role == SurvivorRole.Logistics)
+                {
+                    return Mathf.Max(1, cfg.logisticsStationSubtasks);
+                }
+            }
+            return Mathf.Max(1, cfg.droneOperatorStationSubtasks);
+        }
+
         public int GetTargetStepsForPlayer(PlayerController player)
         {
-            int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
+            var cfg = TheLastSignal.Core.Backend.GameBalanceConfig.Active;
+            int sanityExtraStep = HasSevereSanityPenalty(player) ? Mathf.Max(0, cfg.sanityDistressedExtraSubtasks) : 0;
+            int baseQuota = GetBaseQuotaForPlayer(player);
+            int standardMaxQuota = Mathf.Max(cfg.droneOperatorStationSubtasks, cfg.logisticsStationSubtasks);
+
             if (player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true))
             {
                 int current = CompletedSteps;
-                if (current >= 3 && current < 5 + sanityExtraStep)
+                if (current >= baseQuota && current < standardMaxQuota + sanityExtraStep)
                 {
                     return current + 1;
                 }
-                return 3 + sanityExtraStep;
+                return baseQuota + sanityExtraStep;
             }
-            return 5 + sanityExtraStep;
+            return baseQuota + sanityExtraStep;
         }
 
         /// <summary>
@@ -329,6 +345,7 @@ namespace TheLastSignal.Entities.Environment
                 offlineProgress = predictedFinished ? 1f : Mathf.Clamp01(next / 5f);
                 if (predictedFinished)
                 {
+                    player?.RecordMachineRepaired();
                     offlineCompleted = true;
                     offlineRepairerId = ulong.MaxValue;
                     ApplyCompletionVisual(true);
@@ -398,18 +415,22 @@ namespace TheLastSignal.Entities.Environment
 
         private static bool EvaluateFinishedForPlayer(PlayerController player, int nextStepCount, int sessionStartSteps)
         {
-            int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
+            var cfg = TheLastSignal.Core.Backend.GameBalanceConfig.Active;
+            int sanityExtraStep = HasSevereSanityPenalty(player) ? Mathf.Max(0, cfg.sanityDistressedExtraSubtasks) : 0;
+            int baseQuota = GetBaseQuotaForPlayer(player);
+            int standardMaxQuota = Mathf.Max(cfg.droneOperatorStationSubtasks, cfg.logisticsStationSubtasks);
+
             bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true);
             if (isEngineer)
             {
-                if (sessionStartSteps >= 3 && sessionStartSteps < 5 + sanityExtraStep)
+                if (sessionStartSteps >= baseQuota && sessionStartSteps < standardMaxQuota + sanityExtraStep)
                 {
                     return nextStepCount > sessionStartSteps;
                 }
-                return nextStepCount >= 3 + sanityExtraStep;
+                return nextStepCount >= baseQuota + sanityExtraStep;
             }
 
-            return nextStepCount >= 5 + sanityExtraStep;
+            return nextStepCount >= baseQuota + sanityExtraStep;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -507,6 +528,10 @@ namespace TheLastSignal.Entities.Environment
             int startSteps = serverSessionStartSteps.TryGetValue(sender, out int s) ? s : current;
             bool finished = EvaluateFinishedForPlayer(requester, next, startSteps);
 
+            if (finished)
+            {
+                requester?.RecordMachineRepaired();
+            }
             ServerApplyStep(next, finished);
             SendStepOutcome(sender, true, completedSteps.Value, IsCompleted);
         }
@@ -723,7 +748,8 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void ReportMinigameFault(PlayerController requester, float radius = 24f)
         {
-            float clampedRadius = Mathf.Clamp(radius, 8f, 40f);
+            float scaledRadius = radius * Mathf.Max(0.1f, TheLastSignal.Core.Backend.GameBalanceConfig.Active.minigameFaultNoiseScale);
+            float clampedRadius = Mathf.Clamp(scaledRadius, 4f, 60f);
             Vector2 faultPos = requester != null ? (Vector2)requester.transform.position : (Vector2)transform.position;
             string stationLabel = (taskLocation != null && !string.IsNullOrEmpty(taskLocation.StationDisplayName))
                 ? taskLocation.StationDisplayName

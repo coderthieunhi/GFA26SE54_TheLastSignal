@@ -29,6 +29,24 @@ namespace TheLastSignal.Entities.Player
 
         [Header("Config")]
         [SerializeField] private FlashlightConfigSO config;
+        private FlashlightConfigSO runtimeConfigClone;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            if (runtimeConfigClone == null)
+            {
+                runtimeConfigClone = config != null
+                    ? Instantiate(config)
+                    : ScriptableObject.CreateInstance<FlashlightConfigSO>();
+                config = runtimeConfigClone;
+            }
+            runtimeConfigClone.ApplyRuntimeValues(cfg);
+            if (coneSource != null)
+            {
+                coneSource.ConfigureCone(config.Range, config.ConeAngleDegrees);
+            }
+        }
 
         [Header("Cone Source (child GameObject so its visuals strip independently of the player sprite)")]
         [SerializeField] private GameplayLightSource coneSource;

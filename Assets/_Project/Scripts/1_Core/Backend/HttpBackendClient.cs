@@ -6,18 +6,8 @@ using UnityEngine.Networking;
 
 namespace TheLastSignal.Core.Backend
 {
-    /// <summary>
-    /// TLS-E03-S02: real implementation of <see cref="IBackendClient"/> against the Java/Spring Boot
-    /// endpoints described in docs/pivot/02_BACKEND_CONTRACT.md — Bearer server-secret auth, endpoints
-    /// under /api/v1/matches/{matchId}/... Not exercised by the spike itself (no backend exists yet),
-    /// but implemented now so the Java side can build against a stable, already-agreed contract.
-    /// Unreachable/erroring/timed-out calls are treated as rejections by the caller
-    /// (ServerConnectionApproval), never as approvals — "fail closed" per the brief.
-    /// </summary>
     public class HttpBackendClient : IBackendClient
     {
-        // Wire-format DTOs: field names intentionally match the JSON contract's camelCase keys exactly
-        // (JsonUtility maps by exact field name, not by [JsonProperty]-style attributes).
         [Serializable]
         private class ValidateTokenRequestDto
         {
@@ -48,7 +38,7 @@ namespace TheLastSignal.Core.Backend
         private class HeartbeatResponseDto
         {
             public bool acknowledged;
-            public string directive; // absent/null in JSON when there is none; JsonUtility leaves it null.
+            public string directive;
         }
 
         [Serializable]
@@ -58,6 +48,8 @@ namespace TheLastSignal.Core.Backend
             public string role;
             public bool incapacitated;
             public string finalStatus;
+            public int machinesRepaired;
+            public int teammatesRevived;
         }
 
         [Serializable]
@@ -65,14 +57,8 @@ namespace TheLastSignal.Core.Backend
         {
             public string outcome;
             public float durationSeconds;
+            public string endedReason;
             public MatchPlayerResultDto[] players;
-        }
-
-        [Serializable]
-        private class MatchResultResponseDto
-        {
-            public bool recorded;
-            public bool duplicate;
         }
 
         private readonly string backendUrl;
@@ -86,6 +72,39 @@ namespace TheLastSignal.Core.Backend
             this.matchId = matchId ?? string.Empty;
             this.serverSecret = serverSecret ?? string.Empty;
             this.timeoutSeconds = Mathf.Max(1, timeoutSeconds);
+        }
+
+        public async Task<GameBalanceConfig> FetchMatchConfigAsync()
+        {
+            string url = $"{backendUrl}/api/v1/matches/{matchId}/config";
+            using UnityWebRequest request = UnityWebRequest.Get(url);
+            request.downloadHandler = new DownloadHandlerBuffer();
+            request.SetRequestHeader("Authorization", $"Bearer {serverSecret}");
+            request.timeout = timeoutSeconds;
+
+            try
+            {
+                UnityWebRequestAsyncOperation op = request.SendWebRequest();
+                while (!op.isDone)
+                {
+                    await Task.Yield();
+                }
+
+                if (request.result == UnityWebRequest.Result.Success && !string.IsNullOrWhiteSpace(request.downloadHandler.text))
+                {
+                    GameBalanceConfig cfg = GameBalanceConfig.FromJsonOrDefault(request.downloadHandler.text);
+                    Debug.Log($"[HttpBackendClient] Loaded authoritative match balance config: version={cfg.versionCode}");
+                    return cfg;
+                }
+
+                Debug.LogWarning($"[HttpBackendClient] FetchMatchConfigAsync HTTP {request.responseCode} ({request.result}); using baseline defaults.");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[HttpBackendClient] FetchMatchConfigAsync threw ({ex.GetType().Name}); using baseline defaults.");
+            }
+
+            return new GameBalanceConfig();
         }
 
         public async Task<JoinTokenValidationResult> ValidateTokenAsync(string joinToken, ulong clientTransportId)
@@ -136,12 +155,6 @@ namespace TheLastSignal.Core.Backend
             return JoinTokenValidationResult.Approve(response.accountId, response.displayName, response.role, response.slotIndex);
         }
 
-        /// <summary>
-        /// TLS-E03-S03: POST /api/v1/matches/{matchId}/heartbeat (docs/pivot/02_BACKEND_CONTRACT.md §3.2).
-        /// Per the brief, a failed/unreachable backend must not crash or end the match — any failure here
-        /// returns Acknowledged=false/Directive=None so the caller (ServerHeartbeatLoop) just retries next
-        /// interval; it never throws out of this method.
-        /// </summary>
         public async Task<HeartbeatResult> SendHeartbeatAsync(int connectedPlayerCount, string sessionState, float uptimeSeconds)
         {
             string url = $"{backendUrl}/api/v1/matches/{matchId}/heartbeat";
@@ -187,13 +200,6 @@ namespace TheLastSignal.Core.Backend
             return new HeartbeatResult(response.acknowledged, directive);
         }
 
-        /// <summary>
-        /// TLS-E03-S03: POST /api/v1/matches/{matchId}/result (docs/pivot/02_BACKEND_CONTRACT.md §3.3),
-        /// with an "Idempotency-Key: {matchId}-result" header and bounded exponential-backoff retries (up
-        /// to ~60s total) — "a match result must never be silently lost" per the contract doc. A 400
-        /// (malformed payload) is treated as non-transient and not retried, since retrying the same bad
-        /// payload can't help. Called at most once per match by GameManager regardless of outcome.
-        /// </summary>
         public async Task<bool> PostResultAsync(MatchResult result)
         {
             string url = $"{backendUrl}/api/v1/matches/{matchId}/result";
@@ -208,7 +214,9 @@ namespace TheLastSignal.Core.Backend
                     accountId = p.AccountId,
                     role = p.Role,
                     incapacitated = p.Incapacitated,
-                    finalStatus = p.FinalStatus
+                    finalStatus = p.FinalStatus,
+                    machinesRepaired = p.MachinesRepaired,
+                    teammatesRevived = p.TeammatesRevived
                 };
             }
 
@@ -216,6 +224,7 @@ namespace TheLastSignal.Core.Backend
             {
                 outcome = result.Outcome.ToString(),
                 durationSeconds = result.DurationSeconds,
+                endedReason = result.EndedReason ?? string.Empty,
                 players = playerDtos
             });
 
@@ -254,7 +263,7 @@ namespace TheLastSignal.Core.Backend
                 if (waited >= maxTotalWaitSeconds)
                 {
                     Debug.LogError($"[HttpBackendClient] Match result could not be delivered after {waited:F0}s of retries " +
-                                    $"({outcome}, HTTP {statusCode}). Giving up — this result is at risk of being lost; manual follow-up needed.");
+                                    $"({outcome}, HTTP {statusCode}). Giving up.");
                     return false;
                 }
 

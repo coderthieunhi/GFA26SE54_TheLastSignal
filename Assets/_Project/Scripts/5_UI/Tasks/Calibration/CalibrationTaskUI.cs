@@ -264,7 +264,8 @@ namespace TheLastSignal.UI.Tasks
         private void SetupStage(int stageIndex)
         {
             currentStage = Mathf.Clamp(stageIndex, 0, 2);
-            currentZoneWidth = stageZoneWidths[currentStage];
+            float tolScale = Mathf.Clamp(TheLastSignal.Core.Backend.GameBalanceConfig.Active.minigameToleranceScale, 0.5f, 2f);
+            currentZoneWidth = Mathf.Clamp(stageZoneWidths[currentStage] * tolScale, 40f, 340f);
 
             // Pick a new distinct target zone position within bounds
             float maxSafeOffset = (TrackWidth * 0.5f) - (currentZoneWidth * 0.5f) - 20f;

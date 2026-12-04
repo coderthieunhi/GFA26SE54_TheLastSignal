@@ -49,10 +49,31 @@ namespace TheLastSignal.Entities.Player
         [Header("Health Settings")]
         [SerializeField] private float maxHealth = 100f;
         [SerializeField, Range(0.1f, 1f)] private float reviveHealthPercent = 0.35f;
-        [SerializeField, Range(0.1f, 1f)] private float downedCrawlSpeedMultiplier = 0.35f;
+        [SerializeField, Range(0.05f, 1f)] private float downedCrawlSpeedMultiplier = 0.35f;
         [SerializeField] private bool enableBleedout = false;
         [SerializeField] private float bleedoutDuration = 60f;
         [SerializeField] private float reviveChannelDuration = 4.0f;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            maxHealth = Mathf.Max(10f, cfg.survivorMaxHealth);
+            reviveHealthPercent = Mathf.Clamp(cfg.reviveHealthRatio, 0.05f, 1f);
+            downedCrawlSpeedMultiplier = Mathf.Clamp(cfg.downedCrawlSpeedMultiplier, 0.05f, 1f);
+            enableBleedout = cfg.enablePassiveBleedout;
+            bleedoutDuration = Mathf.Max(5f, cfg.bleedoutDurationSec);
+            reviveChannelDuration = Mathf.Max(0.5f, cfg.reviveChannelDurationSec);
+
+            if (!IsNetworkSessionActive)
+            {
+                if (offlineLifeState == PlayerLifeState.Alive) offlineHealth = maxHealth;
+                offlineBleedout = bleedoutDuration;
+            }
+            else if (IsSpawned && IsServer && lifeState.Value == PlayerLifeState.Alive)
+            {
+                currentHealth.Value = maxHealth;
+            }
+        }
 
         [Header("Debug Controls")]
         [SerializeField] private bool enableDebugKeys = false;
@@ -216,6 +237,7 @@ namespace TheLastSignal.Entities.Player
 
                     if (reviveElapsed >= duration)
                     {
+                        rescuer?.RecordTeammateRevived();
                         ResetReviveChannelServer();
                         Revive();
                     }
@@ -711,10 +733,10 @@ namespace TheLastSignal.Entities.Player
                 else if (sanity.Sanity <= 40f) rate = 0.80f;
             }
 
-            // Passive Team Synergy: Logistics acts as Squad Medic (+25% channeled revive speed)
+            // Passive Team Synergy: Logistics acts as Squad Medic
             if (rescuer.TryGetComponent(out PlayerRole playerRole) && playerRole.Role == SurvivorRole.Logistics)
             {
-                rate *= 1.25f;
+                rate *= TheLastSignal.Core.Backend.GameBalanceConfig.Active.logisticsReviveSpeedMultiplier;
             }
 
             return rate;
@@ -891,7 +913,8 @@ namespace TheLastSignal.Entities.Player
 
         private static IEnumerator DelayedGameOverRoutine()
         {
-            yield return new WaitForSeconds(1.2f);
+            float graceDelay = Mathf.Max(0.1f, TheLastSignal.Core.Backend.GameBalanceConfig.Active.gameOverGraceDelaySec);
+            yield return new WaitForSeconds(graceDelay);
             gameOverCoroutine = null;
             gameOverRunner = null;
 

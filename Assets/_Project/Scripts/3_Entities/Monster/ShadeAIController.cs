@@ -66,6 +66,23 @@ namespace TheLastSignal.Entities.Monster
         [SerializeField] private float doorCheckDistance = 0.85f;
         [SerializeField] private float doorBreachDuration = 1.25f;
 
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            lurkSpeed = Mathf.Max(0.4f, cfg.shadeAiLurkSpeed);
+            stalkSpeed = Mathf.Max(0.5f, cfg.shadeAiStalkSpeed);
+            lightDebuffMultiplier = Mathf.Clamp(cfg.shadeAiLightSlowMultiplier, 0.1f, 1f);
+            safeZoneDebuffMultiplier = Mathf.Clamp(cfg.shadeAiSafeZoneSlowMultiplier, 0.1f, 1f);
+            safeZoneRepelDuration = Mathf.Max(0.2f, cfg.shadeAiSafeZoneRepelDurationSec);
+            sightRange = Mathf.Max(2f, cfg.shadeAiSightRange);
+            hearingMovingRange = Mathf.Max(0.5f, cfg.shadeAiHearingMovingRange);
+            slashDamage = Mathf.Max(1f, cfg.shadeAiSlashDamage);
+            slashCooldown = Mathf.Max(0.5f, cfg.shadeAiSlashCooldownSec);
+            dashCooldown = Mathf.Max(1f, cfg.shadeAiDashCooldownSec);
+            dashDistance = Mathf.Max(0.5f, cfg.shadeAiDashDistance);
+            doorBreachDuration = Mathf.Max(0.2f, cfg.shadeAiDoorBreachDurationSec);
+        }
+
         [Header("Config")]
         [SerializeField] private MonsterConfigSO monsterConfig;
 

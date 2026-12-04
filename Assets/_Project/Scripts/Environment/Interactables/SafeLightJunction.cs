@@ -111,6 +111,19 @@ namespace TheLastSignal.Entities.Environment.Interactables
         [SerializeField] private float safeRadius = 6.0f;
         [Tooltip("Speed multiplier debuff applied to monster players inside the light (e.g. 0.6 = -40% speed).")]
         [SerializeField] [Range(0.1f, 1f)] private float monsterSpeedDebuff = 0.6f;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            activeDuration = Mathf.Max(1f, cfg.nodeCActiveDurationSec);
+            cooldownDuration = Mathf.Max(0f, cfg.nodeCCooldownDurationSec);
+            safeRadius = Mathf.Max(1f, cfg.nodeCSafeRadius);
+            monsterSpeedDebuff = Mathf.Clamp(cfg.nodeCShadeSlowMultiplier, 0.1f, 1f);
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ConfigureCircle(safeRadius);
+            }
+        }
         [Tooltip("How often to scan for players/enemies in the safe zone (seconds).")]
         [SerializeField] private float scanInterval = 0.2f;
 

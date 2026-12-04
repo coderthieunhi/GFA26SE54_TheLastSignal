@@ -258,7 +258,7 @@ namespace TheLastSignal.Entities.Environment
                 DoorState nextState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
                 localState = nextState;
                 ApplyState(playFeedback: true);
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, TheLastSignal.Core.Backend.GameBalanceConfig.Active.doorToggleNoiseRadius, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
                 Debug.Log($"[DoorController] {doorName} is now {localState} (single-player, local only).");
             }
         }
@@ -348,7 +348,7 @@ namespace TheLastSignal.Entities.Environment
             {
                 localState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
                 ApplyState(playFeedback: true);
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, TheLastSignal.Core.Backend.GameBalanceConfig.Active.doorToggleNoiseRadius, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
             }
 
             return true;
@@ -396,7 +396,7 @@ namespace TheLastSignal.Entities.Environment
             ApplyState(playFeedback: feedback);
             if (IsSpawned && feedback)
             {
-                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, TheLastSignal.Core.Backend.GameBalanceConfig.Active.doorToggleNoiseRadius, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
             }
         }
 

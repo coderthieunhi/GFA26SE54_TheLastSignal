@@ -79,6 +79,42 @@ namespace TheLastSignal.Entities.Drone
         [Header("Dock Settings")]
         [SerializeField] private float dockRechargeRadius = 1.6f;
 
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            flightSpeed = Mathf.Max(0.5f, cfg.droneFlightSpeed);
+            maxBattery = Mathf.Max(10f, cfg.droneMaxBattery);
+            batteryDrainRate = Mathf.Max(0.1f, cfg.droneBatteryDrainPerSec);
+            batteryRechargeRate = Mathf.Max(0.05f, cfg.droneBatteryRechargePerSec);
+            spotlightRange = Mathf.Max(1f, cfg.droneSpotlightRange);
+            spotlightAngle = Mathf.Clamp(cfg.droneSpotlightAngle, 10f, 160f);
+            radarRadius = Mathf.Max(1f, cfg.droneRadarRadius);
+            radarPingInterval = Mathf.Max(0.2f, cfg.droneRadarPingIntervalSec);
+            flashBurstCost = Mathf.Max(0f, cfg.droneUvBurstCost);
+            flashBurstCooldown = Mathf.Max(0.5f, cfg.droneUvBurstCooldownSec);
+            flashBurstDuration = Mathf.Max(0.2f, cfg.droneUvBurstDurationSec);
+            flashBurstRange = Mathf.Max(1f, cfg.droneUvBurstRange);
+            flashBurstSlowMultiplier = Mathf.Clamp(cfg.droneUvBurstSlowMultiplier, 0.1f, 1f);
+            doorOverrideCost = Mathf.Max(0f, cfg.droneDoorOverrideCost);
+            doorOverrideCooldown = Mathf.Max(0.1f, cfg.droneDoorOverrideCooldownSec);
+            doorOverrideRange = Mathf.Max(0.5f, cfg.droneDoorOverrideRange);
+            shadeJamDuration = Mathf.Max(0.5f, cfg.droneShadeJamDurationSec);
+
+            currentBattery = Mathf.Min(currentBattery, maxBattery);
+            if (!isFlightActive)
+            {
+                currentBattery = maxBattery;
+                if (IsNetworkSessionActive && IsSpawned && IsServer)
+                {
+                    netBattery.Value = maxBattery;
+                }
+            }
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ConfigureCone(spotlightRange, spotlightAngle);
+            }
+        }
+
         // Replicated Netcode state (Server authoring, everyone reading)
         private readonly NetworkVariable<Vector2> netPosition = new NetworkVariable<Vector2>(
             Vector2.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
