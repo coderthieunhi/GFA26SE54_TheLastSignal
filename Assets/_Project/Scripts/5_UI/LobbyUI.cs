@@ -77,6 +77,19 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            // When NGO reloads/syncs a scene while already connected to a Dedicated Server (client online session),
+            // never show the legacy Host/Join LobbyPanel on top of the active match HUD.
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && !NetworkManager.Singleton.IsServer)
+            {
+                Transform legacyPanel = transform.Find("LobbyPanel");
+                if (legacyPanel != null)
+                {
+                    legacyPanel.gameObject.SetActive(false);
+                }
+                enabled = false;
+                return;
+            }
+
             if (networkManagerExt == null)
             {
                 networkManagerExt = FindAnyObjectByType<NetworkManagerExt>();

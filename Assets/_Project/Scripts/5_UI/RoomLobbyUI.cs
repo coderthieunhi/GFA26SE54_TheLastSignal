@@ -5,6 +5,7 @@ using System.Text;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
@@ -173,6 +174,10 @@ namespace TheLastSignal.UI
         private const string SoloDifficultyPrefKey = "TLS_SoloDifficulty";
         private GameObject legacyLobbyPanel;
 
+        private static bool sceneLoadedHooked;
+        private static bool suppressShowOnNextAwake;
+        private bool eventsSubscribed;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoEnsureInScene()
         {
@@ -191,8 +196,39 @@ namespace TheLastSignal.UI
             }
 #endif
 
+            if (!sceneLoadedHooked)
+            {
+                SceneManager.sceneLoaded -= HandleSceneLoaded;
+                SceneManager.sceneLoaded += HandleSceneLoaded;
+                sceneLoadedHooked = true;
+            }
+
+            EnsureInActiveScene(hideForActiveNetworkMatch: false);
+        }
+
+        private static void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+#if UNITY_EDITOR
+            if (UnityEditor.SessionState.GetBool(EditorSkipLobbyKey, false)) return;
+#endif
+            bool inActiveNetworkSession = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+            EnsureInActiveScene(hideForActiveNetworkMatch: inActiveNetworkSession);
+        }
+
+        private static void EnsureInActiveScene(bool hideForActiveNetworkMatch)
+        {
+            HideLegacyLobbyPanel();
+
             RoomLobbyUI existing = FindAnyObjectByType<RoomLobbyUI>(FindObjectsInactive.Include);
-            if (existing != null) return;
+            if (existing != null)
+            {
+                if (hideForActiveNetworkMatch)
+                {
+                    existing.gameObject.SetActive(false);
+                }
+                return;
+            }
 
             Canvas canvas = null;
             GameObject lobbyCanvasGo = GameObject.Find("LobbyCanvas");
@@ -213,6 +249,7 @@ namespace TheLastSignal.UI
                 inputModule.AssignDefaultActions();
             }
 
+            suppressShowOnNextAwake = hideForActiveNetworkMatch;
             GameObject uiGo = new GameObject("RoomLobbyUI", typeof(RectTransform));
             if (canvas != null)
             {
@@ -221,6 +258,24 @@ namespace TheLastSignal.UI
             // When no active ScreenSpace LobbyCanvas exists, BuildRuntimeUi() creates a dedicated
             // RoomLobbyCanvas cleanly instead of attaching to an arbitrary active/inactive scene Canvas.
             uiGo.AddComponent<RoomLobbyUI>();
+            suppressShowOnNextAwake = false;
+        }
+
+        private static void HideLegacyLobbyPanel()
+        {
+            GameObject lp = GameObject.Find("LobbyPanel");
+            if (lp != null && lp.activeSelf)
+            {
+                lp.SetActive(false);
+            }
+            DirectConnectUI[] dcs = FindObjectsByType<DirectConnectUI>(FindObjectsInactive.Include);
+            for (int i = 0; i < dcs.Length; i++)
+            {
+                if (dcs[i] != null && dcs[i].gameObject.activeSelf && dcs[i].GetComponent<Canvas>() == null)
+                {
+                    dcs[i].gameObject.SetActive(false);
+                }
+            }
         }
 
         private void Awake()
@@ -280,10 +335,79 @@ namespace TheLastSignal.UI
             LoadSavedDisplayName();
             ShowMainMenuView();
 
-            // Nếu có Legacy LobbyPanel, tạm ẩn để hiển thị RoomLobbyUI
+            // Nếu có Legacy LobbyPanel, tạm ẩn để hiển thị RoomLobbyUI (hoặc ẩn luôn trong trận online)
+            HideLegacyLobbyPanel();
             if (legacyLobbyPanel != null && legacyLobbyPanel.activeSelf)
             {
                 legacyLobbyPanel.SetActive(false);
+            }
+
+            SubscribeSessionEvents();
+
+            if (suppressShowOnNextAwake)
+            {
+                suppressShowOnNextAwake = false;
+                gameObject.SetActive(false);
+                return;
+            }
+        }
+
+        private void SubscribeSessionEvents()
+        {
+            if (eventsSubscribed) return;
+            eventsSubscribed = true;
+
+            if (roomManager != null)
+            {
+                roomManager.OnRoomJoined -= HandleRoomJoined;
+                roomManager.OnRoomUpdated -= HandleRoomUpdated;
+                roomManager.OnMatchStarting -= HandleMatchStarting;
+                roomManager.OnRoomLeft -= HandleRoomLeft;
+                roomManager.OnError -= HandleErrorReceived;
+
+                roomManager.OnRoomJoined += HandleRoomJoined;
+                roomManager.OnRoomUpdated += HandleRoomUpdated;
+                roomManager.OnMatchStarting += HandleMatchStarting;
+                roomManager.OnRoomLeft += HandleRoomLeft;
+                roomManager.OnError += HandleErrorReceived;
+            }
+
+            if (matchmakingManager != null)
+            {
+                matchmakingManager.OnTicketUpdated -= HandleTicketUpdated;
+                matchmakingManager.OnMatched -= HandleMatchmakingMatched;
+                matchmakingManager.OnCancelled -= HandleMatchmakingCancelled;
+                matchmakingManager.OnError -= HandleMatchmakingError;
+
+                matchmakingManager.OnTicketUpdated += HandleTicketUpdated;
+                matchmakingManager.OnMatched += HandleMatchmakingMatched;
+                matchmakingManager.OnCancelled += HandleMatchmakingCancelled;
+                matchmakingManager.OnError += HandleMatchmakingError;
+            }
+
+            if (storeManager != null)
+            {
+                storeManager.OnCatalogUpdated -= HandleStoreCatalogUpdated;
+                storeManager.OnCheckoutStarted -= HandleStoreCheckoutStarted;
+                storeManager.OnPurchaseCompleted -= HandleStorePurchaseCompleted;
+                storeManager.OnPurchaseFailed -= HandleStorePurchaseFailed;
+                storeManager.OnEquipped -= HandleStoreEquipped;
+                storeManager.OnError -= HandleStoreError;
+
+                storeManager.OnCatalogUpdated += HandleStoreCatalogUpdated;
+                storeManager.OnCheckoutStarted += HandleStoreCheckoutStarted;
+                storeManager.OnPurchaseCompleted += HandleStorePurchaseCompleted;
+                storeManager.OnPurchaseFailed += HandleStorePurchaseFailed;
+                storeManager.OnEquipped += HandleStoreEquipped;
+                storeManager.OnError += HandleStoreError;
+            }
+
+            if (NetworkManager.Singleton != null)
+            {
+                NetworkManager.Singleton.OnClientConnectedCallback -= HandleNetcodeConnected;
+                NetworkManager.Singleton.OnClientDisconnectCallback -= HandleNetcodeDisconnected;
+                NetworkManager.Singleton.OnClientConnectedCallback += HandleNetcodeConnected;
+                NetworkManager.Singleton.OnClientDisconnectCallback += HandleNetcodeDisconnected;
             }
         }
 
@@ -305,39 +429,7 @@ namespace TheLastSignal.UI
         private void Start()
         {
             hasStarted = true;
-
-            if (roomManager != null)
-            {
-                roomManager.OnRoomJoined += HandleRoomJoined;
-                roomManager.OnRoomUpdated += HandleRoomUpdated;
-                roomManager.OnMatchStarting += HandleMatchStarting;
-                roomManager.OnRoomLeft += HandleRoomLeft;
-                roomManager.OnError += HandleErrorReceived;
-            }
-
-            if (matchmakingManager != null)
-            {
-                matchmakingManager.OnTicketUpdated += HandleTicketUpdated;
-                matchmakingManager.OnMatched += HandleMatchmakingMatched;
-                matchmakingManager.OnCancelled += HandleMatchmakingCancelled;
-                matchmakingManager.OnError += HandleMatchmakingError;
-            }
-
-            if (storeManager != null)
-            {
-                storeManager.OnCatalogUpdated += HandleStoreCatalogUpdated;
-                storeManager.OnCheckoutStarted += HandleStoreCheckoutStarted;
-                storeManager.OnPurchaseCompleted += HandleStorePurchaseCompleted;
-                storeManager.OnPurchaseFailed += HandleStorePurchaseFailed;
-                storeManager.OnEquipped += HandleStoreEquipped;
-                storeManager.OnError += HandleStoreError;
-            }
-
-            if (NetworkManager.Singleton != null)
-            {
-                NetworkManager.Singleton.OnClientConnectedCallback += HandleNetcodeConnected;
-                NetworkManager.Singleton.OnClientDisconnectCallback += HandleNetcodeDisconnected;
-            }
+            SubscribeSessionEvents();
 
             if (gameObject.activeInHierarchy)
             {
@@ -609,7 +701,12 @@ namespace TheLastSignal.UI
             RoomLobbyUI lobby = activeInstance ?? FindAnyObjectByType<RoomLobbyUI>(FindObjectsInactive.Include);
             if (lobby == null)
             {
-                return;
+                EnsureInActiveScene(hideForActiveNetworkMatch: false);
+                lobby = activeInstance ?? FindAnyObjectByType<RoomLobbyUI>(FindObjectsInactive.Include);
+                if (lobby == null)
+                {
+                    return;
+                }
             }
 
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
@@ -984,11 +1081,11 @@ namespace TheLastSignal.UI
 
         private IEnumerator DirectConnectTimeoutRoutine()
         {
-            yield return new WaitForSecondsRealtime(15f);
+            yield return new WaitForSecondsRealtime(25f);
             directConnectTimeoutCoroutine = null;
             if (isBusy)
             {
-                Debug.LogWarning("[RoomLobbyUI] Direct connect timed out after 15s.");
+                Debug.LogWarning("[RoomLobbyUI] Direct connect timed out after 25s.");
                 if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
                 {
                     isIntentionalShutdown = true;

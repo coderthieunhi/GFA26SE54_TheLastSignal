@@ -38,6 +38,13 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            // Never build/show the legacy DirectConnect panel when NGO loads a scene mid-session.
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && !NetworkManager.Singleton.IsServer)
+            {
+                gameObject.SetActive(false);
+                return;
+            }
+
             if (networkManagerExt == null)
             {
                 networkManagerExt = FindAnyObjectByType<NetworkManagerExt>();
