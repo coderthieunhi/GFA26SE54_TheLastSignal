@@ -30,6 +30,7 @@ namespace TheLastSignal.UI
         private TMP_FontAsset runtimeFont;
         private int lastBlockedFrame = -10;
         private GameLanguage builtLanguage = GameLanguage.English;
+        private bool builtForMonster;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void EnsureInScene()
@@ -90,7 +91,8 @@ namespace TheLastSignal.UI
 
         private void Update()
         {
-            bool hasGameState = GameManager.Instance == null || GameManager.Instance.IsPlaying;
+            bool isHostDisconnected = GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.HostDisconnected;
+            bool hasGameState = GameManager.Instance == null || GameManager.Instance.IsPlaying || isHostDisconnected;
             bool blockedByOtherUi =
                 RoomLobbyUI.IsLobbyVisible ||
                 HUDManager.IsEndMatchVisible ||
@@ -125,7 +127,8 @@ namespace TheLastSignal.UI
 
         public void OpenPauseMenu()
         {
-            if (pauseOverlay != null && builtLanguage != GameLocalization.CurrentLanguage)
+            bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            if (pauseOverlay != null && (builtLanguage != GameLocalization.CurrentLanguage || builtForMonster != isMonster))
             {
                 pauseOverlay.SetActive(false);
                 Destroy(pauseOverlay);
@@ -164,8 +167,8 @@ namespace TheLastSignal.UI
             if (modeBadgeText != null)
             {
                 modeBadgeText.text = isOnline
-                    ? GameLocalization.Text("CHƠI ĐỒNG ĐỘI (TRỰC TUYẾN) // TRẬN ĐẤU VẪN TIẾP TỤC CHẠY", "ONLINE CO-OP // MATCH CONTINUES LIVE")
-                    : GameLocalization.Text("CHẾ ĐỘ ĐƠN // ĐÃ TẠM DỪNG THỜI GIAN", "SOLO // TIME PAUSED");
+                    ? GameLocalization.Text("TRỰC TUYẾN // TRẬN ĐẤU KHÔNG TẠM DỪNG", "ONLINE // LIVE MATCH")
+                    : GameLocalization.Text("CHƠI ĐƠN // ĐÃ TẠM DỪNG", "SOLO // PAUSED");
             }
 
             pauseOverlay.SetActive(true);
@@ -226,14 +229,15 @@ namespace TheLastSignal.UI
         private void OnMainMenuClicked()
         {
             ClosePauseMenu(restoreControl: false);
-            GameManager.Instance?.ReturnToMenu();
             RoomLobbyUI.ReturnToMainMenu();
+            GameManager.Instance?.ReturnToMenu();
         }
 
         private void BuildUi()
         {
             if (pauseOverlay != null) return;
             builtLanguage = GameLocalization.CurrentLanguage;
+            builtForMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
             runtimeFont = VietnameseUiFontUtility.GetSharedFont();
 
             pauseOverlay = new GameObject("PauseOverlay", typeof(RectTransform), typeof(Image));
@@ -271,8 +275,8 @@ namespace TheLastSignal.UI
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            CreateText(card.transform, GameLocalization.Text("USS AETHELWULF  //  HỆ THỐNG TẠM DỪNG", "USS AETHELWULF  //  SYSTEM PAUSED"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
-            CreateText(card.transform, GameLocalization.Text("TẠM DỪNG TRÒ CHƠI", "GAME PAUSED"), new Color(0.95f, 0.98f, 1f, 1f), 26f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
+            CreateText(card.transform, "USS AETHELWULF  //  SECTOR 04", new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            CreateText(card.transform, GameLocalization.Text("TẠM DỪNG", "PAUSED"), new Color(0.95f, 0.98f, 1f, 1f), 26f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
             modeBadgeText = CreateText(card.transform, string.Empty, new Color(0.62f, 0.74f, 0.86f, 1f), 12f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
 
             // Volume Control Card
@@ -325,13 +329,21 @@ namespace TheLastSignal.UI
             hLayout.childForceExpandWidth = true;
 
             CreateText(hintBox.transform, GameLocalization.Text("PHÍM TẮT NHANH", "QUICK CONTROLS"), new Color(0.22f, 0.74f, 0.97f, 1f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  E: Tương tác  |  F: Đèn pin  |  M: Bản đồ", "WASD: Move  |  E: Interact  |  F: Flashlight  |  M: Minimap"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
-            CreateText(hintBox.transform, GameLocalization.Text("Q: Xung EMP (Hậu cần)  |  Enter: Nhắn đội  |  V: Bộ đàm", "Q: EMP Pulse (Logistics)  |  Enter: Team Chat  |  V: Voice Radio"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+            if (builtForMonster)
+            {
+                CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  Chuột: Ngắm tấn công  |  Chuột Trái / F: Chém", "WASD: Move  |  Mouse: Aim  |  LMB / F: Claw Slash"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                CreateText(hintBox.transform, GameLocalization.Text("Chuột Phải / Space: Lướt Bóng  |  E: Phá cầu dao / Cửa  |  Enter: Khiêu khích", "RMB / Space: Shadow Dash  |  E: Sabotage / Break Door  |  Enter: Taunt"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+            }
+            else
+            {
+                CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  Shift: Chạy  |  E: Tương tác  |  F: Đèn pin  |  M: Bản đồ", "WASD: Move  |  Shift: Sprint  |  E: Interact  |  F: Flashlight  |  M: Map"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                CreateText(hintBox.transform, GameLocalization.Text("Q: Xung EMP (Hậu Cần)  |  G: Đánh dấu  |  Enter: Nhắn đội  |  V: Bộ đàm", "Q: EMP Pulse (Logistics)  |  G: Ping  |  Enter: Team Chat  |  V: Radio"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+            }
 
             // Buttons
             CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT", "LANGUAGE: ENGLISH"), new Color(0.11f, 0.22f, 0.36f, 1f), OnLanguageToggleClicked);
             CreateActionButton(card.transform, GameLocalization.Text("TIẾP TỤC (ESC)", "RESUME (ESC)"), new Color(0.06f, 0.56f, 0.50f, 1f), OnResumeClicked);
-            restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI VÁN MỚI", "RESTART MATCH"), new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
+            restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI", "RESTART MATCH"), new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
             CreateActionButton(card.transform, GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"), new Color(0.28f, 0.14f, 0.17f, 1f), OnMainMenuClicked);
 
             pauseOverlay.SetActive(false);

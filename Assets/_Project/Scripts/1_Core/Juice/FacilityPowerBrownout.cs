@@ -27,6 +27,11 @@ namespace TheLastSignal.Juice
 
         private void Start()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             foreach (var l in bayLights)
             {
                 if (l != null && !_cachedBaseIntensities.ContainsKey(l))

@@ -57,6 +57,13 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private List<Light2D> eastCorridorLights = new List<Light2D>();
         [SerializeField] private List<Light2D> redNeonStrips = new List<Light2D>();
 
+        private readonly List<TheLastSignal.Systems.Lighting.GameplayLightSource> northCorridorSources = new List<TheLastSignal.Systems.Lighting.GameplayLightSource>();
+        private readonly List<TheLastSignal.Systems.Lighting.GameplayLightSource> southCorridorSources = new List<TheLastSignal.Systems.Lighting.GameplayLightSource>();
+        private readonly List<TheLastSignal.Systems.Lighting.GameplayLightSource> westCorridorSources = new List<TheLastSignal.Systems.Lighting.GameplayLightSource>();
+        private readonly List<TheLastSignal.Systems.Lighting.GameplayLightSource> eastCorridorSources = new List<TheLastSignal.Systems.Lighting.GameplayLightSource>();
+        private Color initialKeySpotlightColor = Color.white;
+        private bool hasInitialKeySpotlightColor = false;
+
         [Header("Audio Feedback")]
         [SerializeField] private AudioSource audioSource;
         [SerializeField] private AudioClip clankClip;
@@ -107,6 +114,11 @@ namespace TheLastSignal.Entities.Environment
             }
 
             ResolveReferences();
+            if (keySpotlight != null)
+            {
+                initialKeySpotlightColor = keySpotlight.color;
+                hasInitialKeySpotlightColor = true;
+            }
             CreateProceduralAudioClips();
             EnsureProgressBarUI();
             ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: true);
@@ -307,8 +319,13 @@ namespace TheLastSignal.Entities.Environment
                 return;
             }
 
-            // 2. Key hold & pause/alive guard
-            if (PauseMenuUI.IsPaused || SurvivorChatUI.IsTyping)
+            // 2. Key hold & pause/alive/stun guard
+            if (PauseMenuUI.IsPaused || SurvivorChatUI.IsTyping || activeChanneler.IsMovementLocked)
+            {
+                CancelChanneling();
+                return;
+            }
+            if (activeChanneler.TryGetComponent(out ShadeStunState stun) && stun.IsStunned)
             {
                 CancelChanneling();
                 return;
@@ -448,6 +465,11 @@ namespace TheLastSignal.Entities.Environment
 
         private void ResetFromBlackout()
         {
+            StopLocalFxCoroutines();
+            if (keySpotlight != null && hasInitialKeySpotlightColor)
+            {
+                keySpotlight.color = initialKeySpotlightColor;
+            }
             remainingFuseSwitches = maxFuseSwitches > 0 ? maxFuseSwitches : 3;
             NodeBPowerRoute target = NodeBPowerRoute.North_Airlock;
 
@@ -475,6 +497,8 @@ namespace TheLastSignal.Entities.Environment
 
         public void SelectRouteFromUI(NodeBPowerRoute targetRoute)
         {
+            if (IsBlackout || targetRoute == activeRoute || targetRoute == NodeBPowerRoute.Blackout_Overload) return;
+
             if (IsNetworkSessionActive && IsSpawned && !IsServer)
             {
                 RequestSelectRouteServerRpc(targetRoute);
@@ -493,6 +517,8 @@ namespace TheLastSignal.Entities.Environment
 
         public void ResetFromBlackoutFromUI()
         {
+            if (!IsBlackout) return;
+
             if (IsNetworkSessionActive && IsSpawned && !IsServer)
             {
                 RequestResetBlackoutServerRpc();
@@ -580,6 +606,10 @@ namespace TheLastSignal.Entities.Environment
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
             PlaySound(isSabotage ? smashClip : arcFlashClip);
             StopLocalFxCoroutines();
+            if (keySpotlight != null && hasInitialKeySpotlightColor)
+            {
+                keySpotlight.color = initialKeySpotlightColor;
+            }
             alarmCoroutine = StartCoroutine(AlarmRoutine());
             sparksCoroutine = StartCoroutine(ArcFlashSparksRoutine());
         }
@@ -594,7 +624,7 @@ namespace TheLastSignal.Entities.Environment
         {
             activeRoute = route;
 
-            if (doorNorth == null || northCorridorLights.Count == 0)
+            if (doorNorth == null || (northCorridorLights.Count == 0 && northCorridorSources.Count == 0))
             {
                 ResolveReferences();
             }
@@ -609,10 +639,10 @@ namespace TheLastSignal.Entities.Environment
             }
 
             // 2. Resolve Corridor Lights (Only active route is illuminated; other 3 are PITCH-BLACK)
-            SetLightsActive(northCorridorLights, route == NodeBPowerRoute.North_Airlock);
-            SetLightsActive(southCorridorLights, route == NodeBPowerRoute.South_CargoHold);
-            SetLightsActive(westCorridorLights, route == NodeBPowerRoute.West_MessHall);
-            SetLightsActive(eastCorridorLights, route == NodeBPowerRoute.East_VentShaft);
+            SetLightsActive(northCorridorLights, northCorridorSources, route == NodeBPowerRoute.North_Airlock);
+            SetLightsActive(southCorridorLights, southCorridorSources, route == NodeBPowerRoute.South_CargoHold);
+            SetLightsActive(westCorridorLights, westCorridorSources, route == NodeBPowerRoute.West_MessHall);
+            SetLightsActive(eastCorridorLights, eastCorridorSources, route == NodeBPowerRoute.East_VentShaft);
 
             // 3. Central Console Visuals
             if (coreIndicatorLight != null)
@@ -650,6 +680,7 @@ namespace TheLastSignal.Entities.Environment
                 }
                 else
                 {
+                    if (hasInitialKeySpotlightColor) keySpotlight.color = initialKeySpotlightColor;
                     keySpotlight.intensity = (remainingFuseSwitches <= 1) ? 1.0f : 1.75f;
                 }
             }
@@ -676,16 +707,28 @@ namespace TheLastSignal.Entities.Environment
             Debug.Log($"<color=cyan>[NodeBJunctionTerminal]</color> Shunted power to: {route}. Doors & lights updated across all 4 corridors.");
         }
 
-        private void SetLightsActive(List<Light2D> lights, bool active)
+        private static void SetLightsActive(
+            List<Light2D> lights,
+            List<TheLastSignal.Systems.Lighting.GameplayLightSource> sources,
+            bool active)
         {
-            if (lights == null) return;
-            foreach (var l in lights)
+            if (lights != null)
             {
-                if (l == null) continue;
-                l.enabled = active;
-                if (l.TryGetComponent(out TheLastSignal.Systems.Lighting.GameplayLightSource gameplayLight))
+                foreach (var l in lights)
                 {
-                    gameplayLight.ServerSetEnabled(active);
+                    if (l == null) continue;
+                    l.enabled = active;
+                    if (l.TryGetComponent(out TheLastSignal.Systems.Lighting.GameplayLightSource gameplayLight))
+                    {
+                        gameplayLight.ServerSetEnabled(active);
+                    }
+                }
+            }
+            if (sources != null)
+            {
+                foreach (var src in sources)
+                {
+                    if (src != null) src.ServerSetEnabled(active);
                 }
             }
         }
@@ -711,6 +754,10 @@ namespace TheLastSignal.Entities.Environment
             }
 
             StopLocalFxCoroutines();
+            if (keySpotlight != null && hasInitialKeySpotlightColor)
+            {
+                keySpotlight.color = initialKeySpotlightColor;
+            }
             remainingFuseSwitches = maxFuseSwitches;
             if (IsNetworkSessionActive && IsSpawned && IsServer)
             {
@@ -790,10 +837,10 @@ namespace TheLastSignal.Entities.Environment
             if (coreIndicatorLight == null) coreIndicatorLight = GameObject.Find("Light_NodeB_Junction_CoreLED")?.GetComponent<Light2D>();
 
             // Resolve Corridor Lights
-            CollectLights(northCorridorLights, "Light_Corridor_N_1", "Light_Corridor_N_2", "Light_Door_N_L", "Light_Door_N_R", "Light_Sign_Airlock");
-            CollectLights(southCorridorLights, "Light_Corridor_S_1", "Light_Corridor_S_2", "Light_Door_S_L", "Light_Door_S_R", "Light_Sign_CargoHold");
-            CollectLights(westCorridorLights, "Light_Corridor_W_1", "Light_Corridor_W_2", "Light_Door_W_T", "Light_Door_W_B", "Light_Sign_MessHall");
-            CollectLights(eastCorridorLights, "Light_Corridor_E_1", "Light_Corridor_E_2", "Light_Door_E_T", "Light_Door_E_B", "Light_Sign_VentShaft");
+            CollectLights(northCorridorLights, northCorridorSources, "Light_Corridor_N_1", "Light_Corridor_N_2", "Light_Door_N_L", "Light_Door_N_R", "Light_Sign_Airlock");
+            CollectLights(southCorridorLights, southCorridorSources, "Light_Corridor_S_1", "Light_Corridor_S_2", "Light_Door_S_L", "Light_Door_S_R", "Light_Sign_CargoHold");
+            CollectLights(westCorridorLights, westCorridorSources, "Light_Corridor_W_1", "Light_Corridor_W_2", "Light_Door_W_T", "Light_Door_W_B", "Light_Sign_MessHall");
+            CollectLights(eastCorridorLights, eastCorridorSources, "Light_Corridor_E_1", "Light_Corridor_E_2", "Light_Door_E_T", "Light_Door_E_B", "Light_Sign_VentShaft");
 
             // Resolve Red Neon Strips
             redNeonStrips.Clear();
@@ -812,13 +859,21 @@ namespace TheLastSignal.Entities.Environment
             }
         }
 
-        private void CollectLights(List<Light2D> targetList, params string[] names)
+        private static void CollectLights(
+            List<Light2D> targetList,
+            List<TheLastSignal.Systems.Lighting.GameplayLightSource> sourceList,
+            params string[] names)
         {
             targetList.Clear();
+            sourceList.Clear();
             foreach (var n in names)
             {
-                var l = GameObject.Find(n)?.GetComponent<Light2D>();
+                var go = GameObject.Find(n);
+                if (go == null) continue;
+                var l = go.GetComponent<Light2D>();
                 if (l != null) targetList.Add(l);
+                var gls = go.GetComponent<TheLastSignal.Systems.Lighting.GameplayLightSource>();
+                if (gls != null) sourceList.Add(gls);
             }
         }
 

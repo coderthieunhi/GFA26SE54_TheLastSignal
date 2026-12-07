@@ -141,10 +141,11 @@ namespace TheLastSignal.Core.Backend
 
             if (request.result == UnityWebRequest.Result.ConnectionError)
             {
+                Debug.LogWarning($"[RoomApiClient] Connection error to {baseUrl}: {request.error}");
                 throw new RoomApiException(0, request.error,
-                    GameLocalization.Text(
-                        $"Không thể kết nối đến máy chủ Backend ({request.error}). Vui lòng kiểm tra server tại {baseUrl}.",
-                        $"Cannot reach Backend server ({request.error}). Please check server at {baseUrl}."));
+                    GameLocalization.LocalizeFriendlyServerError(0,
+                        "Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng.",
+                        "Could not connect to the server. Please check your connection."));
             }
 
             if (request.result == UnityWebRequest.Result.ProtocolError || statusCode >= 400)
@@ -186,7 +187,8 @@ namespace TheLastSignal.Core.Backend
             }
             catch (Exception ex)
             {
-                throw new RoomApiException(statusCode, ex.Message, GameLocalization.Text("Không thể giải mã phản hồi JSON từ máy chủ.", "Failed to parse JSON response from server."));
+                Debug.LogWarning($"[RoomApiClient] Failed to parse server response: {ex.Message}");
+                throw new RoomApiException(statusCode, ex.Message, GameLocalization.Text("Phản hồi từ máy chủ không hợp lệ.", "Invalid response from server."));
             }
         }
 
@@ -200,19 +202,21 @@ namespace TheLastSignal.Core.Backend
             switch (statusCode)
             {
                 case 401:
-                    return "Vui lòng đăng nhập trước khi thực hiện thao tác này.";
+                    return GameLocalization.Text("Vui lòng đăng nhập để tiếp tục.", "Please sign in to continue.");
                 case 404:
-                    return GameLocalization.Text("Mã phòng không tồn tại hoặc phòng đã bị đóng.", "Room code does not exist or room was closed.");
+                    return GameLocalization.Text("Mã phòng không tồn tại hoặc phòng đã đóng.", "Room code does not exist or the room was closed.");
                 case 409:
-                    return GameLocalization.Text("Phòng đã đủ người chơi hoặc trận đấu đã bắt đầu.", "Room is full or match has already started.");
+                    return GameLocalization.Text("Phòng đã đủ người chơi hoặc trận đấu đã bắt đầu.", "Room is full or the match has already started.");
                 case 400:
                     return GameLocalization.Text("Yêu cầu không hợp lệ. Vui lòng kiểm tra lại thông tin.", "Invalid request. Please check your input.");
                 case 403:
-                    return GameLocalization.Text("Chỉ chủ phòng mới có quyền thực hiện thao tác này.", "Only the Room Host can perform this action.");
+                    return GameLocalization.Text("Chỉ chủ phòng mới có quyền thực hiện thao tác này.", "Only the host can perform this action.");
                 case 500:
-                    return GameLocalization.Text("Máy chủ Backend gặp sự cố nội bộ (500). Vui lòng thử lại sau.", "Backend server encountered an internal error (500). Please try again later.");
+                    return GameLocalization.Text("Máy chủ đang gặp sự cố. Vui lòng thử lại sau.", "Server error occurred. Please try again later.");
                 default:
-                    return GameLocalization.Text($"Lỗi kết nối máy chủ (HTTP {statusCode}).", $"Server connection error (HTTP {statusCode}).");
+                    return GameLocalization.LocalizeFriendlyServerError((int)statusCode,
+                        "Yêu cầu tới máy chủ thất bại. Vui lòng thử lại.",
+                        "Server request failed. Please try again.");
             }
         }
     }

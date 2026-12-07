@@ -122,6 +122,8 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += OnLanguageChanged;
         }
 
         private void BindControlListeners()
@@ -171,6 +173,8 @@ namespace TheLastSignal.UI.Tasks
 
         private void OnDestroy()
         {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= OnLanguageChanged;
+
             if (_instance == this)
             {
                 _instance = null;
@@ -255,19 +259,7 @@ namespace TheLastSignal.UI.Tasks
 
             UpdateReadouts();
 
-            if (headerText != null && taskLocation != null)
-            {
-                string pipelineInfo = string.Empty;
-                if (taskLocation.TryGetComponent(out StationRepair repair))
-                {
-                    int step = repair.CompletedSteps + 1;
-                    int target = repair.GetTargetStepsForPlayer(player);
-                    pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
-                }
-                headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"ĐỒNG BỘ SÓNG RADIO{pipelineInfo}",
-                    $"RADIO FREQUENCY SYNCHRONIZER{pipelineInfo}");
-            }
+            RefreshHeaderLabel();
 
             BindControlListeners();
 
@@ -294,6 +286,8 @@ namespace TheLastSignal.UI.Tasks
         {
             StopAllCoroutines();
             wasInLockZone = false;
+
+            activeTaskLocation?.NotifyMinigameClosed();
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -470,29 +464,9 @@ namespace TheLastSignal.UI.Tasks
                 lockGaugeBar.color = inLockZone ? LedLocked : LedAligned;
             }
 
-            int matchPercent = Mathf.RoundToInt(matchFactor * 100f);
-            if (lockPercentText != null)
-            {
-                lockPercentText.text = inLockZone
-                    ? TheLastSignal.Core.GameLocalization.Text($"ĐANG ỔN ĐỊNH: {Mathf.RoundToInt(lockHoldTimer * 100f)}%", $"STABILIZING: {Mathf.RoundToInt(lockHoldTimer * 100f)}%")
-                    : TheLastSignal.Core.GameLocalization.Text($"KHỚP TÍN HIỆU: {matchPercent}%", $"SIGNAL MATCH: {matchPercent}%");
-            }
-
-            if (lockStatusText != null)
-            {
-                if (inLockZone)
-                {
-                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> KHỚP TẦN SỐ — GIỮ TÍN HIỆU! <<<</b></color>", "<color=#00FF7F><b>>>> FREQUENCY ALIGNED — HOLD SIGNAL! <<<</b></color>");
-                }
-                else if (matchFactor > 0.65f)
-                {
-                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>ĐANG TIẾP CẬN SÓNG MANG...</color>", "<color=#00E5FF>APPROACHING CARRIER FREQUENCY...</color>");
-                }
-                else
-                {
-                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#8FA0B2>ĐANG DÒ SÓNG RF...</color>", "<color=#8FA0B2>SEEKING RF CARRIER WAVE...</color>");
-                }
-            }
+            _lastMatchFactor = matchFactor;
+            _lastInLockZone = inLockZone;
+            UpdateLockTelemetryTexts();
 
             // Update Indicator LEDs
             if (lockIndicatorLeds != null && lockIndicatorLeds.Length >= 3)
@@ -822,6 +796,75 @@ namespace TheLastSignal.UI.Tasks
             return _instance;
         }
 
+        private float _lastMatchFactor;
+        private bool _lastInLockZone;
+
+        private void OnLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (!IsOpen) return;
+            RefreshHeaderLabel();
+            RefreshLocalizedStaticLabels();
+            UpdateLockTelemetryTexts();
+            UpdateReadouts();
+            if (rootPanel != null)
+            {
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
+        private void RefreshHeaderLabel()
+        {
+            if (headerText == null) return;
+            string pipelineInfo = string.Empty;
+            if (activeTaskLocation != null && activeTaskLocation.TryGetComponent(out StationRepair repair))
+            {
+                int step = repair.CompletedSteps + 1;
+                int target = repair.GetTargetStepsForPlayer(activePlayer);
+                pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STEP {step}/{target}]");
+            }
+            headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                $"ĐỒNG BỘ SÓNG RADIO{pipelineInfo}",
+                $"RADIO WAVEFORM TUNING{pipelineInfo}");
+        }
+
+        private void UpdateLockTelemetryTexts()
+        {
+            if (isFinished)
+            {
+                if (lockStatusText != null)
+                {
+                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<color=#00FF7F><b>>>> KHÓA TÍN HIỆU — ĐÃ ĐỒNG BỘ TẦN SỐ <<<</b></color>",
+                        "<color=#00FF7F><b>>>> SIGNAL LOCKED — FREQUENCY SYNCHRONIZED <<<</b></color>");
+                }
+                return;
+            }
+
+            int matchPercent = Mathf.RoundToInt(_lastMatchFactor * 100f);
+            if (lockPercentText != null)
+            {
+                lockPercentText.text = _lastInLockZone
+                    ? TheLastSignal.Core.GameLocalization.Text($"ĐANG ỔN ĐỊNH: {Mathf.RoundToInt(lockHoldTimer * 100f)}%", $"STABILIZING: {Mathf.RoundToInt(lockHoldTimer * 100f)}%")
+                    : TheLastSignal.Core.GameLocalization.Text($"KHỚP TÍN HIỆU: {matchPercent}%", $"SIGNAL MATCH: {matchPercent}%");
+            }
+
+            if (lockStatusText != null)
+            {
+                if (_lastInLockZone)
+                {
+                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> KHỚP TẦN SỐ — GIỮ TÍN HIỆU! <<<</b></color>", "<color=#00FF7F><b>>>> FREQUENCY ALIGNED — HOLD SIGNAL! <<<</b></color>");
+                }
+                else if (_lastMatchFactor > 0.65f)
+                {
+                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>ĐANG TIẾP CẬN SÓNG MANG...</color>", "<color=#00E5FF>APPROACHING CARRIER FREQUENCY...</color>");
+                }
+                else
+                {
+                    lockStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#8FA0B2>ĐANG DÒ SÓNG RF...</color>", "<color=#8FA0B2>SEEKING RF CARRIER WAVE...</color>");
+                }
+            }
+        }
+
         private void RefreshLocalizedStaticLabels()
         {
             if (rootPanel == null) return;
@@ -829,15 +872,15 @@ namespace TheLastSignal.UI.Tasks
             if (box == null) return;
             if (instructionText != null)
                 instructionText.text = TheLastSignal.Core.GameLocalization.Text(
-                    "Chỉnh Tần Số [A / D / Thanh trượt] & Biên Độ [W / S / Thanh trượt] khớp sóng mang",
-                    "Tune Frequency [A / D / Slider] and Amplitude [W / S / Slider] to align signal with Carrier Wave");
+                    "Chỉnh Tần số ([A/D] hoặc thanh trượt) & Biên độ ([W/S] hoặc thanh trượt) để khớp sóng Xanh lên sóng Cam và giữ ổn định",
+                    "Adjust Frequency ([A/D] or slider) & Amplitude ([W/S] or slider) to align Cyan wave onto Amber target and hold");
             Transform scope = box.Find("OscilloscopeHousing");
             if (scope != null)
             {
                 if (scope.Find("Ch1Label")?.TryGetComponent(out TextMeshProUGUI ch1) == true)
-                    ch1.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFA026>[~] CH-1: SÓNG MANG ĐÍCH</color>", "<color=#FFA026>[~] CH-1: TARGET CARRIER</color>");
+                    ch1.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFA026>[~] CH-1: SÓNG MỤC TIÊU (CAM)</color>", "<color=#FFA026>[~] CH-1: TARGET WAVE (AMBER)</color>");
                 if (scope.Find("Ch2Label")?.TryGetComponent(out TextMeshProUGUI ch2) == true)
-                    ch2.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>[~] CH-2: MÁY DÒ CỤC BỘ</color>", "<color=#00E5FF>[~] CH-2: LOCAL TUNER</color>");
+                    ch2.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>[~] CH-2: SÓNG CỦA BẠN (XANH)</color>", "<color=#00E5FF>[~] CH-2: YOUR WAVE (CYAN)</color>");
                 if (scope.Find("ScopeDivLabel")?.TryGetComponent(out TextMeshProUGUI sdiv) == true)
                     sdiv.text = TheLastSignal.Core.GameLocalization.Text("100 mV / Ô  --  1.0 ms / Ô  --  TẢI 50 OHM", "100 mV / DIV  --  1.0 ms / DIV  --  50 OHM LOAD");
             }
@@ -847,7 +890,7 @@ namespace TheLastSignal.UI.Tasks
                 if (bay.Find("FrequencyPod/PodHeader")?.TryGetComponent(out TextMeshProUGUI fp) == true)
                     fp.text = TheLastSignal.Core.GameLocalization.Text("CHỈNH TẦN SỐ [A / D]", "FREQUENCY TUNING [A / D]");
                 if (bay.Find("FrequencyPod/SubHint")?.TryGetComponent(out TextMeshProUGUI fsh) == true)
-                    fsh.text = TheLastSignal.Core.GameLocalization.Text("DẢI: 0.50 - 4.00 kHz", "RANGE: 0.50 - 4.00 kHz");
+                    fsh.text = TheLastSignal.Core.GameLocalization.Text("DẢI: 0.50 - 6.00 kHz", "RANGE: 0.50 - 6.00 kHz");
                 if (bay.Find("SignalLockPod/PodHeader")?.TryGetComponent(out TextMeshProUGUI lp) == true)
                     lp.text = TheLastSignal.Core.GameLocalization.Text("KHÓA ĐỒNG BỘ SÓNG", "CARRIER SYNC LOCK");
                 if (bay.Find("AmplitudePod/PodHeader")?.TryGetComponent(out TextMeshProUGUI ap) == true)
@@ -924,7 +967,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO", "RADIO FREQUENCY SYNCHRONIZER");
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO", "RADIO WAVEFORM TUNING");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
@@ -945,8 +988,8 @@ namespace TheLastSignal.UI.Tasks
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instTxt = instGo.GetComponent<TextMeshProUGUI>();
             instTxt.text = TheLastSignal.Core.GameLocalization.Text(
-                "Chỉnh Tần Số [A / D / Thanh trượt] & Biên Độ [W / S / Thanh trượt] khớp sóng mang",
-                "Tune Frequency [A / D / Slider] and Amplitude [W / S / Slider] to align signal with Carrier Wave");
+                "Chỉnh Tần số ([A/D] hoặc thanh trượt) & Biên độ ([W/S] hoặc thanh trượt) để khớp sóng Xanh lên sóng Cam và giữ ổn định",
+                "Adjust Frequency ([A/D] or slider) & Amplitude ([W/S] or slider) to align Cyan wave onto Amber target and hold");
             instTxt.fontSize = 15;
             instTxt.alignment = TextAlignmentOptions.Center;
             instTxt.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -998,7 +1041,7 @@ namespace TheLastSignal.UI.Tasks
             ch1Rect.anchoredPosition = new Vector2(-280, 122);
             ch1Rect.sizeDelta = new Vector2(260, 22);
             TextMeshProUGUI ch1Txt = ch1Go.GetComponent<TextMeshProUGUI>();
-            ch1Txt.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFA026>[~] CH-1: SÓNG MANG ĐÍCH</color>", "<color=#FFA026>[~] CH-1: TARGET CARRIER</color>");
+            ch1Txt.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFA026>[~] CH-1: SÓNG MỤC TIÊU (CAM)</color>", "<color=#FFA026>[~] CH-1: TARGET WAVE (AMBER)</color>");
             ch1Txt.fontSize = 12;
             ch1Txt.fontStyle = FontStyles.Bold;
             ch1Txt.alignment = TextAlignmentOptions.Left;
@@ -1009,7 +1052,7 @@ namespace TheLastSignal.UI.Tasks
             ch2Rect.anchoredPosition = new Vector2(280, 122);
             ch2Rect.sizeDelta = new Vector2(260, 22);
             TextMeshProUGUI ch2Txt = ch2Go.GetComponent<TextMeshProUGUI>();
-            ch2Txt.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>[~] CH-2: MÁY DÒ CỤC BỘ</color>", "<color=#00E5FF>[~] CH-2: LOCAL TUNER</color>");
+            ch2Txt.text = TheLastSignal.Core.GameLocalization.Text("<color=#00E5FF>[~] CH-2: SÓNG CỦA BẠN (XANH)</color>", "<color=#00E5FF>[~] CH-2: YOUR WAVE (CYAN)</color>");
             ch2Txt.fontSize = 12;
             ch2Txt.fontStyle = FontStyles.Bold;
             ch2Txt.alignment = TextAlignmentOptions.Right;
@@ -1261,7 +1304,9 @@ namespace TheLastSignal.UI.Tasks
             tmp.color = textColor;
             tmp.raycastTarget = false;
 
-            return btnGo.GetComponent<Button>();
+            Button createdBtn = btnGo.GetComponent<Button>();
+            createdBtn.navigation = new Navigation { mode = Navigation.Mode.None };
+            return createdBtn;
         }
 
         private static Slider CreateSliderControl(Transform parent, string name, Vector2 pos, Vector2 size, float min, float max, Color fillColor, Color handleColor)

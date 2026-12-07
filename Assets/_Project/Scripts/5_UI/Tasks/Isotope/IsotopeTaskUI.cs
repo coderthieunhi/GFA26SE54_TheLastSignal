@@ -150,10 +150,14 @@ namespace TheLastSignal.UI.Tasks
         private readonly Color ColorPinDark       = new Color(0.22f, 0.14f, 0.16f, 1f);
 
         public bool IsOpen => rootPanel != null && rootPanel.activeSelf;
+        private int openedFrame = -1;
 
         #endregion
 
         #region Unity Lifecycle
+
+        private TextMeshProUGUI coreMonitorStateText;
+        private int lastMatchedGreenCount;
 
         private void Awake()
         {
@@ -172,10 +176,14 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += OnLanguageChanged;
         }
 
         private void OnDestroy()
         {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= OnLanguageChanged;
+
             if (_instance == this) _instance = null;
             if (keyInsertClip != null) { Destroy(keyInsertClip); keyInsertClip = null; }
             if (pinPingClip != null) { Destroy(pinPingClip); pinPingClip = null; }
@@ -219,6 +227,7 @@ namespace TheLastSignal.UI.Tasks
         private void Update()
         {
             if (!IsOpen || isFinished) return;
+            if (Time.frameCount <= openedFrame) return;
 
             // Handle Core Purge Lockout Countdown
             if (isLockoutPurging)
@@ -379,7 +388,9 @@ namespace TheLastSignal.UI.Tasks
             int empty = CountEmptySlots(row);
             submitButtonText.text = full 
                 ? TheLastSignal.Core.GameLocalization.Text("<b>[GỬI CHUỖI MÃ / ENTER]</b>", "<b>[TRANSMIT SEQUENCE / ENTER]</b>")
-                : TheLastSignal.Core.GameLocalization.Text($"<b>[CHỌN THÊM {empty} ĐỒNG VỊ]</b>", $"<b>[SELECT {empty} MORE ISOTOPES]</b>");
+                : (empty == 1
+                    ? TheLastSignal.Core.GameLocalization.Text("<b>[CHỌN THÊM 1 ĐỒNG VỊ]</b>", "<b>[SELECT 1 MORE ISOTOPE]</b>")
+                    : TheLastSignal.Core.GameLocalization.Text($"<b>[CHỌN THÊM {empty} ĐỒNG VỊ]</b>", $"<b>[SELECT {empty} MORE ISOTOPES]</b>"));
         }
 
         private int CountEmptySlots(AttemptRow row)
@@ -422,6 +433,7 @@ namespace TheLastSignal.UI.Tasks
             // Direct 1-to-1 Positional Sensor Feedback!
             // Pin[i] corresponds directly to Slot[i] for crystal-clear player deduction.
             Color[] slotPinColors = new Color[CodeLength];
+            bool[] secretUsed = new bool[CodeLength];
             int greenCount = 0;
 
             for (int i = 0; i < CodeLength; i++)
@@ -429,30 +441,27 @@ namespace TheLastSignal.UI.Tasks
                 if (row.chosenIsotopes[i] == secretCode[i])
                 {
                     slotPinColors[i] = ColorPinGreen;
+                    secretUsed[i] = true;
                     greenCount++;
                 }
-                else
-                {
-                    // Check if this isotope is in the secret code at another position
-                    bool existsElsewhere = false;
-                    for (int j = 0; j < CodeLength; j++)
-                    {
-                        if (i != j && row.chosenIsotopes[i] == secretCode[j])
-                        {
-                            existsElsewhere = true;
-                            break;
-                        }
-                    }
+            }
 
-                    if (existsElsewhere)
+            for (int i = 0; i < CodeLength; i++)
+            {
+                if (slotPinColors[i] == ColorPinGreen) continue;
+
+                bool existsUnused = false;
+                for (int j = 0; j < CodeLength; j++)
+                {
+                    if (!secretUsed[j] && row.chosenIsotopes[i] == secretCode[j])
                     {
-                        slotPinColors[i] = ColorPinYellow; // Gần đúng (Đúng ký hiệu nhưng sai vị trí)!
-                    }
-                    else
-                    {
-                        slotPinColors[i] = ColorPinDark;   // Không có trong mật mã!
+                        existsUnused = true;
+                        secretUsed[j] = true;
+                        break;
                     }
                 }
+
+                slotPinColors[i] = existsUnused ? ColorPinYellow : ColorPinDark;
             }
 
             // Light up diagnostic pins one by one with tactile sound
@@ -483,6 +492,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (accuracyText != null)
             {
+                lastMatchedGreenCount = greenCount;
                 int acc = (greenCount * 25);
                 accuracyText.text = TheLastSignal.Core.GameLocalization.Text($"KHỚP {acc}%", $"{acc}% MATCH");
             }
@@ -539,7 +549,11 @@ namespace TheLastSignal.UI.Tasks
             }
             if (accuracyText != null)
             {
-                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("TỐI ĐA 100%", "100% MAXIMUM");
+                accuracyText.text = TheLastSignal.Core.GameLocalization.Text("100% HOÀN TẤT", "100% COMPLETE");
+            }
+            if (coreMonitorStateText != null)
+            {
+                coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>");
             }
             if (coreTempText != null)
             {
@@ -602,7 +616,11 @@ namespace TheLastSignal.UI.Tasks
 
             if (containmentStateText != null)
             {
-                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>ĐANG KHỞI ĐỘNG LẠI</color>", "<color=#FF3333>PURGE - REBOOTING</color>");
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>XẢ LÕI — ĐANG KHỞI ĐỘNG LẠI</color>", "<color=#FF3333>CORE PURGE — REBOOTING</color>");
+            }
+            if (coreMonitorStateText != null)
+            {
+                coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ NHIỆT</color>", "<color=#FF3333>OVERHEAT</color>");
             }
             if (coreTempText != null)
             {
@@ -636,6 +654,7 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
+            lastMatchedGreenCount = 0;
             if (containmentStateText != null)
             {
                 containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>CHỜ NHẬP CHUỖI ĐỒNG VỊ</color>", "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>");
@@ -647,6 +666,10 @@ namespace TheLastSignal.UI.Tasks
             if (accuracyText != null)
             {
                 accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
+            }
+            if (coreMonitorStateText != null)
+            {
+                coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>");
             }
             if (coreTempText != null)
             {
@@ -752,6 +775,7 @@ namespace TheLastSignal.UI.Tasks
 
             activePlayer = player;
             activeTaskLocation = taskLocation;
+            openedFrame = Time.frameCount;
             isFinished = false;
             subTaskReported = false;
             isLockoutPurging = false;
@@ -763,20 +787,7 @@ namespace TheLastSignal.UI.Tasks
                 activePlayer.SetControlEnabled(false);
             }
 
-            // Header Title
-            if (headerText != null && taskLocation != null)
-            {
-                int currentStep = 1;
-                int targetSteps = 3;
-                if (taskLocation.TryGetComponent(out StationRepair repair))
-                {
-                    currentStep = repair.CompletedSteps + 1;
-                    targetSteps = repair.GetTargetStepsForPlayer(player);
-                }
-                headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG [BƯỚC {currentStep}/{targetSteps}]",
-                    $"REACTOR ISOTOPE DECRYPTION [STAGE {currentStep}/{targetSteps}]");
-            }
+            RefreshHeaderLabel();
 
             // Generate secret code
             int seed = 42;
@@ -802,6 +813,7 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
+            lastMatchedGreenCount = 0;
             if (containmentStateText != null)
             {
                 containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>CHỜ NHẬP CHUỖI ĐỒNG VỊ</color>", "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>");
@@ -813,6 +825,10 @@ namespace TheLastSignal.UI.Tasks
             if (accuracyText != null)
             {
                 accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
+            }
+            if (coreMonitorStateText != null)
+            {
+                coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>");
             }
             if (coreTempText != null)
             {
@@ -831,7 +847,162 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
+        private void OnLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (!IsOpen) return;
+            RefreshHeaderLabel();
+            RefreshLocalizedStaticLabels();
+            RefreshDynamicTexts();
+            UpdateSubmitButtonState();
+            if (rootPanel != null)
+            {
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
+        private void RefreshHeaderLabel()
+        {
+            if (headerText == null) return;
+            string pipelineInfo = string.Empty;
+            if (activeTaskLocation != null && activeTaskLocation.TryGetComponent(out StationRepair repair))
+            {
+                int currentStep = repair.CompletedSteps + 1;
+                int targetSteps = repair.GetTargetStepsForPlayer(activePlayer);
+                pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {currentStep}/{targetSteps}]", $" [STEP {currentStep}/{targetSteps}]");
+            }
+            headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                $"GIẢI MÃ ĐỒNG VỊ LÒ PHẢN ỨNG{pipelineInfo}",
+                $"REACTOR ISOTOPE DECRYPTION{pipelineInfo}");
+        }
+
+        private void RefreshDynamicTexts()
+        {
+            if (radiationFluxText != null)
+            {
+                radiationFluxText.text = TheLastSignal.Core.GameLocalization.Text($"{displayedFlux:F3} Sv/h (ỔN ĐỊNH)", $"{displayedFlux:F3} Sv/h (NOMINAL)");
+            }
+            if (isFinished)
+            {
+                if (containmentStateText != null)
+                    containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ GIẢI MÃ - LÕI ỔN ĐỊNH</color>", "<color=#00FF7F>DECRYPTED - CORE STABILIZED</color>");
+                if (accuracyText != null)
+                    accuracyText.text = TheLastSignal.Core.GameLocalization.Text("100% HOÀN TẤT", "100% COMPLETE");
+                if (coreMonitorStateText != null)
+                    coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>");
+                if (coreTempText != null)
+                    coreTempText.text = TheLastSignal.Core.GameLocalization.Text("NHIỆT ĐỘ LÕI ỔN ĐỊNH (284 K)", "CORE TEMPERATURE NOMINAL (284 K)");
+                return;
+            }
+            if (isLockoutPurging)
+            {
+                if (containmentStateText != null)
+                    containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>XẢ LÕI — ĐANG KHỞI ĐỘNG LẠI</color>", "<color=#FF3333>CORE PURGE — REBOOTING</color>");
+                if (coreMonitorStateText != null)
+                    coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ NHIỆT</color>", "<color=#FF3333>OVERHEAT</color>");
+                if (coreTempText != null)
+                    coreTempText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG LÀM MÁT LÕI: {Mathf.Max(0f, purgeCooldownTimer):F1}s", $"COOLING CORE: {Mathf.Max(0f, purgeCooldownTimer):F1}s");
+                return;
+            }
+            if (containmentStateText != null)
+                containmentStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>CHỜ NHẬP CHUỖI ĐỒNG VỊ</color>", "<color=#00F0FF>AWAITING ISOTOPE SEQUENCE</color>");
+            if (coreMonitorStateText != null)
+                coreMonitorStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>");
+            if (coreTempText != null)
+                coreTempText.text = TheLastSignal.Core.GameLocalization.Text("NHIỆT ĐỘ LÕI BÌNH THƯỜNG (312 K)", "CORE TEMPERATURE NORMAL (312 K)");
+            if (accuracyText != null)
+            {
+                if (currentAttemptIndex == 0 && lastMatchedGreenCount == 0)
+                    accuracyText.text = TheLastSignal.Core.GameLocalization.Text("0% (BAN ĐẦU)", "0% (INITIAL)");
+                else
+                {
+                    int acc = lastMatchedGreenCount * 25;
+                    accuracyText.text = TheLastSignal.Core.GameLocalization.Text($"KHỚP {acc}%", $"{acc}% MATCH");
+                }
+            }
+        }
+
+        private void RefreshLocalizedStaticLabels()
+        {
+            if (terminalBox == null) return;
+            if (instructionText != null)
+            {
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Tìm chuỗi 4 đồng vị KHÁC NHAU — mỗi ô tương ứng 1 đèn & viền phản hồi (tối đa 5 lần)",
+                    "Find the 4 UNIQUE isotopes — each slot has a matching pin & border indicator (5 attempts max)");
+            }
+            Transform content = terminalBox.Find("MainContentArea");
+            if (content == null) return;
+            Transform matrixBayT = content.Find("MatrixBay");
+            if (matrixBayT != null)
+            {
+                if (matrixBayT.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI mbt) == true)
+                    mbt.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN GIẢI MÃ (5 LẦN THỬ) ]", "[ DECRYPTION MATRIX (5 ATTEMPTS) ]");
+                Transform rowsCont = matrixBayT.Find("RowsContainer");
+                if (rowsCont != null)
+                {
+                    for (int r = 0; r < MaxAttempts; r++)
+                    {
+                        if (rowsCont.Find($"AttemptRow_{r}/Label")?.TryGetComponent(out TextMeshProUGUI rlbl) == true)
+                            rlbl.text = TheLastSignal.Core.GameLocalization.Text($"LẦN 0{r + 1}", $"ATTEMPT 0{r + 1}");
+                    }
+                }
+                if (clearButton != null && clearButton.transform.Find("Text")?.TryGetComponent(out TextMeshProUGUI cbt) == true)
+                {
+                    cbt.text = TheLastSignal.Core.GameLocalization.Text("<b>[BACKSPACE]</b>\n<size=12>XÓA</size>", "<b>[BACKSPACE]</b>\n<size=12>CLEAR</size>");
+                }
+            }
+            Transform telemBayT = content.Find("TelemetryBay");
+            if (telemBayT != null)
+            {
+                if (telemBayT.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI tbt) == true)
+                    tbt.text = TheLastSignal.Core.GameLocalization.Text("[ CẢM BIẾN LÕI & ĐO LƯỜNG ]", "[ CORE SENSORS & TELEMETRY ]");
+                Transform statusCard = telemBayT.Find("StatusCard");
+                if (statusCard != null)
+                {
+                    if (statusCard.Find("Row_0/Label")?.TryGetComponent(out TextMeshProUGUI r0) == true)
+                        r0.text = TheLastSignal.Core.GameLocalization.Text("BUỒNG CHỨA:", "CONTAINMENT:");
+                    if (statusCard.Find("Row_1/Label")?.TryGetComponent(out TextMeshProUGUI r1) == true)
+                        r1.text = TheLastSignal.Core.GameLocalization.Text("THÔNG LƯỢNG BỨC XẠ:", "RADIATION FLUX:");
+                    if (statusCard.Find("Row_2/Label")?.TryGetComponent(out TextMeshProUGUI r2) == true)
+                        r2.text = TheLastSignal.Core.GameLocalization.Text("LƯỢT CÒN LẠI:", "ATTEMPTS LEFT:");
+                    if (statusCard.Find("Row_3/Label")?.TryGetComponent(out TextMeshProUGUI r3) == true)
+                        r3.text = TheLastSignal.Core.GameLocalization.Text("ĐỘ KHỚP PHỔ:", "SPECTRAL MATCH:");
+                }
+                if (telemBayT.Find("TempCard/Row_0/Label")?.TryGetComponent(out TextMeshProUGUI tr0) == true)
+                    tr0.text = TheLastSignal.Core.GameLocalization.Text("GIÁM SÁT LÕI:", "CORE MONITOR:");
+                if (coreMonitorStateText == null && telemBayT.Find("TempCard/Row_0/Value")?.TryGetComponent(out TextMeshProUGUI cmv) == true)
+                    coreMonitorStateText = cmv;
+                if (telemBayT.Find("LegendCard/LegendText")?.TryGetComponent(out TextMeshProUGUI leg) == true)
+                {
+                    leg.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>PHẢN HỒI TỪNG Ô ĐỒNG VỊ:</b>\n" +
+                        "<color=#00FF7F>ĐÈN XANH LÁ</color> : Đúng đồng vị & ĐÚNG ô này\n" +
+                        "<color=#FFD700>ĐÈN VÀNG</color>    : Có trong mã nhưng SAI ô\n" +
+                        "<color=#607080>ĐÈN TỐI</color>     : KHÔNG có trong chuỗi mã",
+                        "<b>PER-SLOT SENSOR FEEDBACK:</b>\n" +
+                        "<color=#00FF7F>GREEN PIN</color> : Correct isotope in THIS slot\n" +
+                        "<color=#FFD700>YELLOW PIN</color>: In code, WRONG slot\n" +
+                        "<color=#607080>DARK PIN</color>  : NOT in secret code");
+                }
+                if (telemBayT.Find("ControlsCard/CtrlText")?.TryGetComponent(out TextMeshProUGUI ctrl) == true)
+                {
+                    ctrl.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>ĐIỀU KHIỂN GIẢI MÃ:</b>\n" +
+                        "- <b>[1 - 6]</b>: Chọn đồng vị (hoặc bấm nút ở bảng bên trái)\n" +
+                        "- <b>[BACKSPACE / DEL]</b>: Xóa ô hiện tại\n" +
+                        "- <b>[ENTER / SPACE]</b>: Gửi & Kiểm tra chuỗi\n" +
+                        "- <b>[ESC / BẤM X]</b>: Ngắt khẩn cấp & Đóng bảng",
+                        "<b>DECRYPTION CONTROLS:</b>\n" +
+                        "- <b>[1 - 6]</b>: Select isotope (or click buttons on the left panel)\n" +
+                        "- <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
+                        "- <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
+                        "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close");
+                }
             }
         }
 
@@ -843,6 +1014,8 @@ namespace TheLastSignal.UI.Tasks
             {
                 audioSource.Stop();
             }
+
+            activeTaskLocation?.NotifyMinigameClosed();
 
             if (activeTaskLocation != null && !subTaskReported)
             {
@@ -1145,7 +1318,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -30);
             headerRect.sizeDelta = new Vector2(-140, 42);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ LÒ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
             headerText.fontSize = 24;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
@@ -1166,9 +1339,12 @@ namespace TheLastSignal.UI.Tasks
             instRect.sizeDelta = new Vector2(-140, 30);
             TextMeshProUGUI instText = instGo.GetComponent<TextMeshProUGUI>();
             instText.text = TheLastSignal.Core.GameLocalization.Text(
-                "Suy luận chuỗi 4 đồng vị dựa trên đèn cảm biến. <color=#00FF7F>[TỐI ĐA 5 LẦN THỬ]</color>",
-                "Deduce the 4-isotope sequence using radiation sensor pins. <color=#00FF7F>[5 ATTEMPTS MAX]</color>");
-            instText.fontSize = 16.5f;
+                "Tìm chuỗi 4 đồng vị KHÁC NHAU — mỗi ô tương ứng 1 đèn & viền phản hồi (tối đa 5 lần)",
+                "Find the 4 UNIQUE isotopes — each slot has a matching pin & border indicator (5 attempts max)");
+            instText.fontSize = 15.5f;
+            instText.enableAutoSizing = true;
+            instText.fontSizeMin = 11f;
+            instText.fontSizeMax = 15.5f;
             instText.alignment = TextAlignmentOptions.Center;
             instText.color = new Color(0.72f, 0.82f, 0.92f, 1f);
 
@@ -1319,7 +1495,7 @@ namespace TheLastSignal.UI.Tasks
             Image tcImg = tempCardGo.GetComponent<Image>();
             tcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            CreateTelemetryRow(tempCardGo, 0, TheLastSignal.Core.GameLocalization.Text("GIÁM SÁT LÕI:", "CORE MONITOR:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>"));
+            TextMeshProUGUI coreMonitorTxt = CreateTelemetryRow(tempCardGo, 0, TheLastSignal.Core.GameLocalization.Text("GIÁM SÁT LÕI:", "CORE MONITOR:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH</color>", "<color=#00FF7F>STABLE</color>"));
 
             // Progress Bar Frame for Core Temp
             GameObject barFrameGo = new GameObject("TempBarFrame", typeof(RectTransform), typeof(Image));
@@ -1383,14 +1559,14 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
             legTxt.text = TheLastSignal.Core.GameLocalization.Text(
-                          "<b>PHẢN HỒI CẢM BIẾN ĐỒNG VỊ:</b>\n" +
-                          "<color=#00FF7F>[G] ĐÈN XANH LÁ</color> : Đúng đồng vị & ĐÚNG vị trí\n" +
-                          "<color=#FFD700>[Y] ĐÈN VÀNG</color>   : Đúng đồng vị nhưng SAI vị trí\n" +
-                          "<color=#607080>[X] ĐÈN TỐI</color>    : Đồng vị KHÔNG có trong mã",
-                          "<b>SENSOR DIAGNOSTIC RESPONSE:</b>\n" +
-                          "<color=#00FF7F>[G] GREEN PIN</color> : Valid isotope in EXACT slot\n" +
-                          "<color=#FFD700>[Y] YELLOW PIN</color>: Valid isotope in WRONG slot\n" +
-                          "<color=#607080>[X] DARK PIN</color>  : Isotope NOT present in code");
+                          "<b>PHẢN HỒI TỪNG Ô ĐỒNG VỊ:</b>\n" +
+                          "<color=#00FF7F>ĐÈN XANH LÁ</color> : Đúng đồng vị & ĐÚNG ô này\n" +
+                          "<color=#FFD700>ĐÈN VÀNG</color>    : Có trong mã nhưng SAI ô\n" +
+                          "<color=#607080>ĐÈN TỐI</color>     : KHÔNG có trong chuỗi mã",
+                          "<b>PER-SLOT SENSOR FEEDBACK:</b>\n" +
+                          "<color=#00FF7F>GREEN PIN</color> : Correct isotope in THIS slot\n" +
+                          "<color=#FFD700>YELLOW PIN</color>: In code, WRONG slot\n" +
+                          "<color=#607080>DARK PIN</color>  : NOT in secret code");
             legTxt.fontSize = 13;
             legTxt.lineSpacing = 14f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
@@ -1417,12 +1593,12 @@ namespace TheLastSignal.UI.Tasks
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
             ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
                            "<b>ĐIỀU KHIỂN GIẢI MÃ:</b>\n" +
-                           "- <b>[1 - 6]</b>: Chọn Đồng vị (hoặc bấm nút bên dưới)\n" +
+                           "- <b>[1 - 6]</b>: Chọn đồng vị (hoặc bấm nút ở bảng bên trái)\n" +
                            "- <b>[BACKSPACE / DEL]</b>: Xóa ô hiện tại\n" +
                            "- <b>[ENTER / SPACE]</b>: Gửi & Kiểm tra chuỗi\n" +
                            "- <b>[ESC / BẤM X]</b>: Ngắt khẩn cấp & Đóng bảng",
                            "<b>DECRYPTION CONTROLS:</b>\n" +
-                           "- <b>[1 - 6]</b>: Insert Isotope (or click buttons below)\n" +
+                           "- <b>[1 - 6]</b>: Select isotope (or click buttons on the left panel)\n" +
                            "- <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
                            "- <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
                            "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close");
@@ -1447,6 +1623,7 @@ namespace TheLastSignal.UI.Tasks
             ui.accuracyText = accuracyTxt;
             ui.coreTempText = barTxt;
             ui.coreTempFill = barFillImg;
+            ui.coreMonitorStateText = coreMonitorTxt;
             ui.audioSource = root.GetComponent<AudioSource>();
 
             for (int r = 0; r < MaxAttempts; r++)

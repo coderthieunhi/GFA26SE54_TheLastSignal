@@ -124,7 +124,7 @@ namespace TheLastSignal.Systems.Comms
                 }
                 else
                 {
-                    if (wrapScratch.Length != samplesAvailable) wrapScratch = new float[samplesAvailable];
+                    if (wrapScratch.Length < samplesAvailable) wrapScratch = new float[samplesAvailable];
                     recordingClip.GetData(wrapScratch, lastSamplePosition);
                     Array.Copy(wrapScratch, 0, readScratch, 0, samplesAvailable);
                 }
@@ -134,15 +134,15 @@ namespace TheLastSignal.Systems.Comms
                 // Wrap-around read
                 int part1 = SampleRate - lastSamplePosition;
                 int part2 = samplesAvailable - part1;
-                if (wrapScratch.Length != part1) wrapScratch = new float[part1];
+                if (wrapScratch.Length < part1) wrapScratch = new float[part1];
                 recordingClip.GetData(wrapScratch, lastSamplePosition);
                 Array.Copy(wrapScratch, 0, readScratch, 0, part1);
 
                 if (part2 > 0)
                 {
-                    float[] part2Buf = new float[part2];
-                    recordingClip.GetData(part2Buf, 0);
-                    Array.Copy(part2Buf, 0, readScratch, part1, part2);
+                    if (wrapScratch.Length < part2) wrapScratch = new float[part2];
+                    recordingClip.GetData(wrapScratch, 0);
+                    Array.Copy(wrapScratch, 0, readScratch, part1, part2);
                 }
             }
 

@@ -146,7 +146,41 @@ namespace TheLastSignal.Core
                 return false;
             }
 
-            transport.SetConnectionData(forceOverrideCommandLineArgs: true, ipv4Address: serverAddress, port: port);
+            string resolvedAddress = serverAddress != null ? serverAddress.Trim() : string.Empty;
+            if (string.Equals(resolvedAddress, "localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedAddress = "127.0.0.1";
+            }
+            else if (!System.Net.IPAddress.TryParse(resolvedAddress, out _))
+            {
+                try
+                {
+                    System.Net.IPAddress[] addresses = System.Net.Dns.GetHostAddresses(resolvedAddress);
+                    string ipv4 = null;
+                    for (int i = 0; i < addresses.Length; i++)
+                    {
+                        if (addresses[i].AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                        {
+                            ipv4 = addresses[i].ToString();
+                            break;
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(ipv4))
+                    {
+                        Debug.LogError($"[NetworkManagerExt] Could not resolve IPv4 address for host '{resolvedAddress}'.");
+                        return false;
+                    }
+                    resolvedAddress = ipv4;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[NetworkManagerExt] DNS lookup failed for '{resolvedAddress}': {ex.Message}");
+                    return false;
+                }
+            }
+
+            transport.SetConnectionData(forceOverrideCommandLineArgs: true, ipv4Address: resolvedAddress, port: port);
             networkManager.NetworkConfig.ConnectionApproval = true;
             networkManager.NetworkConfig.ConnectionData = joinTokenPayload ?? Array.Empty<byte>();
 

@@ -87,6 +87,7 @@ namespace TheLastSignal.UI
         {
             if (root == null) return;
             TMP_FontAsset fallback = null;
+            bool preferShared = !TheLastSignal.Core.GameLocalization.IsEnglish;
             TMP_Text[] texts = root.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)
             {
@@ -94,7 +95,7 @@ namespace TheLastSignal.UI
                 if (t == null) continue;
                 bool needsShared = !IsValid(t.font) ||
                                    t.font.name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!needsShared && ContainsNonAscii(t.text))
+                if (!needsShared && (preferShared || ContainsNonAscii(t.text)))
                 {
                     if (fallback == null) fallback = GetSharedFont();
                     if (fallback != null && t.font != fallback)
@@ -148,8 +149,8 @@ namespace TheLastSignal.UI
 
         private static TMP_FontAsset CreateVietnameseFont()
         {
-            const string probeText = "AÀÁẠộờưĐƠ";
-            string[] preferredFamilies = { "Segoe UI", "Arial", "Tahoma", "Helvetica Neue", "Helvetica", "Verdana" };
+            const string probeText = "AÀÁẠĂẮẶÂẤẬĐEÈÉẸÊẾỆIÌÍỊOÒÓỌÔỐỘƠỚỢUÙÚỤƯỨỰYỲÝỴaàáạăắặâấậđeèéẹêếệiìíịoòóọôốộơớợuùúụưứựyỳýỵ";
+            string[] preferredFamilies = { "Segoe UI", "Arial", "Tahoma", "Helvetica Neue", "Helvetica", "SF Pro", "Noto Sans", "Verdana" };
             var installed = new HashSet<string>(Font.GetOSInstalledFontNames(), StringComparer.OrdinalIgnoreCase);
 
             for (int i = 0; i < preferredFamilies.Length; i++)

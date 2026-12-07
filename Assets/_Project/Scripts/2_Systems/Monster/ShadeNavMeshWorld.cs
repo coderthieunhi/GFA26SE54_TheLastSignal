@@ -30,19 +30,71 @@ namespace TheLastSignal.Systems.Monster
         private const string ObstaclesRootName = "Proxy_Obstacles";
         private const string AirlockBarrierName = "Airlock_NoEntry_Barrier";
 
-        // Airlock containment sanctuary bounds (seals Door_Airlock_North (0, 17.5), South (0, 8.5), West (-4.5, 13), East (+4.5, 13))
+        // Airlock containment sanctuary bounds (default SP values; dynamically synced to active scene doors)
         public const float AirlockMinX = -4.65f;
         public const float AirlockMaxX = 4.65f;
         public const float AirlockMinY = 8.35f;
         public const float AirlockMaxY = 17.65f;
         public static readonly Vector2 AirlockCenter = new Vector2(0f, 13.0f);
 
+        private static float activeAirlockMinX = AirlockMinX;
+        private static float activeAirlockMaxX = AirlockMaxX;
+        private static float activeAirlockMinY = AirlockMinY;
+        private static float activeAirlockMaxY = AirlockMaxY;
+        private static UnityEngine.SceneManagement.SceneHandle airlockBoundsSceneHandle;
+
+        public static void RefreshAirlockBoundsFromScene()
+        {
+            activeAirlockMinX = AirlockMinX;
+            activeAirlockMaxX = AirlockMaxX;
+            activeAirlockMinY = AirlockMinY;
+            activeAirlockMaxY = AirlockMaxY;
+
+            var activeScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            airlockBoundsSceneHandle = activeScene.handle;
+
+            GameObject north = GameObject.Find("Door_Airlock_North");
+            if (north != null)
+            {
+                activeAirlockMaxY = north.transform.position.y + 0.15f;
+            }
+
+            GameObject south = GameObject.Find("Door_Airlock_South");
+            if (south != null)
+            {
+                activeAirlockMinY = south.transform.position.y - 0.15f;
+            }
+
+            GameObject west = GameObject.Find("Door_Airlock_West");
+            if (west != null)
+            {
+                activeAirlockMinX = west.transform.position.x - 0.15f;
+                activeAirlockMaxX = Mathf.Max(AirlockMaxX, -west.transform.position.x + 0.15f);
+            }
+
+            GameObject east = GameObject.Find("Door_Airlock_East");
+            if (east != null)
+            {
+                activeAirlockMaxX = east.transform.position.x + 0.15f;
+            }
+        }
+
+        private static void EnsureAirlockBoundsFresh()
+        {
+            var activeScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (activeScene.handle != airlockBoundsSceneHandle)
+            {
+                RefreshAirlockBoundsFromScene();
+            }
+        }
+
         public static bool IsPositionInAirlock(Vector2 worldPos, float padding = 0f)
         {
-            return worldPos.x >= (AirlockMinX - padding) &&
-                   worldPos.x <= (AirlockMaxX + padding) &&
-                   worldPos.y >= (AirlockMinY - padding) &&
-                   worldPos.y <= (AirlockMaxY + padding);
+            EnsureAirlockBoundsFresh();
+            return worldPos.x >= (activeAirlockMinX - padding) &&
+                   worldPos.x <= (activeAirlockMaxX + padding) &&
+                   worldPos.y >= (activeAirlockMinY - padding) &&
+                   worldPos.y <= (activeAirlockMaxY + padding);
         }
 
         public static bool IsSegmentCrossingAirlock(Vector2 from, Vector2 to, float padding = 0f)
@@ -63,10 +115,10 @@ namespace TheLastSignal.Systems.Monster
                 return desiredPos;
             }
 
-            float minX = AirlockMinX - padding - 0.04f;
-            float maxX = AirlockMaxX + padding + 0.04f;
-            float minY = AirlockMinY - padding - 0.04f;
-            float maxY = AirlockMaxY + padding + 0.04f;
+            float minX = activeAirlockMinX - padding - 0.04f;
+            float maxX = activeAirlockMaxX + padding + 0.04f;
+            float minY = activeAirlockMinY - padding - 0.04f;
+            float maxY = activeAirlockMaxY + padding + 0.04f;
 
             Vector2 refPos = !IsPositionInAirlock(fallbackOutsidePos, padding) ? fallbackOutsidePos : desiredPos;
             float dLeft = Mathf.Abs(refPos.x - minX);
@@ -116,12 +168,13 @@ namespace TheLastSignal.Systems.Monster
             new Vector2(0.0f, 20.5f),    // North Corridor Outside Airlock
             new Vector2(0.0f, 29.5f),    // North Hallway / Node A Console
             new Vector2(-14.5f, 25.5f),  // MedBay Interior
-            new Vector2(-22.5f, 12.5f),  // West Spine Corridor (MedBay <-> Mess Hall bypass)
-            new Vector2(14.5f, 28.0f),   // Console Alpha Wing
+            new Vector2(-24.0f, 12.5f),  // West Spine Corridor (MedBay <-> Mess Hall bypass)
+            new Vector2(13.0f, 28.0f),   // Console Alpha Wing
             new Vector2(0.0f, 39.5f),    // Crew Quarters
             new Vector2(0.0f, 5.5f),     // South Corridor Outside Airlock
             new Vector2(0.0f, -6.5f),    // Node B Junction
             new Vector2(-10.5f, -4.0f),  // Mess Hall
+            new Vector2(-15.5f, -15.5f), // Mess Hall <-> Cargo Hold L-Corridor
             new Vector2(10.0f, -4.0f),   // Vent Shaft / East Wing
             new Vector2(0.0f, -18.5f),   // Cargo Hold
             new Vector2(0.0f, -34.5f),   // Node C Safe-Light Junction
@@ -148,9 +201,14 @@ namespace TheLastSignal.Systems.Monster
         private void Awake()
         {
             Current = this;
+            RefreshAirlockBoundsFromScene();
             if (navMeshSurface == null)
             {
                 navMeshSurface = GetComponent<NavMeshSurface>();
+                if (navMeshSurface == null)
+                {
+                    navMeshSurface = gameObject.AddComponent<NavMeshSurface>();
+                }
             }
 
             // Ensure baked data is registered at runtime, or rebuild if scene lacks Airlock containment barrier
@@ -166,6 +224,24 @@ namespace TheLastSignal.Systems.Monster
                 {
                     navMeshSurface.RemoveData();
                     navMeshSurface.AddData();
+                }
+
+                if (Application.isPlaying)
+                {
+                    DisableRuntimeProxyColliders();
+                    Physics.simulationMode = SimulationMode.Script;
+                }
+            }
+        }
+
+        private void DisableRuntimeProxyColliders()
+        {
+            BoxCollider[] colliders = GetComponentsInChildren<BoxCollider>(true);
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                if (colliders[i] != null && colliders[i].enabled)
+                {
+                    colliders[i].enabled = false;
                 }
             }
         }
@@ -226,6 +302,10 @@ namespace TheLastSignal.Systems.Monster
             EnsureSurfaceConfigured(ResolveOrCreateShadeAgentTypeId());
             RebuildProxyGeometry();
             navMeshSurface.BuildNavMesh();
+            if (Application.isPlaying)
+            {
+                DisableRuntimeProxyColliders();
+            }
         }
 
         public void EnsureSurfaceConfigured(int agentTypeId)
@@ -300,13 +380,17 @@ namespace TheLastSignal.Systems.Monster
             BuildCollider2DObstacleProxies(obsRoot.transform, ignoreRaycastLayer);
 
             // Seal Airlock sanctuary inside NavMesh so AI Shade always routes around Airlock
+            EnsureAirlockBoundsFresh();
+            Vector2 airlockCenter = new Vector2(
+                (activeAirlockMinX + activeAirlockMaxX) * 0.5f,
+                (activeAirlockMinY + activeAirlockMaxY) * 0.5f);
             Vector2 airlockSize = new Vector2(
-                (AirlockMaxX - AirlockMinX) + 0.35f,
-                (AirlockMaxY - AirlockMinY) + 0.35f);
+                (activeAirlockMaxX - activeAirlockMinX) + 0.35f,
+                (activeAirlockMaxY - activeAirlockMinY) + 0.35f);
             CreateLocalAlignedBox(
                 obsRoot.transform,
                 AirlockBarrierName,
-                AirlockCenter,
+                airlockCenter,
                 Quaternion.identity,
                 airlockSize,
                 ignoreRaycastLayer,
@@ -506,6 +590,8 @@ namespace TheLastSignal.Systems.Monster
 
             if (Application.isPlaying)
             {
+                existing.gameObject.SetActive(false);
+                existing.SetParent(null);
                 Destroy(existing.gameObject);
             }
             else

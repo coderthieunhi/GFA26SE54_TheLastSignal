@@ -1,3 +1,5 @@
+using TheLastSignal.Core;
+
 namespace TheLastSignal.Systems.Objectives
 {
     /// <summary>
@@ -18,7 +20,9 @@ namespace TheLastSignal.Systems.Objectives
             return new ObjectiveData
             {
                 Id = "activate_reactor",
-                Description = "Reach Reactor Core & Activate Meltdown",
+                Description = GameLocalization.Text(
+                    "Xuống Lò Phản Ứng và kích hoạt quá trình hủy lõi",
+                    "Reach Reactor Core & Activate Meltdown"),
                 Status = ObjectiveStatus.NotStarted
             };
         }
@@ -28,7 +32,9 @@ namespace TheLastSignal.Systems.Objectives
             return new ObjectiveData
             {
                 Id = EvacuateObjectiveId,
-                Description = "EVACUATE! Return to Bedroom before Meltdown!",
+                Description = GameLocalization.Text(
+                    "SƠ TÁN! Chạy về Phòng An Toàn (Khoang Khí Áp) trước khi lò phát nổ!",
+                    "EVACUATE! Return to Safe Room (Airlock) before Meltdown!"),
                 Status = ObjectiveStatus.NotStarted
             };
         }
@@ -38,7 +44,9 @@ namespace TheLastSignal.Systems.Objectives
             return new ObjectiveData
             {
                 Id = "reach_exit",
-                Description = "Reach the Exit",
+                Description = GameLocalization.Text(
+                    "Rút về Phòng An Toàn (Khoang Khí Áp)",
+                    "Reach the Safe Room (Airlock)"),
                 Status = ObjectiveStatus.NotStarted
             };
         }

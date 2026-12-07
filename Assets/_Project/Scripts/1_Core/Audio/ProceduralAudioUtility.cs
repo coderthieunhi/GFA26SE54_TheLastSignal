@@ -24,6 +24,7 @@ namespace TheLastSignal.Core.Audio
         private int uiPoolIndex;
         private AudioSource[] worldPool;
         private int worldPoolIndex;
+        private UnityEngine.Camera cachedMainCamera;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void BootstrapMasterAudioSettings()
@@ -151,7 +152,11 @@ namespace TheLastSignal.Core.Audio
             AudioSource src = host.worldPool[host.worldPoolIndex];
             host.worldPoolIndex = (host.worldPoolIndex + 1) % host.worldPool.Length;
             src.Stop();
-            float listenerZ = Camera.main != null ? Camera.main.transform.position.z : -10f;
+            if (host.cachedMainCamera == null || !host.cachedMainCamera.isActiveAndEnabled)
+            {
+                host.cachedMainCamera = Camera.main;
+            }
+            float listenerZ = host.cachedMainCamera != null ? host.cachedMainCamera.transform.position.z : -10f;
             src.transform.position = new Vector3(worldPos.x, worldPos.y, listenerZ);
             src.minDistance = Mathf.Max(0.5f, minDistance);
             src.maxDistance = Mathf.Max(src.minDistance + 1f, maxDistance);

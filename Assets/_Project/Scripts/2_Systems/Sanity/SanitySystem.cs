@@ -90,7 +90,7 @@ namespace TheLastSignal.Systems.Sanity
                     continue;
                 }
 
-                if (state.TryGetComponent(out PlayerHealth health) && (health.IsDead || health.IsEscaped))
+                if (state.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
                 {
                     continue;
                 }
@@ -119,7 +119,11 @@ namespace TheLastSignal.Systems.Sanity
             state.ServerSetSanity(newValue);
 
             SanityLevel newLevel = LevelFor(newValue);
-            if (!lastLevelByPlayer.TryGetValue(state.PlayerId, out SanityLevel previousLevel) || previousLevel != newLevel)
+            if (!lastLevelByPlayer.TryGetValue(state.PlayerId, out SanityLevel previousLevel))
+            {
+                lastLevelByPlayer[state.PlayerId] = newLevel;
+            }
+            else if (previousLevel != newLevel)
             {
                 lastLevelByPlayer[state.PlayerId] = newLevel;
                 onThresholdCrossed?.Invoke(state.PlayerId, newLevel);
@@ -156,7 +160,7 @@ namespace TheLastSignal.Systems.Sanity
                     continue;
                 }
 
-                if (otherController.TryGetComponent(out PlayerHealth otherHealth) && (otherHealth.IsDead || otherHealth.IsEscaped))
+                if (otherController.TryGetComponent(out PlayerHealth otherHealth) && !otherHealth.IsAlive)
                 {
                     continue;
                 }

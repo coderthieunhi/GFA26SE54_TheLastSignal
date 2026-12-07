@@ -58,7 +58,18 @@ namespace TheLastSignal.Core.Backend
         {
             if (!string.IsNullOrWhiteSpace(url))
             {
-                backendUrl = url;
+                string normalized = url.Trim();
+                if (!normalized.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                    !normalized.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    normalized = "http://" + normalized;
+                }
+                normalized = normalized.TrimEnd('/');
+                if (!string.Equals(normalized, backendUrl, StringComparison.OrdinalIgnoreCase))
+                {
+                    backendUrl = normalized;
+                    apiClient = null;
+                }
             }
             if (apiClient == null)
             {
@@ -71,7 +82,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!AuthSession.IsLoggedIn)
             {
-                OnError?.Invoke("Vui lòng đăng nhập trước khi mở cửa hàng.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng đăng nhập để mở cửa hàng.", "Please sign in before opening the store."));
                 return false;
             }
 
@@ -91,7 +102,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[StoreManager] Lỗi hệ thống khi tải danh sách skin: {ex.Message}");
-                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể tải danh sách trang phục. Vui lòng thử lại.", "Could not load store catalog. Please try again."));
                 return false;
             }
         }
@@ -100,7 +111,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!AuthSession.IsLoggedIn)
             {
-                OnError?.Invoke("Vui lòng đăng nhập trước khi mua skin.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng đăng nhập để mua trang phục.", "Please sign in before purchasing an outfit."));
                 return false;
             }
 
@@ -109,7 +120,7 @@ namespace TheLastSignal.Core.Backend
                 CheckoutResponseDto checkout = await ResolveApiClient(null).CheckoutAsync(skinId);
                 if (checkout == null || string.IsNullOrEmpty(checkout.checkoutUrl))
                 {
-                    OnError?.Invoke("Không nhận được link thanh toán từ PayOS.");
+                    OnError?.Invoke(GameLocalization.Text("Không nhận được liên kết thanh toán từ PayOS.", "Did not receive a PayOS checkout URL."));
                     return false;
                 }
 
@@ -127,7 +138,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[StoreManager] Lỗi hệ thống khi tạo đơn thanh toán: {ex.Message}");
-                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể tải danh sách trang phục. Vui lòng thử lại.", "Could not load store catalog. Please try again."));
                 return false;
             }
         }
@@ -136,7 +147,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!AuthSession.IsLoggedIn)
             {
-                OnError?.Invoke("Vui lòng đăng nhập trước khi trang bị skin.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng đăng nhập để trang bị trang phục.", "Please sign in before equipping an outfit."));
                 return false;
             }
 
@@ -156,7 +167,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[StoreManager] Lỗi hệ thống khi trang bị skin: {ex.Message}");
-                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể tải danh sách trang phục. Vui lòng thử lại.", "Could not load store catalog. Please try again."));
                 return false;
             }
         }
@@ -205,7 +216,7 @@ namespace TheLastSignal.Core.Backend
                     if (consecutiveErrors >= 4)
                     {
                         pollCoroutine = null;
-                        OnError?.Invoke("Mất kết nối với máy chủ khi đang chờ xác nhận thanh toán.");
+                        OnError?.Invoke(GameLocalization.Text("Mất kết nối với máy chủ khi đang chờ xác nhận thanh toán.", "Lost connection to server while waiting for payment confirmation."));
                         yield break;
                     }
                     continue;
@@ -226,14 +237,18 @@ namespace TheLastSignal.Core.Backend
                 if (tx.IsCancelled || tx.IsFailed)
                 {
                     pollCoroutine = null;
-                    OnPurchaseFailed?.Invoke(tx.IsCancelled ? "Giao dịch đã bị hủy." : "Thanh toán thất bại.");
+                    OnPurchaseFailed?.Invoke(tx.IsCancelled
+                        ? GameLocalization.Text("Giao dịch đã bị hủy.", "Transaction was cancelled.")
+                        : GameLocalization.Text("Thanh toán thất bại.", "Payment failed."));
                     yield break;
                 }
                 // Still PENDING - keep polling.
             }
 
             pollCoroutine = null;
-            OnPurchaseFailed?.Invoke("Hết thời gian chờ xác nhận thanh toán. Vui lòng kiểm tra lại giao dịch sau.");
+            OnPurchaseFailed?.Invoke(GameLocalization.Text(
+                "Hết thời gian chờ xác nhận thanh toán. Vui lòng kiểm tra lại giao dịch sau.",
+                "Timed out waiting for payment confirmation. Please check your transaction later."));
         }
     }
 }

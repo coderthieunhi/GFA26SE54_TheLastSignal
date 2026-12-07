@@ -59,6 +59,7 @@ namespace TheLastSignal.Entities.Monster
         private static readonly List<GameObject> activeBloodDecals = new List<GameObject>();
         private bool aiAudioConfigured = false;
         private float lastStepCueTime = -10f;
+        private float nextStepCueInterval = 0.45f;
         private bool isLightExposedVisual = false;
         private bool isStrongLightVisual = false;
         private float lightBurnSmokeTimer = 0f;
@@ -354,16 +355,16 @@ namespace TheLastSignal.Entities.Monster
         {
             if (!isShadeActive || AudioListener.pause) return;
 
-            float interval = stalking ? 0.38f : 0.58f;
-            if (Time.time - lastStepCueTime < interval) return;
+            if (Time.time - lastStepCueTime < nextStepCueInterval) return;
             lastStepCueTime = Time.time;
+            nextStepCueInterval = stalking ? UnityEngine.Random.Range(0.40f, 0.48f) : UnityEngine.Random.Range(0.58f, 0.68f);
 
-            float pitch = stalking ? UnityEngine.Random.Range(0.95f, 1.08f) : UnityEngine.Random.Range(0.86f, 0.96f);
-            float vol = stalking ? 0.46f : 0.34f;
+            float pitch = stalking ? UnityEngine.Random.Range(0.92f, 1.09f) : UnityEngine.Random.Range(0.84f, 0.98f);
+            float vol = stalking ? UnityEngine.Random.Range(0.36f, 0.44f) : UnityEngine.Random.Range(0.26f, 0.34f);
             bool isLocalMonsterOwner = !aiVisualControlled && controller != null && (!controller.IsSpawned || controller.IsOwner);
             if (isLocalMonsterOwner)
             {
-                ProceduralAudioUtility.PlayUiOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), vol * 0.75f, pitch);
+                ProceduralAudioUtility.PlayUiOneShot(ShadeAudioSynthesizer.GetShadeStepClip(), vol * 0.55f, pitch);
             }
             else
             {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using TheLastSignal.Systems.Monster;
@@ -76,10 +77,28 @@ namespace TheLastSignal.Core
         private readonly NetworkVariable<int> networkMatchGeneration = new NetworkVariable<int>(
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<float> networkMatchDurationSeconds = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public struct ReplicatedEndMatchEntry
+        {
+            public int SlotIndex;
+            public ulong ClientId;
+            public string RoleCode;
+            public string StatusCode;
+            public bool IsMonster;
+        }
+
+        private readonly List<ReplicatedEndMatchEntry> latestEndMatchRoster = new List<ReplicatedEndMatchEntry>();
         private ReactorCoreConsole reactorConsoleCache;
+        private float nextEvacNetSyncTime;
+        private float lastReplicatedEvacSeconds = -1f;
 
         public int RepairedMachinesCount => networkRepairedMachines.Value;
         public int RequiredRepairs => networkRequiredRepairs.Value;
+        public float MatchDurationSeconds => networkMatchDurationSeconds.Value;
+        public bool IsReactorActivated => networkReactorActivated.Value;
+        public IReadOnlyList<ReplicatedEndMatchEntry> LatestEndMatchRoster => latestEndMatchRoster;
         public event Action<int, int> OnRepairProgressChanged;
 
         public override void OnNetworkSpawn()
@@ -99,7 +118,20 @@ namespace TheLastSignal.Core
             networkRequiredRepairs.OnValueChanged += HandleRepairProgressChanged;
             networkMatchGeneration.OnValueChanged += HandleMatchGenerationChanged;
 
-            if (!IsServer)
+            if (IsServer)
+            {
+                if (GameManager.Instance != null)
+                {
+                    ServerSetSessionState(GameManager.Instance.CurrentState);
+                    ServerSetRepairProgress(GameManager.Instance.RepairedMachinesCount, GameManager.Instance.RequiredRepairs);
+                    if (GameManager.Instance.CurrentObjective.Status != ObjectiveStatus.NotStarted)
+                    {
+                        int phase = GameManager.Instance.IsEvacuating ? 1 : 0;
+                        ServerSetObjective(phase, GameManager.Instance.CurrentObjective.Status);
+                    }
+                }
+            }
+            else
             {
                 // Late-join / non-Host safety net: apply whatever the Host has already replicated right
                 // now, in case a NetworkVariable's already-synced initial value doesn't itself raise
@@ -125,6 +157,7 @@ namespace TheLastSignal.Core
             networkRepairedMachines.OnValueChanged -= HandleRepairProgressChanged;
             networkRequiredRepairs.OnValueChanged -= HandleRepairProgressChanged;
             networkMatchGeneration.OnValueChanged -= HandleMatchGenerationChanged;
+            latestEndMatchRoster.Clear();
 
             if (Instance == this)
             {
@@ -169,7 +202,9 @@ namespace TheLastSignal.Core
                 // A new session is starting: reset reactor, evac timer & shared machine repair progress
                 networkReactorActivated.Value = false;
                 networkEvacuationSeconds.Value = 0f;
+                networkMatchDurationSeconds.Value = 0f;
                 networkRepairedMachines.Value = 0;
+                latestEndMatchRoster.Clear();
                 if (GameManager.Instance != null)
                 {
                     networkRequiredRepairs.Value = Mathf.Max(1, GameManager.Instance.RequiredRepairs);
@@ -274,7 +309,66 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            networkEvacuationSeconds.Value = seconds;
+            float clamped = Mathf.Max(0f, seconds);
+            float now = Time.unscaledTime;
+            bool forceSync = clamped <= 0f || lastReplicatedEvacSeconds < 0f || Mathf.Abs(clamped - lastReplicatedEvacSeconds) >= 0.25f || now >= nextEvacNetSyncTime;
+            if (forceSync && !Mathf.Approximately(networkEvacuationSeconds.Value, clamped))
+            {
+                lastReplicatedEvacSeconds = clamped;
+                nextEvacNetSyncTime = now + 0.1f;
+                networkEvacuationSeconds.Value = clamped;
+            }
+        }
+
+        public void ServerSetMatchDuration(float seconds)
+        {
+            if (!IsServer)
+            {
+                return;
+            }
+
+            networkMatchDurationSeconds.Value = Mathf.Max(0f, seconds);
+        }
+
+        public void ServerBroadcastEndMatchRoster(string serializedRoster)
+        {
+            if (!IsServer || string.IsNullOrEmpty(serializedRoster))
+            {
+                return;
+            }
+
+            BroadcastEndMatchRosterRpc(serializedRoster);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void BroadcastEndMatchRosterRpc(string serializedRoster)
+        {
+            latestEndMatchRoster.Clear();
+            if (!string.IsNullOrEmpty(serializedRoster))
+            {
+                string[] entries = serializedRoster.Split(';');
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    if (string.IsNullOrWhiteSpace(entries[i])) continue;
+                    string[] parts = entries[i].Split('|');
+                    if (parts.Length < 5) continue;
+
+                    int.TryParse(parts[0], out int slot);
+                    ulong.TryParse(parts[1], out ulong cid);
+                    bool isMon = parts[4] == "1";
+
+                    latestEndMatchRoster.Add(new ReplicatedEndMatchEntry
+                    {
+                        SlotIndex = slot,
+                        ClientId = cid,
+                        RoleCode = parts[2],
+                        StatusCode = parts[3],
+                        IsMonster = isMon
+                    });
+                }
+            }
+
+            TheLastSignal.UI.HUDManager.Instance?.RefreshEndMatchRosterIfVisible();
         }
 
         /// <summary>
@@ -399,6 +493,11 @@ namespace TheLastSignal.Core
 
         private void HandleSessionStateChanged(GameSessionState previous, GameSessionState current)
         {
+            if (current == GameSessionState.GameStart)
+            {
+                latestEndMatchRoster.Clear();
+            }
+
             if (IsServer)
             {
                 // The Host's own GameManager.SetState() already applied this locally before pushing it

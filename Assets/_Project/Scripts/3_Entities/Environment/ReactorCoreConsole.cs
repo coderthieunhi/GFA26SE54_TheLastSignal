@@ -79,7 +79,7 @@ namespace TheLastSignal.Entities.Environment
             if (isActivated)
             {
                 return TheLastSignal.Core.GameLocalization.Text(
-                    "Lò Đã Kích Hoạt [Hãy Di Tản Ngay!]",
+                    "Lò Đã Kích Hoạt [Hãy Sơ Tán Ngay!]",
                     "Reactor Activated [Evacuate Now!]");
             }
 

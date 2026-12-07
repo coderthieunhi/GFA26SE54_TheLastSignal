@@ -21,6 +21,11 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             if (_cachedVaporSprite == null)
             {
                 CreateCachedVaporSprite();
@@ -62,6 +67,8 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void Update()
         {
+            if (!TheLastSignal.Juice.SceneLight2DCuller.IsNearMainCamera(transform.position, 8f)) return;
+
             _emitTimer += Time.deltaTime;
             if (_emitTimer >= emitInterval)
             {

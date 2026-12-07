@@ -69,6 +69,11 @@ namespace TheLastSignal.Entities.Environment
 
         public void Initialize(DoorController door, Sprite red, Sprite green, Light2D light = null)
         {
+            if (targetDoor != null)
+            {
+                targetDoor.OnStateChanged -= HandleStateChanged;
+            }
+
             targetDoor = door;
             redSprite = red;
             greenSprite = green;
@@ -77,6 +82,7 @@ namespace TheLastSignal.Entities.Environment
 
             if (targetDoor != null)
             {
+                targetDoor.OnStateChanged -= HandleStateChanged;
                 targetDoor.OnStateChanged += HandleStateChanged;
                 UpdateVisuals(targetDoor.CurrentState);
             }

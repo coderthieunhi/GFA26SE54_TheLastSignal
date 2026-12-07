@@ -23,13 +23,20 @@ namespace TheLastSignal.Systems.Lighting
         public static LightingController Current { get; private set; }
 
         private readonly LightingConfigSO config;
-        private readonly List<GameplayLightSource> sources = new List<GameplayLightSource>();
+        private readonly int wallAndInteractableMask;
+        private static int cachedInteractableMask;
+        private static int cachedSceneWallMask;
 
         public ShadeLightExposure ShadeExposure { get; }
 
         public LightingController(LightingConfigSO config)
         {
             this.config = config;
+            if (cachedInteractableMask == 0)
+            {
+                cachedInteractableMask = LayerMask.GetMask("Interactable");
+            }
+            wallAndInteractableMask = (config != null ? config.WallLayer : 0) | cachedInteractableMask;
             ShadeExposure = new ShadeLightExposure(config != null ? config.ShadeSpeedDebuffMultiplier : 0.7f);
         }
 
@@ -37,32 +44,21 @@ namespace TheLastSignal.Systems.Lighting
         public void Initialize()
         {
             Current = this;
-            RefreshSources();
         }
 
         /// <inheritdoc />
         public void Tick(float deltaTime)
         {
-            // Cheap at this project's scale (a handful of zones/cones) — re-scanning every frame means
-            // a flashlight that spawns after Initialize() (every player does) is picked up without any
-            // push-registration machinery, and a RestartSession() never needs explicit re-registration.
-            RefreshSources();
+            // Sources are read directly from GameplayLightSource.ActiveSources with zero per-frame allocations.
         }
 
         /// <inheritdoc />
         public void Shutdown()
         {
-            sources.Clear();
             if (Current == this)
             {
                 Current = null;
             }
-        }
-
-        private void RefreshSources()
-        {
-            sources.Clear();
-            sources.AddRange(Object.FindObjectsByType<GameplayLightSource>(FindObjectsInactive.Exclude));
         }
 
         /// <summary>True if any enabled source (zone, circle, or any cone) covers <paramref name="position"/>.</summary>
@@ -79,10 +75,11 @@ namespace TheLastSignal.Systems.Lighting
         /// </summary>
         public bool IsLitExcludingOwner(Vector2 position, string excludeOwnerId)
         {
+            var sources = GameplayLightSource.ActiveSources;
             for (int i = 0; i < sources.Count; i++)
             {
                 GameplayLightSource source = sources[i];
-                if (source == null || !source.IsEnabled)
+                if (source == null || !source.isActiveAndEnabled || !source.IsEnabled)
                 {
                     continue;
                 }
@@ -112,20 +109,25 @@ namespace TheLastSignal.Systems.Lighting
             return IsLit(shadePosition);
         }
 
+        private static readonly RaycastHit2D[] LinecastHits = new RaycastHit2D[4];
+
         /// <summary>
         /// Evaluates active scene GameplayLightSources directly without requiring a Host LightingController
         /// singleton, allowing remote Client peers (e.g. Client Player Shade) to mirror light exposure accurately.
         /// </summary>
         public static bool EvaluateSceneLightSources(Vector2 position)
         {
-            LayerMask wallMask = LayerMask.GetMask("Obstacle");
+            if (cachedSceneWallMask == 0)
+            {
+                cachedSceneWallMask = LayerMask.GetMask("Obstacle", "Interactable");
+            }
             var sceneSources = GameplayLightSource.ActiveSources;
             for (int i = 0; i < sceneSources.Count; i++)
             {
                 GameplayLightSource source = sceneSources[i];
                 if (source == null || !source.isActiveAndEnabled || !source.IsEnabled) continue;
 
-                if (CoversSource(source, position, wallMask))
+                if (CoversSource(source, position, cachedSceneWallMask))
                 {
                     return true;
                 }
@@ -135,8 +137,7 @@ namespace TheLastSignal.Systems.Lighting
 
         private bool Covers(GameplayLightSource source, Vector2 position)
         {
-            LayerMask wallLayer = config != null ? config.WallLayer : 0;
-            return CoversSource(source, position, wallLayer);
+            return CoversSource(source, position, wallAndInteractableMask);
         }
 
         private static bool CoversSource(GameplayLightSource source, Vector2 position, LayerMask wallLayer)
@@ -150,7 +151,15 @@ namespace TheLastSignal.Systems.Lighting
                     return (source.Position - position).sqrMagnitude <= source.CircleRadius * source.CircleRadius;
 
                 case GameplayLightType.Cone:
-                    return InCone(source, position) && (wallLayer.value == 0 || !Physics2D.Linecast(source.Position, position, wallLayer));
+                    if (!InCone(source, position)) return false;
+                    if (wallLayer.value == 0) return true;
+                    var filter = new ContactFilter2D
+                    {
+                        useTriggers = false,
+                        useLayerMask = true,
+                        layerMask = wallLayer
+                    };
+                    return Physics2D.Linecast(source.Position, position, filter, LinecastHits) == 0;
 
                 default:
                     return false;

@@ -25,8 +25,13 @@ namespace TheLastSignal.Entities.Environment
         {
             bool read = promptMessage.Contains("Đã Đọc") || promptMessage.Contains("Read");
             return TheLastSignal.Core.GameLocalization.Text(
-                read ? "[E] Datapad Rơi (Đã Đọc)" : "[E] Kiểm Tra Datapad Rơi",
+                read ? "[E] Datapad Bỏ Rơi (Đã Đọc)" : "[E] Kiểm Tra Datapad Bỏ Rơi",
                 read ? "[E] Dropped Datapad (Read)" : "[E] Inspect Dropped Datapad");
+        }
+
+        protected override bool CheckCustomConditions(PlayerController player)
+        {
+            return player != null && !player.IsMonster;
         }
 
         protected override void ProcessInteraction(PlayerController player)

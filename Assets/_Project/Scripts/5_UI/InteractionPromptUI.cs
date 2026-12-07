@@ -20,6 +20,13 @@ namespace TheLastSignal.UI
         [Tooltip("Optional: If empty, will find PlayerController in scene (single-player prototype).")]
         [SerializeField] private PlayerController localPlayer;
 
+        private float nextPlayerSearchTime;
+        private Collider2D cachedHitCollider;
+        private TheLastSignal.Entities.Environment.TaskLocation cachedTaskLoc;
+        private TheLastSignal.Core.Interaction.IInteractable[] cachedInteractables;
+        private TheLastSignal.Entities.Environment.ReactorCoreConsole cachedReactor;
+        private string lastDisplayedPrompt;
+
         private void Start()
         {
             if (localPlayer == null)
@@ -62,8 +69,9 @@ namespace TheLastSignal.UI
             {
                 localPlayer = PlayerController.Local;
             }
-            else if (localPlayer == null)
+            else if (localPlayer == null && Time.unscaledTime >= nextPlayerSearchTime)
             {
+                nextPlayerSearchTime = Time.unscaledTime + 0.5f;
                 localPlayer = FindAnyObjectByType<PlayerController>();
             }
 
@@ -94,35 +102,47 @@ namespace TheLastSignal.UI
             var hit = localPlayer.CurrentInteractable;
             if (hit != null)
             {
+                if (hit != cachedHitCollider)
+                {
+                    cachedHitCollider = hit;
+                    cachedTaskLoc = hit.GetComponent<TheLastSignal.Entities.Environment.TaskLocation>()
+                        ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.TaskLocation>();
+                    cachedInteractables = cachedTaskLoc == null
+                        ? hit.GetComponentsInParent<TheLastSignal.Core.Interaction.IInteractable>()
+                        : null;
+                    cachedReactor = cachedTaskLoc == null
+                        ? (hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>()
+                           ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor)
+                        : null;
+                }
+
                 string prompt = null;
 
-                var taskLoc = hit.GetComponent<TheLastSignal.Entities.Environment.TaskLocation>()
-                    ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.TaskLocation>();
-                if (taskLoc != null && taskLoc.CanInteract(localPlayer))
+                if (cachedTaskLoc != null && cachedTaskLoc.CanInteract(localPlayer))
                 {
-                    prompt = taskLoc.InteractionPrompt;
+                    prompt = cachedTaskLoc.InteractionPrompt;
                 }
                 else
                 {
-                    var interactables = hit.GetComponentsInParent<TheLastSignal.Core.Interaction.IInteractable>();
-                    for (int i = 0; i < interactables.Length; i++)
+                    if (cachedInteractables != null)
                     {
-                        if (interactables[i] != null && interactables[i].CanInteract(localPlayer))
+                        for (int i = 0; i < cachedInteractables.Length; i++)
                         {
-                            prompt = interactables[i].InteractionPrompt;
-                            break;
+                            if (cachedInteractables[i] != null && cachedInteractables[i].CanInteract(localPlayer))
+                            {
+                                prompt = cachedInteractables[i].InteractionPrompt;
+                                break;
+                            }
                         }
                     }
 
                     if (string.IsNullOrEmpty(prompt) && !localPlayer.IsMonster && GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.Gameplay)
                     {
-                        var reactor = hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>()
-                            ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor;
-                        if (reactor != null && !reactor.IsActivated && GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+                        if (cachedReactor != null && !cachedReactor.IsActivated && GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
                         {
-                            prompt = TheLastSignal.Core.GameLocalization.Text(
-                                $"Lò Phản Ứng Đang Khóa (Cần sửa {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} trạm)",
-                                $"Reactor Core Locked (Repair {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} stations)");
+                            prompt = TheLastSignal.Core.GameLocalization.IsEnglish
+                                ? $"Reactor Core Locked ({GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} stations repaired)"
+                                : $"Lò Phản Ứng Đang Khóa (Đã sửa {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} trạm)";
                         }
                     }
                 }
@@ -134,7 +154,11 @@ namespace TheLastSignal.UI
                         promptContainer.SetActive(true);
                     }
 
-                    promptText.text = prompt;
+                    if (!string.Equals(lastDisplayedPrompt, prompt, System.StringComparison.Ordinal))
+                    {
+                        lastDisplayedPrompt = prompt;
+                        promptText.text = prompt;
+                    }
                 }
                 else
                 {
@@ -146,6 +170,10 @@ namespace TheLastSignal.UI
             }
             else
             {
+                cachedHitCollider = null;
+                cachedTaskLoc = null;
+                cachedInteractables = null;
+                cachedReactor = null;
                 if (promptContainer != null && promptContainer.activeSelf)
                 {
                     promptContainer.SetActive(false);

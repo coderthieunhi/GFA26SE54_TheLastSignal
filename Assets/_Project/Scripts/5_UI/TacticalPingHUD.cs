@@ -61,6 +61,9 @@ namespace TheLastSignal.UI
         private AudioClip threatPingClip;
         private float lastPingSentTime = -10f;
         private float lastPingAudioTime = -10f;
+        private UnityEngine.Camera cachedMainCamera;
+        private PlayerController cachedLocalPlayer;
+        private PlayerHealth cachedLocalHealth;
 
         public static TacticalPingHUD GetOrCreate()
         {
@@ -113,7 +116,12 @@ namespace TheLastSignal.UI
 
             bool isPlaying = GameManager.Instance == null || GameManager.Instance.IsPlaying;
             PlayerController local = PlayerController.Local;
-            PlayerHealth localHealth = local != null ? local.GetComponent<PlayerHealth>() : null;
+            if (cachedLocalPlayer != local)
+            {
+                cachedLocalPlayer = local;
+                cachedLocalHealth = local != null ? local.GetComponent<PlayerHealth>() : null;
+            }
+            PlayerHealth localHealth = cachedLocalHealth;
 
             bool canDisplay =
                 local != null &&
@@ -121,7 +129,8 @@ namespace TheLastSignal.UI
                 isPlaying &&
                 !RoomLobbyUI.IsLobbyVisible &&
                 !PauseMenuUI.IsPaused &&
-                !HUDManager.IsEndMatchVisible;
+                !HUDManager.IsEndMatchVisible &&
+                !HUDManager.IsAnyGameplayModalOpen;
 
             if (canDisplay &&
                 (localHealth == null || localHealth.IsAlive) &&
@@ -221,7 +230,7 @@ namespace TheLastSignal.UI
                 }
             }
 
-            if (!canDisplay || UnityEngine.Camera.main == null || local == null)
+            if (activePings.Count == 0)
             {
                 for (int i = 0; i < widgets.Count; i++)
                 {
@@ -230,7 +239,21 @@ namespace TheLastSignal.UI
                 return;
             }
 
-            UnityEngine.Camera cam = UnityEngine.Camera.main;
+            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            {
+                cachedMainCamera = UnityEngine.Camera.main;
+            }
+
+            if (!canDisplay || cachedMainCamera == null || local == null)
+            {
+                for (int i = 0; i < widgets.Count; i++)
+                {
+                    if (widgets[i].Root.activeSelf) widgets[i].Root.SetActive(false);
+                }
+                return;
+            }
+
+            UnityEngine.Camera cam = cachedMainCamera;
             Vector2 playerPos = local.transform.position;
 
             for (int i = 0; i < activePings.Count; i++)
@@ -283,7 +306,12 @@ namespace TheLastSignal.UI
 
                 float distMeters = Vector2.Distance(playerPos, ping.WorldPosition);
                 string title = GetPingTitle(ping.Type);
-                string sender = string.IsNullOrEmpty(ping.SenderLabel) ? "" : $" [{ping.SenderLabel}]";
+                string localizedSender = string.IsNullOrEmpty(ping.SenderLabel)
+                    ? string.Empty
+                    : (string.Equals(ping.SenderLabel, "DRONE", System.StringComparison.OrdinalIgnoreCase)
+                        ? "DRONE"
+                        : GameLocalization.LocalizeRoleKey(ping.SenderLabel));
+                string sender = string.IsNullOrEmpty(localizedSender) ? "" : $" [{localizedSender}]";
                 widget.LabelText.text = $"{title}{sender}\n{distMeters:0}m";
                 widget.LabelText.color = new Color(pingColor.r, pingColor.g, pingColor.b, alpha);
             }
@@ -379,15 +407,9 @@ namespace TheLastSignal.UI
             if (local == null) return string.Empty;
             if (local.TryGetComponent(out PlayerRole role))
             {
-                return role.Role switch
-                {
-                    SurvivorRole.Engineer => GameLocalization.Text("Kỹ Sư", "Engineer"),
-                    SurvivorRole.DroneOperator => GameLocalization.Text("Điều Khiển Drone", "Drone Operator"),
-                    SurvivorRole.Logistics => GameLocalization.Text("Hậu Cần", "Logistics"),
-                    _ => GameLocalization.Text("Phi Hành Đoàn", "Crew")
-                };
+                return role.Role.ToString();
             }
-            return GameLocalization.Text("Phi Hành Đoàn", "Survivor");
+            return "Crew";
         }
 
         private static Color GetPingColor(TacticalPingType type)
@@ -407,7 +429,7 @@ namespace TheLastSignal.UI
             return type switch
             {
                 TacticalPingType.Threat => "! THE SHADE",
-                TacticalPingType.Revive => GameLocalization.Text("+ CỨU NGƯỜI", "+ REVIVE"),
+                TacticalPingType.Revive => GameLocalization.Text("+ CỨU ĐỒNG ĐỘI", "+ REVIVE"),
                 TacticalPingType.Repair => GameLocalization.Text("[*] SỬA MÁY", "[*] REPAIR"),
                 TacticalPingType.Exit => GameLocalization.Text(">> LỐI THOÁT", ">> EXIT"),
                 _ => GameLocalization.Text("[!] CHÚ Ý", "[!] ALERT")

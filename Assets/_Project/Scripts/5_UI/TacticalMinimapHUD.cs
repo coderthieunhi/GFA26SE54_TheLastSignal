@@ -53,20 +53,20 @@ namespace TheLastSignal.UI
 
         private static readonly MapLabelNode[] RoomLabels =
         {
-            new MapLabelNode { ViLabel = "T.THỦ", EnLabel = "CREW", WorldPos = new Vector2(0f, 43.0f) },
+            new MapLabelNode { ViLabel = "THỦY THỦ", EnLabel = "CREW", WorldPos = new Vector2(0f, 43.0f) },
             new MapLabelNode { ViLabel = "Y TẾ", EnLabel = "MEDBAY", WorldPos = new Vector2(-15.0f, 25.5f) },
             new MapLabelNode { ViLabel = "NODE A", EnLabel = "NODE A", WorldPos = new Vector2(0f, 28.0f) },
-            new MapLabelNode { ViLabel = "Đ.KHIỂN", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
-            new MapLabelNode { ViLabel = "LỐI RA", EnLabel = "EXIT", WorldPos = new Vector2(-16.25f, 13.0f) },
+            new MapLabelNode { ViLabel = "ALPHA", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
+            new MapLabelNode { ViLabel = "LỐI THOÁT", EnLabel = "EXIT", WorldPos = new Vector2(-16.25f, 13.0f) },
             new MapLabelNode { ViLabel = "KHÍ ÁP", EnLabel = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f) },
             new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-15.0f, -4.5f) },
             new MapLabelNode { ViLabel = "NODE B", EnLabel = "NODE B", WorldPos = new Vector2(0f, -3.0f) },
-            new MapLabelNode { ViLabel = "H.GIÓ", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "ỐNG GIÓ", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
             new MapLabelNode { ViLabel = "KHO HÀNG", EnLabel = "CARGO", WorldPos = new Vector2(0f, -18.5f) },
             new MapLabelNode { ViLabel = "NODE C", EnLabel = "NODE C", WorldPos = new Vector2(0f, -34.5f) },
-            new MapLabelNode { ViLabel = "P.LAB", EnLabel = "LAB", WorldPos = new Vector2(-13.5f, -46.5f) },
+            new MapLabelNode { ViLabel = "KHO SÂU", EnLabel = "LAB", WorldPos = new Vector2(-13.5f, -46.5f) },
             new MapLabelNode { ViLabel = "TRẠM PHỤ", EnLabel = "RELAY", WorldPos = new Vector2(13.0f, -48.5f) },
-            new MapLabelNode { ViLabel = "LÒ P.ỨNG", EnLabel = "REACTOR", WorldPos = new Vector2(13.0f, -63.0f) }
+            new MapLabelNode { ViLabel = "LÒ LÕI", EnLabel = "REACTOR", WorldPos = new Vector2(13.0f, -63.0f) }
         };
 
         private float worldMinX = DefaultMinX;
@@ -93,6 +93,9 @@ namespace TheLastSignal.UI
         private readonly List<ExitBlipEntry> exitBlips = new List<ExitBlipEntry>();
 
         private Transform reactorTarget;
+        private float nextReactorLookupTime = 0f;
+        private string cachedCompassText = null;
+        private bool? cachedCompassMonsterMode = null;
         private Texture2D runtimeArrowTex;
         private Sprite runtimeArrowSprite;
         private bool userCollapsed = false;
@@ -200,6 +203,7 @@ namespace TheLastSignal.UI
                 if (shouldShow)
                 {
                     if (bakedMapTex == null) BakeMapTextureFromScene();
+                    markersRefreshCooldown = 0f;
                     RebuildDynamicMarkers();
                     RefreshLocalizedLabels();
                 }
@@ -309,11 +313,20 @@ namespace TheLastSignal.UI
                 }
                 if (compassDistanceText != null)
                 {
-                    compassDistanceText.rectTransform.offsetMin = new Vector2(0f, 0f);
-                    compassDistanceText.alignment = TextAlignmentOptions.Center;
-                    compassDistanceText.text = evacuating
-                        ? GameLocalization.Text("CỬA THOÁT ĐÃ MỞ", "EXIT UNLOCKED")
-                        : GameLocalization.Text("ĐANG SĂN MỒI", "HUNTING");
+                    if (cachedCompassMonsterMode != true)
+                    {
+                        cachedCompassMonsterMode = true;
+                        compassDistanceText.rectTransform.offsetMin = new Vector2(0f, 0f);
+                        compassDistanceText.alignment = TextAlignmentOptions.Center;
+                    }
+                    string nextText = evacuating
+                        ? (GameLocalization.IsEnglish ? "EXIT UNLOCKED" : "CỬA THOÁT ĐÃ MỞ")
+                        : (GameLocalization.IsEnglish ? "HUNTING" : "ĐANG SĂN MỒI");
+                    if (!string.Equals(cachedCompassText, nextText, System.StringComparison.Ordinal))
+                    {
+                        cachedCompassText = nextText;
+                        compassDistanceText.text = nextText;
+                    }
                     compassDistanceText.color = evacuating
                         ? new Color(0.32f, 0.96f, 0.65f, 1f)
                         : new Color(0.95f, 0.35f, 0.40f, 1f);
@@ -329,8 +342,9 @@ namespace TheLastSignal.UI
             {
                 compassArrow.gameObject.SetActive(true);
             }
-            if (compassDistanceText != null)
+            if (compassDistanceText != null && cachedCompassMonsterMode != false)
             {
+                cachedCompassMonsterMode = false;
                 compassDistanceText.rectTransform.offsetMin = new Vector2(26f, 0f);
                 compassDistanceText.alignment = TextAlignmentOptions.MidlineLeft;
             }
@@ -374,11 +388,16 @@ namespace TheLastSignal.UI
             {
                 string label = targetKind switch
                 {
-                    "EXIT" => GameLocalization.Text("LỐI RA", "EXIT"),
-                    "REPAIR" => GameLocalization.Text("TRẠM SỬA", "REPAIR"),
-                    _ => GameLocalization.Text("LÒ P.ỨNG", "REACTOR")
+                    "EXIT" => GameLocalization.IsEnglish ? "EXIT" : "LỐI THOÁT",
+                    "REPAIR" => GameLocalization.IsEnglish ? "REPAIR" : "TRẠM SỬA",
+                    _ => GameLocalization.IsEnglish ? "REACTOR" : "LÒ PHẢN ỨNG"
                 };
-                compassDistanceText.text = $"{label}: {Mathf.RoundToInt(dist)}m";
+                string nextCompass = $"{label}: {Mathf.RoundToInt(dist)}m";
+                if (!string.Equals(cachedCompassText, nextCompass, System.StringComparison.Ordinal))
+                {
+                    cachedCompassText = nextCompass;
+                    compassDistanceText.text = nextCompass;
+                }
                 compassDistanceText.color = statusColor;
             }
         }
@@ -437,8 +456,9 @@ namespace TheLastSignal.UI
 
             // Stage 1b: repairs done -> head to Reactor Core
             targetKind = "REACTOR";
-            if (reactorTarget == null)
+            if (reactorTarget == null && Time.unscaledTime >= nextReactorLookupTime)
             {
+                nextReactorLookupTime = Time.unscaledTime + 1.0f;
                 ReactorCoreInteractionProxy proxy = FindAnyObjectByType<ReactorCoreInteractionProxy>(FindObjectsInactive.Include);
                 if (proxy != null)
                 {
@@ -469,8 +489,10 @@ namespace TheLastSignal.UI
             if (cardPanel != null) return;
             TMP_FontAsset sharedFont = HUDManager.GetSharedVietnameseFont();
 
-            cardPanel = new GameObject("TacticalMinimapCard", typeof(RectTransform), typeof(Image));
+            cardPanel = new GameObject("TacticalMinimapCard", typeof(RectTransform), typeof(Canvas), typeof(Image));
             cardPanel.transform.SetParent(transform, false);
+            Canvas cardCanvas = cardPanel.GetComponent<Canvas>();
+            cardCanvas.overrideSorting = false;
             cardRect = cardPanel.GetComponent<RectTransform>();
             RectTransform cRt = cardRect;
             cRt.anchorMin = new Vector2(1f, 1f);
@@ -644,7 +666,8 @@ namespace TheLastSignal.UI
                 Image img = go.GetComponent<Image>();
                 img.color = new Color(0.98f, 0.76f, 0.18f, 0.95f);
                 img.raycastTarget = false;
-                go.SetActive(st.IsActiveForMatch);
+                bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+                go.SetActive(!isMonster && st.IsActiveForMatch);
 
                 stationBlips.Add(new StationBlipEntry { Station = st, Rect = rt, Image = img });
             }

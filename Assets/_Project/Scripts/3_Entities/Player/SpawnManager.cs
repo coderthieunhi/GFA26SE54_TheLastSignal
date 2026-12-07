@@ -43,6 +43,10 @@ namespace TheLastSignal.Entities.Player
             {
                 return;
             }
+            if (TheLastSignal.Core.GameManager.Instance != null || FindAnyObjectByType<TheLastSignal.Core.PlayerSpawner>() != null)
+            {
+                return;
+            }
             if (autoPositionLocalPlayer)
             {
                 PositionLocalPlayerAtSpawn();

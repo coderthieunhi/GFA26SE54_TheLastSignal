@@ -25,10 +25,8 @@ namespace TheLastSignal.Core.Audio
         private const int Rate = ProceduralAudioUtility.DefaultSampleRate;
 
         // Cached procedural clips
-        private AudioClip footstepA;
-        private AudioClip footstepB;
-        private AudioClip sprintStepA;
-        private AudioClip sprintStepB;
+        private readonly AudioClip[] footstepWalkClips = new AudioClip[6];
+        private readonly AudioClip[] footstepSprintClips = new AudioClip[6];
         private AudioClip staminaGaspClip;
         private AudioClip flashlightOnClip;
         private AudioClip flashlightOffClip;
@@ -57,10 +55,13 @@ namespace TheLastSignal.Core.Audio
         private AudioClip meltdownBoomClip;
         private AudioClip victoryFanfareClip;
         private AudioClip defeatStingClip;
+        private AudioClip uiHoverClip;
+        private AudioClip uiClickClip;
 
         // Throttle timestamps (unscaledTime) to eliminate repetitive audio annoyance
         private float lastFootstepTime = -10f;
-        private bool footstepToggle;
+        private int lastWalkStepIndex = -1;
+        private int lastSprintStepIndex = -1;
         private float lastGaspTime = -10f;
         private float lastHurtTime = -10f;
         private float lastSanityCueTime = -10f;
@@ -95,10 +96,8 @@ namespace TheLastSignal.Core.Audio
         private void OnDestroy()
         {
             if (instance == this) instance = null;
-            DestroyClip(ref footstepA);
-            DestroyClip(ref footstepB);
-            DestroyClip(ref sprintStepA);
-            DestroyClip(ref sprintStepB);
+            DestroyClipArray(footstepWalkClips);
+            DestroyClipArray(footstepSprintClips);
             DestroyClip(ref staminaGaspClip);
             DestroyClip(ref flashlightOnClip);
             DestroyClip(ref flashlightOffClip);
@@ -127,6 +126,8 @@ namespace TheLastSignal.Core.Audio
             DestroyClip(ref meltdownBoomClip);
             DestroyClip(ref victoryFanfareClip);
             DestroyClip(ref defeatStingClip);
+            DestroyClip(ref uiHoverClip);
+            DestroyClip(ref uiClickClip);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -138,28 +139,66 @@ namespace TheLastSignal.Core.Audio
             }
         }
 
+        private static void DestroyClipArray(AudioClip[] clips)
+        {
+            if (clips == null) return;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] != null)
+                {
+                    Destroy(clips[i]);
+                    clips[i] = null;
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ Public Playback API
+
+        private static readonly float[] WalkStepFreqs = { 76f, 84f, 92f, 72f, 88f, 80f };
+        private static readonly float[] WalkStepDurations = { 0.088f, 0.095f, 0.082f, 0.102f, 0.090f, 0.085f };
+        private static readonly float[] WalkStepDamping = { 0.80f, 0.84f, 0.78f, 0.86f, 0.82f, 0.81f };
+
+        private static readonly float[] SprintStepFreqs = { 96f, 108f, 118f, 90f, 112f, 102f };
+        private static readonly float[] SprintStepDurations = { 0.082f, 0.090f, 0.078f, 0.095f, 0.085f, 0.088f };
+        private static readonly float[] SprintStepDamping = { 0.72f, 0.76f, 0.70f, 0.79f, 0.74f, 0.75f };
 
         public static void PlayFootstep(Vector3 worldPos, bool isLocal, bool isSprinting)
         {
             GameAudioDirector dir = EnsureExists();
             if (dir == null) return;
 
-            float interval = isSprinting ? 0.27f : 0.41f;
-            if (isLocal && Time.time - dir.lastFootstepTime < interval * 0.85f) return;
+            float minInterval = isSprinting ? 0.22f : 0.34f;
+            if (isLocal && Time.time - dir.lastFootstepTime < minInterval) return;
             if (isLocal) dir.lastFootstepTime = Time.time;
 
-            if (dir.footstepA == null) dir.footstepA = BuildFootstepClip("Deck_WalkA", 114f, 1u, false);
-            if (dir.footstepB == null) dir.footstepB = BuildFootstepClip("Deck_WalkB", 100f, 2u, false);
-            if (dir.sprintStepA == null) dir.sprintStepA = BuildFootstepClip("Deck_SprintA", 156f, 3u, true);
-            if (dir.sprintStepB == null) dir.sprintStepB = BuildFootstepClip("Deck_SprintB", 138f, 4u, true);
+            AudioClip[] pool = isSprinting ? dir.footstepSprintClips : dir.footstepWalkClips;
+            int prevIdx = isSprinting ? dir.lastSprintStepIndex : dir.lastWalkStepIndex;
 
-            dir.footstepToggle = !dir.footstepToggle;
-            AudioClip clip = isSprinting
-                ? (dir.footstepToggle ? dir.sprintStepA : dir.sprintStepB)
-                : (dir.footstepToggle ? dir.footstepA : dir.footstepB);
-            float pitch = (isSprinting ? 1.04f : 0.98f) * Random.Range(0.93f, 1.07f);
-            float vol = isSprinting ? 0.44f : 0.42f;
+            int idx = Random.Range(0, pool.Length);
+            if (idx == prevIdx)
+            {
+                idx = (idx + Random.Range(1, pool.Length)) % pool.Length;
+            }
+            if (isSprinting) dir.lastSprintStepIndex = idx;
+            else dir.lastWalkStepIndex = idx;
+
+            if (pool[idx] == null)
+            {
+                if (isSprinting)
+                {
+                    pool[idx] = BuildFootstepClip($"Deck_Sprint_{idx}", SprintStepFreqs[idx], (uint)(21 + idx), true, SprintStepDurations[idx], SprintStepDamping[idx]);
+                }
+                else
+                {
+                    pool[idx] = BuildFootstepClip($"Deck_Walk_{idx}", WalkStepFreqs[idx], (uint)(11 + idx), false, WalkStepDurations[idx], WalkStepDamping[idx]);
+                }
+            }
+
+            AudioClip clip = pool[idx];
+            float pitch = (isSprinting ? 1.03f : 0.98f) * Random.Range(0.88f, 1.14f);
+            float vol = isLocal
+                ? (isSprinting ? Random.Range(0.22f, 0.28f) : Random.Range(0.14f, 0.20f))
+                : (isSprinting ? Random.Range(0.32f, 0.38f) : Random.Range(0.22f, 0.28f));
 
             if (isLocal)
             {
@@ -169,7 +208,7 @@ namespace TheLastSignal.Core.Audio
             {
                 float minDist = isSprinting ? 2.6f : 2.2f;
                 float maxDist = isSprinting ? 17.5f : 13.5f;
-                ProceduralAudioUtility.PlayWorldOneShot(clip, worldPos, vol * 0.92f, pitch, minDist, maxDist);
+                ProceduralAudioUtility.PlayWorldOneShot(clip, worldPos, vol, pitch, minDist, maxDist);
             }
         }
 
@@ -417,37 +456,59 @@ namespace TheLastSignal.Core.Audio
             }
         }
 
+        public static void PlayUiHover()
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null) return;
+            if (dir.uiHoverClip == null) dir.uiHoverClip = BuildSwitchClip("UI_Hover", 560f, 720f);
+            ProceduralAudioUtility.PlayUiOneShot(dir.uiHoverClip, 0.18f, 1f);
+        }
+
+        public static void PlayUiClick()
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null) return;
+            if (dir.uiClickClip == null) dir.uiClickClip = BuildSwitchClip("UI_Click", 780f, 520f);
+            ProceduralAudioUtility.PlayUiOneShot(dir.uiClickClip, 0.30f, 1f);
+        }
+
         // ------------------------------------------------------------------ Procedural Clip Builders
 
-        private static AudioClip BuildFootstepClip(string name, float baseHz, uint seed, bool isSprinting)
+        private static AudioClip BuildFootstepClip(string name, float baseHz, uint seed, bool isSprinting, float dur, float lpAlpha)
         {
-            float dur = isSprinting ? 0.12f : 0.115f;
             int len = Mathf.RoundToInt(Rate * dur);
             float[] data = new float[len];
             float phase = 0f;
-            float lpNoise = 0f;
+            float lp1 = 0f;
+            float lp2 = 0f;
+            float prevLp = 0f;
+            float rollDelay = isSprinting ? 0.018f : 0.024f;
+            float endHz = isSprinting ? 44f : 38f;
+            float thumpDecay = isSprinting ? 13f : 11.5f;
+            float thumpWeight = isSprinting ? 0.48f : 0.42f;
+
             for (int i = 0; i < len; i++)
             {
                 float t = (float)i / Rate;
                 float prog = t / dur;
-                float freq = Mathf.Lerp(baseHz, isSprinting ? 46f : 52f, prog);
+                float freq = Mathf.Lerp(baseHz, endHz, prog);
                 phase += 2f * Mathf.PI * freq / Rate;
-                float thump = Mathf.Sin(phase) * Mathf.Exp(-prog * (isSprinting ? 11f : 9.5f)) * (isSprinting ? 0.68f : 0.66f);
+                float thump = Mathf.Sin(phase) * Mathf.Exp(-prog * thumpDecay) * thumpWeight;
 
                 float rawN = ProceduralAudioUtility.HashNoise(i, seed);
-                lpNoise = lpNoise * (isSprinting ? 0.66f : 0.72f) + rawN * (isSprinting ? 0.34f : 0.28f);
-                float scuff = lpNoise * Mathf.Exp(-prog * (isSprinting ? 15f : 13f)) * (isSprinting ? 0.44f : 0.42f);
+                lp1 = lp1 * lpAlpha + rawN * (1f - lpAlpha);
+                lp2 = lp2 * 0.65f + lp1 * 0.35f;
+                float bandNoise = lp2 - prevLp * 0.55f;
+                prevLp = lp2;
 
-                // Steel-deck boot tap transient (sprint sharper, walk warm & clearly audible)
-                float deckPing = isSprinting
-                    ? (Mathf.Sin(2f * Mathf.PI * 460f * t) * 0.22f + Mathf.Sin(2f * Mathf.PI * 1080f * t) * 0.14f)
-                        * Mathf.Exp(-prog * 26f)
-                    : (Mathf.Sin(2f * Mathf.PI * 340f * t) * 0.24f + Mathf.Sin(2f * Mathf.PI * 760f * t) * 0.16f)
-                        * Mathf.Exp(-prog * 22f);
+                float heelScuff = lp2 * Mathf.Exp(-prog * (isSprinting ? 16f : 14f)) * (isSprinting ? 0.34f : 0.30f);
+                float rollT = Mathf.Max(0f, t - rollDelay);
+                float rollEnv = t >= rollDelay ? Mathf.Exp(-(rollT / dur) * (isSprinting ? 18f : 15f)) : 0f;
+                float soleRoll = bandNoise * rollEnv * (isSprinting ? 0.28f : 0.24f);
 
-                data[i] = thump + scuff + deckPing;
+                data[i] = thump + heelScuff + soleRoll;
             }
-            return ProceduralAudioUtility.BuildClip(name, data, Rate, 0.003f, 0.016f, isSprinting ? 0.84f : 0.85f);
+            return ProceduralAudioUtility.BuildClip(name, data, Rate, 0.006f, 0.022f, isSprinting ? 0.78f : 0.70f);
         }
 
         private static AudioClip BuildStaminaGaspClip()

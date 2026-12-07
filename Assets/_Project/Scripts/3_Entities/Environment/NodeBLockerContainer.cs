@@ -19,6 +19,17 @@ namespace TheLastSignal.Entities.Environment
 
         public bool IsSearched => isSearched;
 
+        public void MarkSearchedLocal()
+        {
+            isSearched = true;
+            UpdatePrompt();
+        }
+
+        protected override bool CheckCustomConditions(PlayerController player)
+        {
+            return player != null && !player.IsMonster;
+        }
+
         private string GetLocalizedLockerTitle()
         {
             if (string.IsNullOrEmpty(lockerTitle) ||
@@ -58,24 +69,33 @@ namespace TheLastSignal.Entities.Environment
             string title = GetLocalizedLockerTitle();
             if (!isSearched)
             {
-                isSearched = true;
-                bool healed = false;
-                if (player != null && player.TryGetComponent(out PlayerHealth health) && health.IsAlive && health.CurrentHealth < health.MaxHealth)
+                bool isNetworked = Unity.Netcode.NetworkManager.Singleton != null &&
+                                   Unity.Netcode.NetworkManager.Singleton.IsListening;
+                if (isNetworked && player != null && player.TryGetComponent(out PlayerHealth netHealth) && netHealth.IsAlive)
                 {
-                    health.HealFromClient(20f);
-                    healed = true;
+                    netHealth.RequestSearchLockerHealServerRpc(gameObject.name);
                 }
+                else
+                {
+                    isSearched = true;
+                    bool healed = false;
+                    if (player != null && player.TryGetComponent(out PlayerHealth health) && health.IsAlive && health.CurrentHealth < health.MaxHealth)
+                    {
+                        health.Heal(20f);
+                        healed = true;
+                    }
 
-                HUDManager.ShowToast(
-                    healed
-                        ? TheLastSignal.Core.GameLocalization.Text(
-                            "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP)",
-                            "Node B Supply Locker: Used Sterile Bandage (+20 HP)")
-                        : TheLastSignal.Core.GameLocalization.Text(
-                            $"Tìm thấy vật tư dự phòng tại {title}",
-                            $"Found emergency supplies in {title}"),
-                    new Color(0.28f, 0.92f, 0.62f, 1f));
-                Debug.Log($"<color=green>[Locker]</color> {player.name} opened {title}: {lootFoundDescription}");
+                    HUDManager.ShowToast(
+                        healed
+                            ? TheLastSignal.Core.GameLocalization.Text(
+                                "Tủ vật tư Node B: Dùng Băng Gạc Vô Trùng (+20 HP).",
+                                "Node B Supply Locker: Sterile Bandage applied (+20 HP).")
+                            : TheLastSignal.Core.GameLocalization.Text(
+                                $"Tủ vật tư {title}: Đã kiểm tra (Máu đang đầy).",
+                                $"{title}: Searched (Health already full)."),
+                        new Color(0.28f, 0.92f, 0.62f, 1f));
+                    Debug.Log($"<color=green>[Locker]</color> {player?.name} opened {title}: {lootFoundDescription}");
+                }
             }
             else
             {
@@ -109,13 +129,14 @@ namespace TheLastSignal.Entities.Environment
 
         private void UpdatePrompt()
         {
+            string title = GetLocalizedLockerTitle();
             if (!isSearched)
             {
-                promptMessage = TheLastSignal.Core.GameLocalization.Text($"[E] Lục Soát {lockerTitle}", $"[E] Search {lockerTitle}");
+                promptMessage = TheLastSignal.Core.GameLocalization.Text($"[E] Lục Soát {title}", $"[E] Search {title}");
             }
             else
             {
-                promptMessage = TheLastSignal.Core.GameLocalization.Text($"[E] {lockerTitle} (Đã Lục Soát - Trống)", $"[E] {lockerTitle} (Searched - Empty)");
+                promptMessage = TheLastSignal.Core.GameLocalization.Text($"[E] {title} (Đã Lục Soát - Trống)", $"[E] {title} (Searched - Empty)");
             }
         }
     }

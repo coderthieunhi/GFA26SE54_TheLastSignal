@@ -113,6 +113,11 @@ namespace TheLastSignal.Juice
 
         private void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             CacheReferences();
         }
 

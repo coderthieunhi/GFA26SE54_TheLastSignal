@@ -36,6 +36,7 @@ namespace TheLastSignal.Entities.Player
         private float offlineCurrent = DefaultBaseStamina;
         private bool offlineExhausted = false;
         private float regenDelayTimer = 0f;
+        private float netSyncTimer = 0f;
 
         private PlayerRole playerRole;
 
@@ -52,6 +53,7 @@ namespace TheLastSignal.Entities.Player
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();
+            netSyncTimer = 0f;
             playerRole.OnRoleChanged += HandleRoleChanged;
             ApplyCapacityForCurrentRole();
         }
@@ -64,10 +66,29 @@ namespace TheLastSignal.Entities.Player
 
         private void Start()
         {
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged -= HandleRoleChanged;
+                playerRole.OnRoleChanged += HandleRoleChanged;
+            }
             if (!IsNetworkSessionActive)
             {
                 ApplyCapacityForCurrentRole();
             }
+        }
+
+        public override void OnDestroy()
+        {
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged -= HandleRoleChanged;
+            }
+            base.OnDestroy();
+        }
+
+        public void ResetForNewMatch()
+        {
+            ApplyCapacityForCurrentRole();
         }
 
         private void HandleRoleChanged(TheLastSignal.Core.SurvivorRole role)
@@ -152,8 +173,11 @@ namespace TheLastSignal.Entities.Player
                     }
                 }
 
-                if (!Mathf.Approximately(cur, currentStamina.Value))
+                netSyncTimer += deltaTime;
+                bool edgeOrLargeDelta = cur <= 0f || cur >= maxVal || isExhausted.Value != exhausted || Mathf.Abs(cur - currentStamina.Value) >= 2f;
+                if (!Mathf.Approximately(cur, currentStamina.Value) && (edgeOrLargeDelta || netSyncTimer >= 0.1f))
                 {
+                    netSyncTimer = 0f;
                     currentStamina.Value = cur;
                 }
                 if (isExhausted.Value != exhausted)

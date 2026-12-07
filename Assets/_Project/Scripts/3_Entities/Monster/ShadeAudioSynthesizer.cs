@@ -16,7 +16,8 @@ namespace TheLastSignal.Entities.Monster
         private static AudioClip shadowDashClip;
         private static AudioClip shadeGrowlClip;
         private static AudioClip clawScrapeClip;
-        private static AudioClip shadeStepClip;
+        private static readonly AudioClip[] shadeStepClips = new AudioClip[4];
+        private static int lastShadeStepIndex = -1;
         private static AudioClip survivorPainClip;
         private static AudioClip empStunClip;
 
@@ -150,43 +151,65 @@ namespace TheLastSignal.Entities.Monster
             return clawScrapeClip;
         }
 
-        /// <summary>Heavy stalker footstep thud with metallic chitin claw strike on deck (0.16s).</summary>
+        /// <summary>Weighted stalker footstep thud with subtle damped chitin scrape (4 non-repeating variants).</summary>
         public static AudioClip GetShadeStepClip()
         {
-            if (shadeStepClip == null)
+            int idx = UnityEngine.Random.Range(0, shadeStepClips.Length);
+            if (idx == lastShadeStepIndex)
             {
-                float duration = 0.16f;
-                int length = Mathf.FloorToInt(SampleRate * duration);
-                float[] samples = new float[length];
-                float pThud = 0f;
-                float lp = 0f;
-
-                for (int i = 0; i < length; i++)
-                {
-                    float sec = (float)i / SampleRate;
-                    float progress = (float)i / length;
-                    float freq = Mathf.Lerp(122f, 40f, progress);
-                    pThud += 2f * Mathf.PI * freq / SampleRate;
-
-                    lp = lp * 0.68f + ProceduralAudioUtility.HashNoise(i, 505u) * 0.32f;
-                    // Saturated monstrous stomp so midrange harmonics cut cleanly on any speaker
-                    float body = Mathf.Sin(pThud) * 0.65f + ProceduralAudioUtility.SoftSquare(pThud) * 0.35f;
-                    float thump = body * Mathf.Exp(-progress * 8.5f) * 0.72f;
-
-                    // Sharp metallic claw tap + secondary chitin scrape ~28ms after heel impact
-                    float clawTap = (Mathf.Sin(2f * Mathf.PI * 640f * sec) * 0.28f
-                                   + Mathf.Sin(2f * Mathf.PI * 1380f * sec) * 0.18f)
-                                   * Mathf.Exp(-progress * 20f);
-                    float lateSec = Mathf.Max(0f, sec - 0.028f);
-                    float lateEnv = sec >= 0.028f ? Mathf.Exp(-lateSec * 42f) : 0f;
-                    float clawTick = (Mathf.Sin(2f * Mathf.PI * 980f * lateSec) * 0.22f + lp * 0.36f) * lateEnv;
-
-                    samples[i] = thump + clawTap + clawTick + lp * Mathf.Exp(-progress * 12f) * 0.25f;
-                }
-
-                shadeStepClip = ProceduralAudioUtility.BuildClip("Shade_Footstep", samples, SampleRate, 0.003f, 0.02f, 0.88f);
+                idx = (idx + UnityEngine.Random.Range(1, shadeStepClips.Length)) % shadeStepClips.Length;
             }
-            return shadeStepClip;
+            lastShadeStepIndex = idx;
+
+            if (shadeStepClips[idx] == null)
+            {
+                shadeStepClips[idx] = BuildShadeStepVariant(idx);
+            }
+            return shadeStepClips[idx];
+        }
+
+        private static AudioClip BuildShadeStepVariant(int variant)
+        {
+            float[] durations = { 0.135f, 0.150f, 0.142f, 0.158f };
+            float[] startFreqs = { 105f, 94f, 114f, 99f };
+            float[] endFreqs = { 38f, 34f, 41f, 36f };
+            float[] dampings = { 0.78f, 0.82f, 0.75f, 0.80f };
+
+            float duration = durations[variant % durations.Length];
+            int length = Mathf.FloorToInt(SampleRate * duration);
+            float[] samples = new float[length];
+            float pThud = 0f;
+            float lp1 = 0f;
+            float lp2 = 0f;
+            float prevLp = 0f;
+            uint seed = (uint)(505 + variant * 37);
+            float lpAlpha = dampings[variant % dampings.Length];
+
+            for (int i = 0; i < length; i++)
+            {
+                float sec = (float)i / SampleRate;
+                float progress = (float)i / length;
+                float freq = Mathf.Lerp(startFreqs[variant % startFreqs.Length], endFreqs[variant % endFreqs.Length], progress);
+                pThud += 2f * Mathf.PI * freq / SampleRate;
+
+                float raw = ProceduralAudioUtility.HashNoise(i, seed);
+                lp1 = lp1 * lpAlpha + raw * (1f - lpAlpha);
+                lp2 = lp2 * 0.70f + lp1 * 0.30f;
+                float bandScrape = lp2 - prevLp * 0.6f;
+                prevLp = lp2;
+
+                float body = Mathf.Sin(pThud) * 0.80f + ProceduralAudioUtility.SoftSquare(pThud) * 0.20f;
+                float thump = body * Mathf.Exp(-progress * 9.5f) * 0.62f;
+
+                float lateSec = Mathf.Max(0f, sec - 0.024f);
+                float lateEnv = sec >= 0.024f ? Mathf.Exp(-lateSec * 36f) : 0f;
+                float chitinScrape = bandScrape * lateEnv * 0.34f;
+                float heelNoise = lp2 * Mathf.Exp(-progress * 14f) * 0.26f;
+
+                samples[i] = thump + heelNoise + chitinScrape;
+            }
+
+            return ProceduralAudioUtility.BuildClip($"Shade_Footstep_{variant}", samples, SampleRate, 0.005f, 0.024f, 0.80f);
         }
 
         /// <summary>Gasping pain groan when Survivor is violently struck (0.25s).</summary>

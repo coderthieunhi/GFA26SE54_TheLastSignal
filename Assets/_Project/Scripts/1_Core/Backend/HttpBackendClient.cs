@@ -128,6 +128,12 @@ namespace TheLastSignal.Core.Backend
                 return JoinTokenValidationResult.Reject(JoinTokenRejectReason.BackendUnreachable);
             }
 
+            if (response == null)
+            {
+                Debug.LogWarning("[HttpBackendClient] validate-token returned null JSON DTO. Failing closed.");
+                return JoinTokenValidationResult.Reject(JoinTokenRejectReason.BackendUnreachable);
+            }
+
             if (!response.approved)
             {
                 return JoinTokenValidationResult.Reject(ParseRejectReason(response.reason));
@@ -180,6 +186,12 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogWarning($"[HttpBackendClient] heartbeat response was not valid JSON ({ex.GetType().Name}).");
+                return new HeartbeatResult(acknowledged: false, directive: HeartbeatDirective.None);
+            }
+
+            if (response == null)
+            {
+                Debug.LogWarning("[HttpBackendClient] heartbeat returned null JSON DTO.");
                 return new HeartbeatResult(acknowledged: false, directive: HeartbeatDirective.None);
             }
 

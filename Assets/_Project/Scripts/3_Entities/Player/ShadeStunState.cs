@@ -21,6 +21,7 @@ namespace TheLastSignal.Entities.Player
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private float serverStunRemaining;
+        private float stunNetSyncTimer;
         private float offlineStunRemaining;
         private bool offlineStunned;
 
@@ -58,12 +59,18 @@ namespace TheLastSignal.Entities.Player
                 if (serverStunRemaining <= 0f)
                 {
                     serverStunRemaining = 0f;
+                    stunNetSyncTimer = 0f;
                     stunRemaining.Value = 0f;
                     isStunned.Value = false;
                 }
                 else
                 {
-                    stunRemaining.Value = serverStunRemaining;
+                    stunNetSyncTimer += Time.deltaTime;
+                    if (stunNetSyncTimer >= 0.1f)
+                    {
+                        stunNetSyncTimer = 0f;
+                        stunRemaining.Value = serverStunRemaining;
+                    }
                 }
             }
             else if (offlineStunned)

@@ -29,9 +29,20 @@ namespace TheLastSignal.Entities.Player
         private Image fillBarImage;
         private TextMeshProUGUI statusLabel;
         private RectTransform barRect;
+        private string cachedStatusText;
+        private Color cachedStatusColor = new Color(-1f, -1f, -1f, -1f);
+        private float cachedFillAmount = -1f;
+        private Color cachedFillColor = new Color(-1f, -1f, -1f, -1f);
+        private bool wasMonsterOverhead;
 
         private void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
+
             playerHealth = GetComponent<PlayerHealth>();
             playerController = GetComponent<PlayerController>();
             stunState = GetComponent<ShadeStunState>();
@@ -46,14 +57,74 @@ namespace TheLastSignal.Entities.Player
                 playerHealth.OnHealthChanged += HandleHealthChanged;
                 playerHealth.OnLifeStateChanged += HandleLifeStateChanged;
             }
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += HandleLanguageChanged;
         }
 
         private void OnDisable()
         {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            if (canvasObj != null && canvasObj.activeSelf)
+            {
+                canvasObj.SetActive(false);
+            }
             if (playerHealth != null)
             {
                 playerHealth.OnHealthChanged -= HandleHealthChanged;
                 playerHealth.OnLifeStateChanged -= HandleLifeStateChanged;
+            }
+        }
+
+        private void HandleLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            cachedStatusText = null;
+            if (statusLabel != null)
+            {
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(canvasObj);
+            }
+            if (playerHealth != null)
+            {
+                HandleLifeStateChanged(playerHealth.LifeState);
+            }
+        }
+
+        private string GetCrewDisplayLabel()
+        {
+            if (playerController != null && playerController.TryGetComponent(out PlayerRole roleComp))
+            {
+                return TheLastSignal.Core.GameLocalization.LocalizeRole(roleComp.Role);
+            }
+            int slot = playerController != null ? Mathf.Max(0, playerController.SlotIndex) : 0;
+            return $"P{slot + 1}";
+        }
+
+        private void SetOverheadLabel(string text, Color color)
+        {
+            if (statusLabel == null) return;
+            if (!string.Equals(cachedStatusText, text, System.StringComparison.Ordinal))
+            {
+                cachedStatusText = text;
+                statusLabel.text = text;
+            }
+            if (cachedStatusColor != color)
+            {
+                cachedStatusColor = color;
+                statusLabel.color = color;
+            }
+        }
+
+        private void SetOverheadBar(float fill, Color color)
+        {
+            if (fillBarImage == null) return;
+            if (!Mathf.Approximately(cachedFillAmount, fill))
+            {
+                cachedFillAmount = fill;
+                fillBarImage.fillAmount = fill;
+            }
+            if (cachedFillColor != color)
+            {
+                cachedFillColor = color;
+                fillBarImage.color = color;
             }
         }
 
@@ -63,7 +134,7 @@ namespace TheLastSignal.Entities.Player
 
             bool isMonster = playerController != null && playerController.IsMonster;
             bool isEscaped = playerHealth != null && playerHealth.IsEscaped;
-            if (isEscaped)
+            if (isEscaped || TheLastSignal.UI.HUDManager.IsEndMatchVisible)
             {
                 if (canvasObj.activeSelf) canvasObj.SetActive(false);
                 return;
@@ -81,39 +152,40 @@ namespace TheLastSignal.Entities.Player
 
             if (isMonster)
             {
+                wasMonsterOverhead = true;
                 bool isStunned = stunState != null && stunState.IsStunned;
                 if (statusLabel != null)
                 {
                     if (playerHealth != null && playerHealth.IsDead)
                     {
-                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[BỊ LOẠI]</color></b>", "<b><color=#888888>[ELIMINATED]</color></b>");
-                        statusLabel.color = new Color(0.6f, 0.6f, 0.6f, 0.8f);
+                        SetOverheadLabel(
+                            TheLastSignal.Core.GameLocalization.IsEnglish ? "<b><color=#888888>[ELIMINATED]</color></b>" : "<b><color=#888888>[ĐÃ HY SINH]</color></b>",
+                            new Color(0.6f, 0.6f, 0.6f, 0.8f));
                     }
                     else if (isStunned)
                     {
                         float flash = 0.65f + 0.35f * Mathf.Sin(Time.time * 18f);
-                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text(
-                            $"<b><color=#00E5FF>[CHOÁNG EMP {stunState.StunRemaining:0.0}s]</color></b>",
-                            $"<b><color=#00E5FF>[EMP STUNNED {stunState.StunRemaining:0.0}s]</color></b>");
-                        statusLabel.color = new Color(0.1f, 0.9f, 1f, flash);
+                        string stunText = TheLastSignal.Core.GameLocalization.IsEnglish
+                            ? $"<b><color=#00E5FF>[EMP STUNNED {stunState.StunRemaining:0.0}s]</color></b>"
+                            : $"<b><color=#00E5FF>[CHOÁNG EMP {stunState.StunRemaining:0.0}s]</color></b>";
+                        SetOverheadLabel(stunText, new Color(0.1f, 0.9f, 1f, flash));
                     }
                     else
                     {
-                        statusLabel.text = "<b><color=#FF2233>[THE SHADE]</color></b>";
-                        statusLabel.color = new Color(1f, 0.2f, 0.25f, 1f);
+                        SetOverheadLabel("<b><color=#FF2233>[THE SHADE]</color></b>", new Color(1f, 0.2f, 0.25f, 1f));
                     }
                 }
                 if (fillBarImage != null && playerHealth != null)
                 {
-                    fillBarImage.fillAmount = playerHealth.IsDead ? 0f : playerHealth.HealthPercent;
-                    fillBarImage.color = isStunned
-                        ? new Color(0.05f, 0.85f, 1.0f, 1f)
-                        : new Color(0.95f, 0.15f, 0.20f, 1f);
+                    SetOverheadBar(
+                        playerHealth.IsDead ? 0f : playerHealth.HealthPercent,
+                        isStunned ? new Color(0.05f, 0.85f, 1.0f, 1f) : new Color(0.95f, 0.15f, 0.20f, 1f));
                 }
                 return;
             }
-            else if (statusLabel != null && (statusLabel.text.Contains("[THE SHADE]") || statusLabel.text.Contains("[EMP STUNNED") || statusLabel.text.Contains("[CHOÁNG EMP")))
+            else if (wasMonsterOverhead)
             {
+                wasMonsterOverhead = false;
                 // Revert to survivor appearance
                 HandleLifeStateChanged(playerHealth != null ? playerHealth.LifeState : PlayerLifeState.Alive);
                 if (playerHealth != null) HandleHealthChanged(playerHealth.CurrentHealth, playerHealth.MaxHealth);
@@ -125,32 +197,20 @@ namespace TheLastSignal.Entities.Player
                 if (playerHealth.IsBeingRevived)
                 {
                     float p = playerHealth.ReviveProgress;
-                    if (statusLabel != null)
-                    {
-                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text(
-                            $"<b><color=#44FF99>[ĐANG CỨU {(p * 100f):0}%]</color></b>",
-                            $"<b><color=#44FF99>[REVIVING {(p * 100f):0}%]</color></b>");
-                        statusLabel.color = new Color(0.25f, 1.0f, 0.65f, 1f);
-                    }
-                    if (fillBarImage != null)
-                    {
-                        fillBarImage.fillAmount = p;
-                        fillBarImage.color = new Color(0.20f, 0.95f, 0.55f, 1f);
-                    }
+                    string revText = TheLastSignal.Core.GameLocalization.IsEnglish
+                        ? $"<b><color=#44FF99>[REVIVING {(p * 100f):0}%]</color></b>"
+                        : $"<b><color=#44FF99>[ĐANG CỨU {(p * 100f):0}%]</color></b>";
+                    SetOverheadLabel(revText, new Color(0.25f, 1.0f, 0.65f, 1f));
+                    SetOverheadBar(p, new Color(0.20f, 0.95f, 0.55f, 1f));
                 }
                 else
                 {
-                    if (statusLabel != null)
-                    {
-                        float alpha = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
-                        statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#FF2222>[GỤC NGÃ]</color></b>", "<b><color=#FF2222>[DOWNED]</color></b>");
-                        statusLabel.color = new Color(downedColor.r, downedColor.g, downedColor.b, alpha);
-                    }
-                    if (fillBarImage != null)
-                    {
-                        fillBarImage.fillAmount = 0f;
-                        fillBarImage.color = downedColor;
-                    }
+                    float alpha = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+                    string downedText = TheLastSignal.Core.GameLocalization.IsEnglish
+                        ? "<b><color=#FF2222>[DOWNED]</color></b>"
+                        : "<b><color=#FF2222>[GỤC NGÃ]</color></b>";
+                    SetOverheadLabel(downedText, new Color(downedColor.r, downedColor.g, downedColor.b, alpha));
+                    SetOverheadBar(0f, downedColor);
                 }
             }
         }
@@ -195,8 +255,9 @@ namespace TheLastSignal.Entities.Player
             switch (state)
             {
                 case PlayerLifeState.Alive:
-                    string nameLabel = playerController != null ? playerController.gameObject.name : TheLastSignal.Core.GameLocalization.Text("Người sống sót", "Survivor");
+                    string nameLabel = GetCrewDisplayLabel();
                     statusLabel.text = nameLabel;
+                    cachedStatusText = nameLabel;
                     statusLabel.color = Color.white;
                     if (fillBarImage != null)
                     {
@@ -207,6 +268,7 @@ namespace TheLastSignal.Entities.Player
 
                 case PlayerLifeState.Downed:
                     statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#FF2222>[GỤC NGÃ]</color></b>", "<b><color=#FF2222>[DOWNED]</color></b>");
+                    cachedStatusText = statusLabel.text;
                     if (fillBarImage != null)
                     {
                         fillBarImage.fillAmount = 0f;
@@ -215,7 +277,8 @@ namespace TheLastSignal.Entities.Player
                     break;
 
                 case PlayerLifeState.Dead:
-                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[ĐÃ HY SINH]</color></b>", "<b><color=#888888>[DEAD]</color></b>");
+                    statusLabel.text = TheLastSignal.Core.GameLocalization.Text("<b><color=#888888>[ĐÃ HY SINH]</color></b>", "<b><color=#888888>[ELIMINATED]</color></b>");
+                    cachedStatusText = statusLabel.text;
                     if (fillBarImage != null) fillBarImage.fillAmount = 0f;
                     break;
 
@@ -280,7 +343,7 @@ namespace TheLastSignal.Entities.Player
             statusLabel.alignment = TextAlignmentOptions.Center;
             statusLabel.fontSize = 11;
             statusLabel.fontStyle = FontStyles.Bold;
-            statusLabel.text = playerController != null ? playerController.gameObject.name : "P1";
+            statusLabel.text = GetCrewDisplayLabel();
             statusLabel.color = Color.white;
             statusLabel.raycastTarget = false;
 

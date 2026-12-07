@@ -122,9 +122,15 @@ namespace TheLastSignal.UI
                 return;
             }
 
-            if (!ushort.TryParse(portText, out ushort port))
+            if (string.IsNullOrEmpty(portText))
             {
-                SetStatus(TheLastSignal.Core.GameLocalization.Text($"\"{portText}\" không phải cổng hợp lệ (0-65535).", $"\"{portText}\" is not a valid port (0-65535)."), isError: true);
+                SetStatus(TheLastSignal.Core.GameLocalization.Text("Vui lòng nhập cổng kết nối.", "Please enter a port."), isError: true);
+                return;
+            }
+
+            if (!ushort.TryParse(portText, out ushort port) || port == 0)
+            {
+                SetStatus(TheLastSignal.Core.GameLocalization.Text($"\"{portText}\" không phải cổng hợp lệ (1-65535).", $"\"{portText}\" is not a valid port (1-65535)."), isError: true);
                 return;
             }
 
@@ -138,7 +144,7 @@ namespace TheLastSignal.UI
             {
                 isConnecting = false;
                 SetControlsInteractable(true);
-                SetStatus(TheLastSignal.Core.GameLocalization.Text("Không thể kết nối tới máy chủ trực tiếp.", "Could not connect to direct server."), isError: true);
+                SetStatus(TheLastSignal.Core.GameLocalization.Text("Không thể kết nối tới máy chủ.", "Could not connect to the server."), isError: true);
             }
 
             // Success/failure beyond this point is reported by NGO's own callbacks — see
@@ -166,6 +172,13 @@ namespace TheLastSignal.UI
         private void HandleDisconnected(ulong clientId)
         {
             if (NetworkManager.Singleton != null &&
+                NetworkManager.Singleton.IsServer &&
+                clientId != NetworkManager.Singleton.LocalClientId)
+            {
+                return;
+            }
+
+            if (NetworkManager.Singleton != null &&
                 !NetworkManager.Singleton.IsServer &&
                 clientId != NetworkManager.Singleton.LocalClientId &&
                 clientId != 0)
@@ -188,7 +201,7 @@ namespace TheLastSignal.UI
                     ? (wasConnecting
                         ? TheLastSignal.Core.GameLocalization.Text("Kết nối thất bại hoặc bị từ chối.", "Connection failed or was refused.")
                         : TheLastSignal.Core.GameLocalization.Text("Đã ngắt kết nối khỏi máy chủ.", "Disconnected from server."))
-                    : TheLastSignal.Core.GameLocalization.Text($"Bị từ chối: {reason}", $"Rejected: {reason}"),
+                    : GameLocalization.LocalizeDisconnectReason(reason),
                 isError: true);
         }
 
@@ -226,12 +239,12 @@ namespace TheLastSignal.UI
             layout.childControlWidth = false;
             layout.childAlignment = TextAnchor.UpperLeft;
 
-            CreateLabel(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết Nối Trực Tiếp (Máy Chủ Riêng)", "Direct Connect (Dedicated Server)"));
+            CreateLabel(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết Nối Máy Chủ", "Server Connect"));
             ipField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("IP Máy chủ (vd: 127.0.0.1)", "Server IP (e.g. 127.0.0.1)"));
             portField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Cổng (vd: 7777)", "Port (e.g. 7777)"));
             portField.characterLimit = 5;
             portField.contentType = TMP_InputField.ContentType.IntegerNumber;
-            tokenField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Mã Token Tham Gia", "Join Token"));
+            tokenField = CreateInputField(root.transform, TheLastSignal.Core.GameLocalization.Text("Mã Truy Cập", "Access Code"));
 
             connectButton = CreateButton(root.transform, TheLastSignal.Core.GameLocalization.Text("Kết nối", "Connect"));
             connectButton.onClick.AddListener(OnConnectButtonPressed);

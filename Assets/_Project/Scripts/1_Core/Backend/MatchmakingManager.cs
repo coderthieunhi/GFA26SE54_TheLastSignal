@@ -53,13 +53,13 @@ namespace TheLastSignal.Core.Backend
         {
             if (!AuthSession.IsLoggedIn)
             {
-                OnError?.Invoke("Vui lòng đăng nhập trước khi xếp hàng ghép trận.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng đăng nhập để tìm trận.", "Please sign in to join matchmaking."));
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(displayName))
             {
-                OnError?.Invoke("Vui lòng nhập tên người chơi.");
+                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên hiển thị.", "Please enter a display name."));
                 return false;
             }
 
@@ -91,7 +91,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[MatchmakingManager] Lỗi hệ thống khi vào hàng chờ: {ex.Message}");
-                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể bắt đầu tìm trận. Vui lòng thử lại.", "Could not start matchmaking. Please try again."));
                 return false;
             }
         }
@@ -116,6 +116,12 @@ namespace TheLastSignal.Core.Backend
             catch (RoomApiException ex)
             {
                 Debug.LogWarning($"[MatchmakingManager] Hủy vé thất bại: {ex.Message}");
+                OnCancelled?.Invoke();
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[MatchmakingManager] Hủy vé gặp lỗi: {ex.Message}");
                 OnCancelled?.Invoke();
                 return false;
             }
@@ -161,7 +167,8 @@ namespace TheLastSignal.Core.Backend
                     if (consecutiveErrors >= 4)
                     {
                         StopPolling();
-                        OnError?.Invoke("Mất kết nối với máy chủ khi đang xếp hàng ghép trận.");
+                        CurrentTicket = null;
+                        OnError?.Invoke(GameLocalization.Text("Mất kết nối với máy chủ khi đang tìm trận.", "Lost connection to server while matchmaking."));
                         yield break;
                     }
                     continue;
@@ -185,7 +192,9 @@ namespace TheLastSignal.Core.Backend
                 if (fresh.IsCancelled || fresh.IsExpired)
                 {
                     StopPolling();
-                    OnError?.Invoke(fresh.IsExpired ? "Vé xếp hàng đã quá hạn." : "Vé xếp hàng đã bị hủy.");
+                    OnError?.Invoke(fresh.IsExpired
+                        ? GameLocalization.Text("Đã hết thời gian tìm trận. Vui lòng thử lại.", "Matchmaking timed out. Please try again.")
+                        : GameLocalization.Text("Đã hủy tìm trận.", "Matchmaking cancelled."));
                     yield break;
                 }
             }

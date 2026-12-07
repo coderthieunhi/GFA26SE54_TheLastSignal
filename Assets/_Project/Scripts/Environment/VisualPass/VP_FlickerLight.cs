@@ -23,6 +23,11 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             _light = GetComponent<Light2D>();
             _timeOffset = Random.Range(0f, 100f);
             if (baseIntensity <= 0f && _light != null)
@@ -34,6 +39,12 @@ namespace TheLastSignal.Entities.Environment.VisualPass
         private void Update()
         {
             if (_light == null) return;
+            if (!TheLastSignal.Juice.SceneLight2DCuller.IsNearMainCamera(transform.position, 8f))
+            {
+                if (_light.enabled) _light.enabled = false;
+                return;
+            }
+            if (!_light.enabled) _light.enabled = true;
 
             float time = Time.time + _timeOffset;
 

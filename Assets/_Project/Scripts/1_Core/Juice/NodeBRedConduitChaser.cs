@@ -46,9 +46,37 @@ namespace TheLastSignal.Juice
         private float _timer = 0f;
         private float _waveHead = -10f;
         private bool _waveActive = false;
+        private readonly HashSet<int> _deadSet = new HashSet<int>();
+        private readonly HashSet<int> _faultySet = new HashSet<int>();
+
+        private void Awake()
+        {
+            if (Application.isPlaying &&
+                TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
+            RebuildIndexSets();
+        }
+
+        private void RebuildIndexSets()
+        {
+            _deadSet.Clear();
+            if (deadLightIndices != null)
+            {
+                for (int i = 0; i < deadLightIndices.Count; i++) _deadSet.Add(deadLightIndices[i]);
+            }
+            _faultySet.Clear();
+            if (faultyLightIndices != null)
+            {
+                for (int i = 0; i < faultyLightIndices.Count; i++) _faultySet.Add(faultyLightIndices[i]);
+            }
+        }
 
         private void OnEnable()
         {
+            RebuildIndexSets();
             _timer = 0f;
             _waveHead = -10f;
             _waveActive = false;
@@ -71,6 +99,7 @@ namespace TheLastSignal.Juice
         private void Update()
         {
             if (conduitLights == null || conduitLights.Count == 0) return;
+            if (Application.isPlaying && !SceneLight2DCuller.IsNearMainCamera(transform.position, 14f)) return;
 
             float dt = Application.isPlaying ? Time.deltaTime : 0.016f;
             _timer += dt;
@@ -119,7 +148,7 @@ namespace TheLastSignal.Juice
                 }
 
                 float baseAmbient = ambientIntensity;
-                if (deadLightIndices != null && deadLightIndices.Contains(i))
+                if (_deadSet.Contains(i))
                 {
                     baseAmbient *= 0.45f;
                 }
@@ -129,7 +158,7 @@ namespace TheLastSignal.Juice
                 Color targetColor = Color.Lerp(ambientColor, surgeColor, surgeFactor);
 
                 // Apply voltage drop micro-stutter / PWM flicker on faulty units
-                if (faultyLightIndices != null && faultyLightIndices.Contains(i))
+                if (_faultySet.Contains(i))
                 {
 #if UNITY_EDITOR
                     float sampleTime = Application.isPlaying ? Time.time : (float)UnityEditor.EditorApplication.timeSinceStartup;

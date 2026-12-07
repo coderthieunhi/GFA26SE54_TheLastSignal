@@ -85,5 +85,10 @@ namespace TheLastSignal.Core
                 _ => mechanic
             };
         }
+
+        public string GetLocalizedDisplayName(SurvivorRole role)
+        {
+            return GameLocalization.LocalizeRole(role);
+        }
     }
 }

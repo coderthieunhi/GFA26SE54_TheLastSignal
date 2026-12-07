@@ -111,7 +111,15 @@ namespace TheLastSignal.Entities.Drone
         private Rigidbody2D rb;
         private CircleCollider2D circleCollider;
         private PlayerController currentOperator;
+        private Rigidbody2D currentOperatorRb;
         private PlayerHealth operatorHealth;
+        private UnityEngine.Camera cachedMainCam;
+        private CameraFollow cachedCameraFollow;
+        private float nextRthShortcutCheckTime;
+        private readonly Collider2D[] radarOverlapBuffer = new Collider2D[24];
+        private readonly RaycastHit2D[] flashLinecastBuffer = new RaycastHit2D[8];
+        private ContactFilter2D radarFilter;
+        private ContactFilter2D flashConeObstacleFilter;
         private Vector2 moveInput;
         private Vector2 currentVelocity;
         private float aimAngleDegrees;
@@ -127,6 +135,7 @@ namespace TheLastSignal.Entities.Drone
         private readonly List<Vector2> flightPathWaypoints = new List<Vector2>();
         private const float WAYPOINT_SPACING = 0.8f;
         private float rthStuckTimer = 0f;
+        private float rthGlobalStuckTimer = 0f;
         private Vector2 rthLastPosition;
         private const float RTH_CRUISE_SPEED = 3.2f;
         private float radarTimer = 0f;
@@ -238,6 +247,18 @@ namespace TheLastSignal.Entities.Drone
             }
             int interactableLayer = LayerMask.NameToLayer("Interactable");
             if (interactableLayer >= 0) obstacleLayers |= (1 << interactableLayer);
+
+            radarFilter = new ContactFilter2D
+            {
+                useTriggers = true,
+                useLayerMask = false
+            };
+            flashConeObstacleFilter = new ContactFilter2D
+            {
+                useTriggers = false,
+                useLayerMask = true,
+                layerMask = obstacleLayers
+            };
 
             dockAnchorPosition = transform.position;
             ConfigureSpotlightSource();
@@ -400,7 +421,7 @@ namespace TheLastSignal.Entities.Drone
         private void HandleNetIsActiveChanged(bool prev, bool curr)
         {
             isFlightActive = curr;
-            if (!curr && !netIsReturningToDock.Value && currentOperator != null && currentOperator.IsOwner)
+            if (!curr && currentOperator != null && currentOperator.IsOwner)
             {
                 ReleaseOperatorControl();
             }
@@ -426,7 +447,7 @@ namespace TheLastSignal.Entities.Drone
         {
             if (curr == ulong.MaxValue)
             {
-                if (currentOperator != null && currentOperator.IsOwner && isFlightActive)
+                if (currentOperator != null && currentOperator.IsOwner)
                 {
                     ReleaseOperatorControl();
                 }
@@ -521,6 +542,14 @@ namespace TheLastSignal.Entities.Drone
         public void EngageFlight(PlayerController pilot, Vector2? initialLaunchPos = null)
         {
             if (pilot == null) return;
+            if (CurrentBattery <= 0.5f)
+            {
+                OnDroneStatusAlert?.Invoke(GameLocalization.Text(
+                    "PIN DRONE CẠN KIỆT — CẦN SẠC TẠI TRẠM",
+                    "DRONE BATTERY DEPLETED — RECHARGE AT DOCK"));
+                if (TryGetComponent(out DroneView lowBatView)) lowBatView.PlayAccessDeniedSFX();
+                return;
+            }
             if (IsJammed)
             {
                 OnDroneStatusAlert?.Invoke(GameLocalization.Text(
@@ -609,30 +638,57 @@ namespace TheLastSignal.Entities.Drone
         private void RequestEngageFlightRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
-            if (IsJammed) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying)
+            {
+                SendEngageFlightRejected(sender, "match_inactive");
+                return;
+            }
+            if (netBattery.Value <= 0.5f)
+            {
+                SendEngageFlightRejected(sender, "battery_depleted");
+                return;
+            }
+            if (IsJammed)
+            {
+                SendEngageFlightRejected(sender, "jammed");
+                return;
+            }
             if (netOperatorClientId.Value != ulong.MaxValue && netOperatorClientId.Value != sender)
             {
+                SendEngageFlightRejected(sender, "terminal_busy");
                 return;
             }
 
             PlayerController pilot = FindPlayerByClientId(sender);
-            if (pilot == null || pilot.IsMonster) return;
-            if (pilot.TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
+            if (pilot == null || pilot.IsMonster)
+            {
+                SendEngageFlightRejected(sender, "invalid_pilot");
+                return;
+            }
+            if (pilot.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                SendEngageFlightRejected(sender, "incapacitated");
+                return;
+            }
             if (pilot.TryGetComponent(out PlayerRole role) && !RoleAbilityValidator.CanUseDroneAbility(role.Role, allowSoloAllRoles: true))
             {
+                SendEngageFlightRejected(sender, "access_denied");
                 return;
             }
 
             DroneStation station = FindAnyObjectByType<DroneStation>();
             if (station != null && !station.CanInteract(pilot))
             {
+                SendEngageFlightRejected(sender, "too_far");
                 return;
             }
 
             Vector2 authPos = rb != null ? rb.position : (Vector2)transform.position;
             isFlightActive = true;
             isReturningToDock = false;
+            flightPathWaypoints.Clear();
+            flightPathWaypoints.Add(dockAnchorPosition);
+            flightPathWaypoints.Add(authPos);
             netIsReturningToDock.Value = false;
             netIsActive.Value = true;
             netOperatorClientId.Value = sender;
@@ -659,6 +715,45 @@ namespace TheLastSignal.Entities.Drone
                 rb.constraints = RigidbodyConstraints2D.FreezeRotation;
             }
             if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
+        }
+
+        private void SendEngageFlightRejected(ulong clientId, string reason)
+        {
+            var rpcParams = new ClientRpcParams
+            {
+                Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } }
+            };
+            RejectEngageFlightClientRpc(reason, rpcParams);
+        }
+
+        [ClientRpc]
+        private void RejectEngageFlightClientRpc(string reason, ClientRpcParams rpcParams = default)
+        {
+            if (currentOperator != null && currentOperator.IsOwner)
+            {
+                ReleaseOperatorControl();
+                OnFlightStateChanged?.Invoke(false);
+                if (!string.IsNullOrEmpty(reason))
+                {
+                    HUDManager.ShowToast(LocalizeEngageRejection(reason), new Color(1f, 0.35f, 0.25f, 1f), 2.5f);
+                }
+            }
+        }
+
+        private static string LocalizeEngageRejection(string reason)
+        {
+            return reason switch
+            {
+                "match_inactive" => GameLocalization.Text("Trận đấu chưa bắt đầu.", "Match is not active."),
+                "battery_depleted" => GameLocalization.Text("Pin Drone đã cạn.", "Drone battery depleted."),
+                "jammed" => GameLocalization.Text("Tín hiệu Drone đang bị phá nhiễu.", "Drone signal jammed."),
+                "terminal_busy" => GameLocalization.Text("Thiết bị đang có người điều khiển.", "Drone terminal is occupied."),
+                "invalid_pilot" => GameLocalization.Text("Không thể điều khiển Drone lúc này.", "Cannot pilot Drone right now."),
+                "incapacitated" => GameLocalization.Text("Không thể lái Drone khi đang gục ngã.", "Cannot pilot Drone while incapacitated."),
+                "access_denied" => GameLocalization.Text("Chỉ Điều Khiển Drone mới có quyền truy cập.", "Access denied: Drone Operator required."),
+                "too_far" => GameLocalization.Text("Bạn đứng quá xa trạm điều khiển Drone.", "Too far from Drone Terminal."),
+                _ => reason
+            };
         }
 
         /// <summary>
@@ -735,25 +830,32 @@ namespace TheLastSignal.Entities.Drone
             // Restore pilot body movement and Camera
             if (currentOperator != null)
             {
-                currentOperator.transform.position = pilotAnchorPosition;
-                if (currentOperator.TryGetComponent(out Rigidbody2D pilotRb))
-                {
-                    pilotRb.position = pilotAnchorPosition;
-                    pilotRb.linearVelocity = Vector2.zero;
-                }
-                if (GameManager.Instance == null || GameManager.Instance.IsPlaying)
-                {
-                    currentOperator.SetControlEnabled(true);
-                }
-
                 bool isLocalPilot = !IsNetworkSessionActive || currentOperator.IsOwner;
                 if (isLocalPilot)
                 {
-                    UnityEngine.Camera mainCam = UnityEngine.Camera.main;
-                    if (mainCam != null && mainCam.TryGetComponent(out CameraFollow cameraFollow))
+                    currentOperator.transform.position = pilotAnchorPosition;
+                    if (currentOperator.TryGetComponent(out Rigidbody2D pilotRb))
                     {
-                        cameraFollow.SetTarget(currentOperator.transform);
-                        cameraFollow.SetLookaheadOffset(Vector2.zero, 0.25f);
+                        pilotRb.position = pilotAnchorPosition;
+                        pilotRb.linearVelocity = Vector2.zero;
+                    }
+                    if (GameManager.Instance == null || GameManager.Instance.IsPlaying)
+                    {
+                        currentOperator.SetControlEnabled(true);
+                    }
+
+                    UnityEngine.Camera mainCam = cachedMainCam != null ? cachedMainCam : (cachedMainCam = UnityEngine.Camera.main);
+                    if (mainCam != null)
+                    {
+                        if (cachedCameraFollow == null)
+                        {
+                            mainCam.TryGetComponent(out cachedCameraFollow);
+                        }
+                        if (cachedCameraFollow != null)
+                        {
+                            cachedCameraFollow.SetTarget(currentOperator.transform);
+                            cachedCameraFollow.SetLookaheadOffset(Vector2.zero, 0.25f);
+                        }
                     }
                 }
             }
@@ -845,6 +947,17 @@ namespace TheLastSignal.Entities.Drone
             }
             else
             {
+                isFlightActive = false;
+                isReturningToDock = false;
+                flightPathWaypoints.Clear();
+                currentVelocity = Vector2.zero;
+                if (rb != null)
+                {
+                    rb.position = dockAnchorPosition;
+                    rb.linearVelocity = Vector2.zero;
+                    rb.constraints = RigidbodyConstraints2D.FreezeAll;
+                }
+                transform.position = dockAnchorPosition;
                 OnFlightStateChanged?.Invoke(false);
                 OnAutoReturnStateChanged?.Invoke(false);
             }
@@ -935,10 +1048,14 @@ namespace TheLastSignal.Entities.Drone
             if (IsLocalDriver)
             {
                 currentOperator.transform.position = pilotAnchorPosition;
-                if (currentOperator.TryGetComponent(out Rigidbody2D pilotRb))
+                if (currentOperatorRb == null && currentOperator != null)
                 {
-                    pilotRb.position = pilotAnchorPosition;
-                    pilotRb.linearVelocity = Vector2.zero;
+                    currentOperator.TryGetComponent(out currentOperatorRb);
+                }
+                if (currentOperatorRb != null)
+                {
+                    currentOperatorRb.position = pilotAnchorPosition;
+                    currentOperatorRb.linearVelocity = Vector2.zero;
                 }
             }
 
@@ -975,8 +1092,10 @@ namespace TheLastSignal.Entities.Drone
             {
                 netIsActive.Value = false;
                 netIsReturningToDock.Value = true;
+                netOperatorClientId.Value = ulong.MaxValue;
             }
             rthStuckTimer = 0f;
+            rthGlobalStuckTimer = 0f;
             rthLastPosition = currentPos;
 
             if (rb != null)
@@ -1037,17 +1156,22 @@ namespace TheLastSignal.Entities.Drone
                 return;
             }
 
-            // 2. Intelligent String-Pulling Shortcut: Direct Line of Sight to Dock
+            // 2. Intelligent String-Pulling Shortcut (throttled to ~5 Hz during RTH)
             bool directToDock = false;
-            Vector2 toDock = dockAnchorPosition - currentPos;
-            float dockDist = toDock.magnitude;
-            if (dockDist > 0.05f)
+            bool shouldEvaluateShortcuts = Time.fixedTime >= nextRthShortcutCheckTime;
+            if (shouldEvaluateShortcuts)
             {
-                RaycastHit2D hit = Physics2D.CircleCast(currentPos, 0.12f, toDock.normalized, dockDist, obstacleLayers);
-                if (hit.collider == null)
+                nextRthShortcutCheckTime = Time.fixedTime + 0.2f;
+                Vector2 toDock = dockAnchorPosition - currentPos;
+                float dockDist = toDock.magnitude;
+                if (dockDist > 0.05f)
                 {
-                    directToDock = true;
-                    flightPathWaypoints.Clear();
+                    RaycastHit2D hit = Physics2D.CircleCast(currentPos, 0.12f, toDock.normalized, dockDist, obstacleLayers);
+                    if (hit.collider == null)
+                    {
+                        directToDock = true;
+                        flightPathWaypoints.Clear();
+                    }
                 }
             }
 
@@ -1059,23 +1183,26 @@ namespace TheLastSignal.Entities.Drone
             }
             else
             {
-                // Scan from 0 (earliest / closest to dock) up to current to find furthest visible shortcut
-                for (int i = 0; i < flightPathWaypoints.Count; i++)
+                if (shouldEvaluateShortcuts)
                 {
-                    Vector2 wp = flightPathWaypoints[i];
-                    Vector2 toWp = wp - currentPos;
-                    float wpDist = toWp.magnitude;
-                    if (wpDist < 0.1f) continue;
-
-                    RaycastHit2D hit = Physics2D.CircleCast(currentPos, 0.12f, toWp.normalized, wpDist, obstacleLayers);
-                    if (hit.collider == null)
+                    // Scan from 0 (earliest / closest to dock) up to current to find furthest visible shortcut
+                    for (int i = 0; i < flightPathWaypoints.Count; i++)
                     {
-                        // Direct line of sight to waypoint i found! Prune all waypoints after i
-                        if (flightPathWaypoints.Count > i + 1)
+                        Vector2 wp = flightPathWaypoints[i];
+                        Vector2 toWp = wp - currentPos;
+                        float wpDist = toWp.magnitude;
+                        if (wpDist < 0.1f) continue;
+
+                        RaycastHit2D hit = Physics2D.CircleCast(currentPos, 0.12f, toWp.normalized, wpDist, obstacleLayers);
+                        if (hit.collider == null)
                         {
-                            flightPathWaypoints.RemoveRange(i + 1, flightPathWaypoints.Count - (i + 1));
+                            // Direct line of sight to waypoint i found! Prune all waypoints after i
+                            if (flightPathWaypoints.Count > i + 1)
+                            {
+                                flightPathWaypoints.RemoveRange(i + 1, flightPathWaypoints.Count - (i + 1));
+                            }
+                            break;
                         }
-                        break;
                     }
                 }
 
@@ -1092,10 +1219,16 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
-            // 5. Anti-Stuck Detection: if drone stopped making progress for > 0.25s
+            // 5. Anti-Stuck Detection: if drone stopped making progress for > 0.25s (and hard fallback after 5s)
             if ((currentPos - rthLastPosition).sqrMagnitude < 0.002f)
             {
                 rthStuckTimer += Time.fixedDeltaTime;
+                rthGlobalStuckTimer += Time.fixedDeltaTime;
+                if (rthGlobalStuckTimer > 5.0f)
+                {
+                    FinishDocking();
+                    return;
+                }
                 if (rthStuckTimer > 0.25f)
                 {
                     rthStuckTimer = 0f;
@@ -1108,6 +1241,7 @@ namespace TheLastSignal.Entities.Drone
             else
             {
                 rthStuckTimer = 0f;
+                rthGlobalStuckTimer = 0f;
             }
             rthLastPosition = currentPos;
 
@@ -1184,7 +1318,7 @@ namespace TheLastSignal.Entities.Drone
         private void UpdateSpotlightAim()
         {
             Mouse mouse = Mouse.current;
-            UnityEngine.Camera cam = UnityEngine.Camera.main;
+            UnityEngine.Camera cam = cachedMainCam != null ? cachedMainCam : (cachedMainCam = UnityEngine.Camera.main);
             float targetAngle = aimAngleDegrees;
 
             if (mouse != null && cam != null)
@@ -1219,12 +1353,20 @@ namespace TheLastSignal.Entities.Drone
 
         private void UpdateCameraLookahead()
         {
-            UnityEngine.Camera mainCam = UnityEngine.Camera.main;
-            if (mainCam != null && mainCam.TryGetComponent(out CameraFollow camFollow))
+            UnityEngine.Camera mainCam = cachedMainCam != null ? cachedMainCam : (cachedMainCam = UnityEngine.Camera.main);
+            if (mainCam != null)
             {
-                Vector2 aimDir = new Vector2(Mathf.Cos(aimAngleDegrees * Mathf.Deg2Rad), Mathf.Sin(aimAngleDegrees * Mathf.Deg2Rad));
-                Vector2 lookahead = (aimDir * 1.6f) + (currentVelocity * 0.35f);
-                camFollow.SetLookaheadOffset(lookahead, 0.30f);
+                if (cachedCameraFollow == null)
+                {
+                    mainCam.TryGetComponent(out cachedCameraFollow);
+                }
+                if (cachedCameraFollow != null)
+                {
+                    CameraFollow camFollow = cachedCameraFollow;
+                    Vector2 aimDir = new Vector2(Mathf.Cos(aimAngleDegrees * Mathf.Deg2Rad), Mathf.Sin(aimAngleDegrees * Mathf.Deg2Rad));
+                    Vector2 lookahead = (aimDir * 1.6f) + (currentVelocity * 0.35f);
+                    camFollow.SetLookaheadOffset(lookahead, 0.30f);
+                }
             }
         }
 
@@ -1335,6 +1477,9 @@ namespace TheLastSignal.Entities.Drone
                     if (dist <= radarRadius)
                     {
                         bool isHunter = pCtrl.IsMonster || pCtrl.SlotIndex == 3;
+                        string allyTag = pCtrl.TryGetComponent(out PlayerRole allyRole)
+                            ? GameLocalization.LocalizeRole(allyRole.Role)
+                            : $"P{Mathf.Max(0, pCtrl.SlotIndex) + 1}";
                         detectedEntities.Add(new RadarPingData
                         {
                             WorldPosition = targetPos,
@@ -1343,7 +1488,7 @@ namespace TheLastSignal.Entities.Drone
                             IsHostile = isHunter,
                             EntityName = isHunter
                                 ? TheLastSignal.Core.GameLocalization.Text("THE SHADE [MỐI ĐE DỌA]", "THE SHADE [THREAT]")
-                                : TheLastSignal.Core.GameLocalization.Text($"PHI HÀNH ĐOÀN ({pCtrl.name})", $"SURVIVOR ({pCtrl.name})")
+                                : TheLastSignal.Core.GameLocalization.Text($"PHI HÀNH ĐOÀN ({allyTag})", $"CREW ({allyTag})")
                         });
                     }
                 }
@@ -1371,11 +1516,11 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
-            // 2. Physics overlap for any standalone monsters or objects
-            Collider2D[] colliders = Physics2D.OverlapCircleAll(dronePos, radarRadius);
-            for (int i = 0; i < colliders.Length; i++)
+            // 2. Physics overlap for any standalone monsters (NonAlloc)
+            int hitCount = Physics2D.OverlapCircle(dronePos, radarRadius, radarFilter, radarOverlapBuffer);
+            for (int i = 0; i < hitCount; i++)
             {
-                Collider2D col = colliders[i];
+                Collider2D col = radarOverlapBuffer[i];
                 if (col == null || col.gameObject == gameObject) continue;
                 if (currentOperator != null && (col.gameObject == currentOperator.gameObject || col.transform.IsChildOf(currentOperator.transform))) continue;
 
@@ -1450,7 +1595,7 @@ namespace TheLastSignal.Entities.Drone
             }
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone, Delivery = RpcDelivery.Unreliable)]
         private void RequestSyncDroneStateRpc(Vector2 pos, float aimAngle, float battery, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
@@ -1460,6 +1605,17 @@ namespace TheLastSignal.Entities.Drone
 
             netPosition.Value = pos;
             netAimAngle.Value = aimAngle;
+
+            // Record authoritative return breadcrumbs on server while remote client pilots
+            if (flightPathWaypoints.Count == 0)
+            {
+                flightPathWaypoints.Add(dockAnchorPosition);
+                flightPathWaypoints.Add(pos);
+            }
+            else if ((pos - flightPathWaypoints[flightPathWaypoints.Count - 1]).sqrMagnitude >= (WAYPOINT_SPACING * WAYPOINT_SPACING))
+            {
+                flightPathWaypoints.Add(pos);
+            }
 
             // Preserve server-authoritative ability battery deductions (UV flash / door override) against stale client snapshots
             if (Time.unscaledTime - lastServerBatteryDeductTime >= 0.35f)
@@ -1555,10 +1711,10 @@ namespace TheLastSignal.Entities.Drone
                 float angle = Vector2.Angle(aimDir, toTarget / dist);
                 if (angle > flashBurstHalfAngle) return false;
 
-                RaycastHit2D[] hits = Physics2D.LinecastAll(origin, worldPos, obstacleLayers);
-                for (int i = 0; i < hits.Length; i++)
+                int hitCount = Physics2D.Linecast(origin, worldPos, flashConeObstacleFilter, flashLinecastBuffer);
+                for (int i = 0; i < hitCount; i++)
                 {
-                    Collider2D col = hits[i].collider;
+                    Collider2D col = flashLinecastBuffer[i].collider;
                     if (col == null || col.isTrigger || col.gameObject == gameObject) continue;
                     if (col.GetComponent<PlayerController>() != null || col.GetComponentInParent<PlayerController>() != null) continue;
 
@@ -1631,7 +1787,7 @@ namespace TheLastSignal.Entities.Drone
             if (CurrentBattery < flashBurstCost)
             {
                 OnDroneStatusAlert?.Invoke(GameLocalization.Text(
-                    $"THIẾU PIN ĐỂ BẬT ĐÈN UV (CẦN {flashBurstCost:0} PIN)",
+                    $"KHÔNG ĐỦ PIN BẬT ĐÈN UV (CẦN {flashBurstCost:0})",
                     $"INSUFFICIENT BATTERY FOR UV FLASH ({flashBurstCost:0} REQ)"));
                 if (TryGetComponent(out DroneView deniedView)) deniedView.PlayAccessDeniedSFX();
                 return false;
@@ -1730,7 +1886,7 @@ namespace TheLastSignal.Entities.Drone
             if (CurrentBattery < doorOverrideCost)
             {
                 OnDroneStatusAlert?.Invoke(GameLocalization.Text(
-                    $"THIẾU PIN ĐỂ ĐÓNG/MỞ CỬA (CẦN {doorOverrideCost:0} PIN)",
+                    $"KHÔNG ĐỦ PIN ĐÓNG/MỞ CỬA (CẦN {doorOverrideCost:0})",
                     $"INSUFFICIENT BATTERY FOR DOOR OVERRIDE ({doorOverrideCost:0} REQ)"));
                 if (TryGetComponent(out DroneView deniedView)) deniedView.PlayAccessDeniedSFX();
                 return false;
@@ -1759,14 +1915,15 @@ namespace TheLastSignal.Entities.Drone
             currentBattery = Mathf.Max(0f, available - doorOverrideCost);
             lastServerBatteryDeductTime = Time.unscaledTime;
 
+            string doorKey = string.IsNullOrEmpty(targetDoor.DoorName) ? targetDoor.DisplayName : targetDoor.DoorName;
             if (IsNetworkSessionActive && IsServer && IsSpawned)
             {
                 netBattery.Value = currentBattery;
-                NotifyDoorOverrideClientRpc(targetDoor.DisplayName, targetDoor.IsOpen);
+                NotifyDoorOverrideClientRpc(doorKey, targetDoor.IsOpen);
             }
             else
             {
-                PlayDoorOverrideEffects(targetDoor.DisplayName, targetDoor.IsOpen);
+                PlayDoorOverrideEffects(doorKey, targetDoor.IsOpen);
             }
 
             OnBatteryChanged?.Invoke(currentBattery);

@@ -57,7 +57,6 @@ Shader "Universal Render Pipeline/2D/Sprite-Lit-PixelSmooth"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
-            float4 _MainTex_TexelSize;
             UNITY_TEXTURE_STREAMING_DEBUG_VARS_FOR_TEX(_MainTex);
 
             TEXTURE2D(_MaskTex);
@@ -69,6 +68,7 @@ Shader "Universal Render Pipeline/2D/Sprite-Lit-PixelSmooth"
             // NOTE: Do not ifdef the properties here as SRP batcher can not handle different layouts.
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
+                float4 _MainTex_TexelSize;
             CBUFFER_END
 
             Varyings LitVertex(Attributes input)
@@ -107,8 +107,8 @@ Shader "Universal Render Pipeline/2D/Sprite-Lit-PixelSmooth"
             {
                 float2 smoothUV = SmoothPointUV(input.uv, _MainTex_TexelSize);
                 const half4 main = input.color * SAMPLE_TEXTURE2D(_MainTex, sampler_LinearClamp, smoothUV);
-                const half4 mask = SAMPLE_TEXTURE2D(_MaskTex, sampler_LinearClamp, smoothUV);
-                const half3 normalTS = UnpackNormal(SAMPLE_TEXTURE2D(_NormalMap, sampler_LinearClamp, smoothUV));
+                const half4 mask = half4(1, 1, 1, 1);
+                const half3 normalTS = half3(0, 0, 1);
 
                 SurfaceData2D surfaceData;
                 InputData2D inputData;
@@ -158,7 +158,6 @@ Shader "Universal Render Pipeline/2D/Sprite-Lit-PixelSmooth"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
-            float4 _MainTex_TexelSize;
             UNITY_TEXTURE_STREAMING_DEBUG_VARS_FOR_TEX(_MainTex);
 
             TEXTURE2D(_NormalMap);
@@ -167,6 +166,7 @@ Shader "Universal Render Pipeline/2D/Sprite-Lit-PixelSmooth"
             // NOTE: Do not ifdef the properties here as SRP batcher can not handle different layouts.
             CBUFFER_START( UnityPerMaterial )
                 half4 _Color;
+                float4 _MainTex_TexelSize;
             CBUFFER_END
 
             Varyings NormalsRenderingVertex(Attributes input)
@@ -243,11 +243,10 @@ Shader "Universal Render Pipeline/2D/Sprite-Lit-PixelSmooth"
             #pragma multi_compile_instancing
             #pragma multi_compile _ DEBUG_DISPLAY SKINNED_SPRITE
 
-            float4 _MainTex_TexelSize;
-
             // NOTE: Do not ifdef the properties here as SRP batcher can not handle different layouts.
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
+                float4 _MainTex_TexelSize;
             CBUFFER_END
 
             Varyings UnlitVertex(Attributes input)

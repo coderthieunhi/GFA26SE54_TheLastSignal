@@ -244,19 +244,15 @@ namespace TheLastSignal.Entities.Environment.Interactables
         {
             if (CurrentState == SafeLightJunctionState.Inactive)
             {
-                if (string.IsNullOrEmpty(interactionPromptText) || interactionPromptText == "[E] Activate Safe-Light Junction")
-                {
-                    return TheLastSignal.Core.GameLocalization.Text(
-                        "[E] Kích Hoạt Đèn An Toàn",
-                        "[E] Activate Safe-Light Junction");
-                }
-                if (interactionPromptText == "[E] Bật Đèn Khẩn Cấp (5s)")
+                if (!string.IsNullOrEmpty(interactionPromptText) && interactionPromptText.Contains("Khẩn"))
                 {
                     return TheLastSignal.Core.GameLocalization.Text(
                         "[E] Bật Đèn Khẩn Cấp (5s)",
                         "[E] Activate Emergency Light (5s)");
                 }
-                return interactionPromptText;
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "[E] Kích Hoạt Đèn An Toàn",
+                    "[E] Activate Safe-Light Junction");
             }
             else if (CurrentState == SafeLightJunctionState.Active && activeDuration > 0)
             {
@@ -269,7 +265,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
             {
                 int sec = Mathf.CeilToInt(RemainingTime);
                 return TheLastSignal.Core.GameLocalization.Text(
-                    $"CẢNH BÁO: Sập Nguồn sau {sec}s!",
+                    $"CẢNH BÁO: Đèn sắp tắt sau {sec}s!",
                     $"WARNING: Power Failure in {sec}s!");
             }
             else if (CurrentState == SafeLightJunctionState.Cooldown)
@@ -411,29 +407,25 @@ namespace TheLastSignal.Entities.Environment.Interactables
             {
                 if (activeDuration > 0)
                 {
-                    float currentTimer = IsSpawned ? networkTimer.Value : localTimer;
-                    currentTimer -= Time.deltaTime;
-                    if (!IsSpawned)
+                    localTimer = Mathf.Max(0f, localTimer - Time.deltaTime);
+                    if (IsSpawned)
                     {
-                        localTimer = Mathf.Max(0f, currentTimer);
-                    }
-                    else
-                    {
-                        localTimer = Mathf.Max(0f, currentTimer);
-                        if (localTimer <= 0f || (networkTimer.Value - localTimer) >= 0.25f || CurrentState == SafeLightJunctionState.Brownout)
+                        if (localTimer <= 0f ||
+                            Mathf.Abs(networkTimer.Value - localTimer) >= 0.25f ||
+                            CurrentState == SafeLightJunctionState.Brownout)
                         {
                             networkTimer.Value = localTimer;
                         }
                     }
 
                     // Transition to Brownout when remaining time drops below brownoutDuration
-                    if (CurrentState == SafeLightJunctionState.Active && currentTimer <= brownoutDuration && currentTimer > 0f)
+                    if (CurrentState == SafeLightJunctionState.Active && localTimer <= brownoutDuration && localTimer > 0f)
                     {
                         if (IsSpawned && IsServer) networkState.Value = SafeLightJunctionState.Brownout;
                         else if (!IsSpawned) SetLocalState(SafeLightJunctionState.Brownout);
                     }
 
-                    if (currentTimer <= 0f)
+                    if (localTimer <= 0f)
                     {
                         DeactivateDevice();
                     }
@@ -448,19 +440,17 @@ namespace TheLastSignal.Entities.Environment.Interactables
             }
             else if (CurrentState == SafeLightJunctionState.Cooldown)
             {
-                float currentTimer = IsSpawned ? networkTimer.Value : localTimer;
-                currentTimer -= Time.deltaTime;
-                localTimer = Mathf.Max(0f, currentTimer);
+                localTimer = Mathf.Max(0f, localTimer - Time.deltaTime);
 
                 if (IsSpawned)
                 {
-                    if (localTimer <= 0f || (networkTimer.Value - localTimer) >= 0.25f)
+                    if (localTimer <= 0f || Mathf.Abs(networkTimer.Value - localTimer) >= 0.25f)
                     {
                         networkTimer.Value = localTimer;
                     }
                 }
 
-                if (currentTimer <= 0f)
+                if (localTimer <= 0f)
                 {
                     if (IsSpawned && IsServer) networkState.Value = SafeLightJunctionState.Inactive;
                     else if (!IsSpawned) SetLocalState(SafeLightJunctionState.Inactive);
@@ -506,6 +496,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
             networkState.Value = SafeLightJunctionState.Activating;
             yield return new WaitForSeconds(activationTransitionDuration);
 
+            localTimer = activeDuration;
             networkState.Value = SafeLightJunctionState.Active;
             networkTimer.Value = activeDuration;
             activationCoroutine = null;
@@ -531,6 +522,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
         {
             if (cooldownDuration > 0f)
             {
+                localTimer = cooldownDuration;
                 if (IsSpawned && IsServer)
                 {
                     networkState.Value = SafeLightJunctionState.Cooldown;
@@ -538,12 +530,12 @@ namespace TheLastSignal.Entities.Environment.Interactables
                 }
                 else if (!IsSpawned)
                 {
-                    localTimer = cooldownDuration;
                     SetLocalState(SafeLightJunctionState.Cooldown);
                 }
             }
             else
             {
+                localTimer = 0f;
                 if (IsSpawned && IsServer)
                 {
                     networkState.Value = SafeLightJunctionState.Inactive;

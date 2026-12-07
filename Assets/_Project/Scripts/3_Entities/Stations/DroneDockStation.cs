@@ -100,7 +100,7 @@ namespace TheLastSignal.Entities.Stations
             if (dockLight != null)
             {
                 bool isDroneDocked = drone != null && Vector2.Distance(drone.transform.position, transform.position) < 0.8f;
-                bool isCharging = isDroneDocked && drone.CurrentBattery < 99.5f;
+                bool isCharging = isDroneDocked && drone.CurrentBattery < (drone.MaxBattery - 0.5f);
 
                 float currentPulseSpeed = isCharging ? 3.5f : pulseSpeed;
                 float currentMin = isCharging ? 0.5f : minIntensity;

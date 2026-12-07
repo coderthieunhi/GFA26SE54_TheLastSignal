@@ -341,6 +341,11 @@ namespace TheLastSignal.Entities.Environment
             return true;
         }
 
+        public void CancelPendingClientStepCallback()
+        {
+            pendingClientStepCallback = null;
+        }
+
         public void AdvanceRepairStepAsync(PlayerController player, System.Action<bool, int, bool> onOutcome)
         {
             if (!IsSpawned || IsServer)
@@ -418,14 +423,14 @@ namespace TheLastSignal.Entities.Environment
             ulong sender = rpcParams.Receive.SenderClientId;
             if ((GameManager.Instance != null && !GameManager.Instance.IsPlaying) || IsCompleted || !IsActiveForMatch)
             {
-                SendLockDenied(sender, "Station unavailable.");
+                SendLockDenied(sender, "unavailable");
                 return;
             }
 
             if (!TryGetValidatedSender(sender, out _))
             {
                 Debug.LogWarning($"[StationRepair] Server rejected ClaimLockRpc from client {sender} on '{taskLocation.StationDisplayName}'.");
-                SendLockDenied(sender, "Out of range or ineligible.");
+                SendLockDenied(sender, "out_of_range");
                 return;
             }
 
@@ -436,7 +441,7 @@ namespace TheLastSignal.Entities.Environment
             }
             else
             {
-                SendLockDenied(sender, "Station is currently in use by another survivor.");
+                SendLockDenied(sender, "occupied");
             }
         }
 
@@ -648,7 +653,8 @@ namespace TheLastSignal.Entities.Environment
         private void RequestRepairRpc(RpcParams rpcParams = default)
         {
             ulong senderId = rpcParams.Receive.SenderClientId;
-            if (IsCompleted || !IsActiveForMatch) return;
+            if ((GameManager.Instance != null && !GameManager.Instance.IsPlaying) || IsCompleted || !IsActiveForMatch) return;
+            if (activeRepairerClientId.Value != ulong.MaxValue && activeRepairerClientId.Value != senderId) return;
 
             if (!TryGetValidatedSender(senderId, out PlayerController requester))
             {

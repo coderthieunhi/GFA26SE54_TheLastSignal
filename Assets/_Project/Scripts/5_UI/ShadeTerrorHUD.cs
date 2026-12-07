@@ -56,6 +56,9 @@ namespace TheLastSignal.UI
         private float dubCountdown;
         private float visualPulse;
         private bool wasEvacuatingLastFrame;
+        private float lastEdgeAlpha = -1f;
+        private PlayerController cachedLocalPlayer;
+        private PlayerHealth cachedLocalHealth;
 
         public static ShadeTerrorHUD GetOrCreate()
         {
@@ -139,7 +142,12 @@ namespace TheLastSignal.UI
             bool isEvacuating = GameManager.Instance != null && GameManager.Instance.IsEvacuating;
 
             PlayerController local = PlayerController.Local;
-            PlayerHealth localHealth = local != null ? local.GetComponent<PlayerHealth>() : null;
+            if (cachedLocalPlayer != local)
+            {
+                cachedLocalPlayer = local;
+                cachedLocalHealth = local != null ? local.GetComponent<PlayerHealth>() : null;
+            }
+            PlayerHealth localHealth = cachedLocalHealth;
 
             bool isMatchActive =
                 local != null &&
@@ -245,8 +253,8 @@ namespace TheLastSignal.UI
 
             HUDManager.ShowToast(
                 TheLastSignal.Core.GameLocalization.Text(
-                    "[!] CẢNH BÁO SƠ TÁN: CỬA THOÁT HIỂM ĐÃ MỞ! HÃY CHẠY TỚI LỐI THOÁT NGAY!",
-                    "[!] EVACUATION ALERT: EXITS UNLOCKED! RUN TO BEDROOM EXIT NOW!"),
+                    "[!] CẢNH BÁO SƠ TÁN: LỐI THOÁT ĐÃ MỞ! CHẠY VỀ PHÒNG AN TOÀN NGAY!",
+                    "[!] EVACUATION ALERT: EXITS UNLOCKED! RUN TO SAFE ROOM EXIT NOW!"),
                 new Color(0.28f, 1.0f, 0.55f),
                 5.2f);
         }
@@ -384,7 +392,11 @@ namespace TheLastSignal.UI
 
         private void SetEdgeAlpha(float alpha)
         {
-            Color c = new Color(0.80f, 0.04f, 0.06f, Mathf.Clamp01(alpha));
+            float clamped = Mathf.Clamp01(alpha);
+            if (Mathf.Approximately(lastEdgeAlpha, clamped)) return;
+            lastEdgeAlpha = clamped;
+
+            Color c = new Color(0.80f, 0.04f, 0.06f, clamped);
             if (topEdge != null) topEdge.color = c;
             if (bottomEdge != null) bottomEdge.color = c;
             if (leftEdge != null) leftEdge.color = c;

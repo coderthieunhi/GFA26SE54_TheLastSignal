@@ -117,7 +117,7 @@ namespace TheLastSignal.Core.Backend
         private bool RequireLoggedIn()
         {
             if (AuthSession.IsLoggedIn) return true;
-            OnError?.Invoke("Vui lòng đăng nhập trước khi tạo hoặc vào phòng.");
+            OnError?.Invoke(GameLocalization.Text("Vui lòng đăng nhập để tạo hoặc tham gia phòng.", "Please sign in before creating or joining a room."));
             return false;
         }
 
@@ -130,7 +130,7 @@ namespace TheLastSignal.Core.Backend
 
             if (string.IsNullOrWhiteSpace(displayName))
             {
-                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên người chơi.", "Please enter a player name."));
+                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên hiển thị.", "Please enter a display name."));
                 return false;
             }
 
@@ -158,7 +158,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[RoomManager] Lỗi hệ thống khi tạo phòng: {ex.Message}");
-                OnError?.Invoke(GameLocalization.Text($"Lỗi bất ngờ: {ex.Message}", $"Unexpected error: {ex.Message}"));
+                OnError?.Invoke(GameLocalization.Text("Không thể tạo phòng. Vui lòng thử lại.", "Could not create room. Please try again."));
                 return false;
             }
         }
@@ -172,7 +172,7 @@ namespace TheLastSignal.Core.Backend
 
             if (string.IsNullOrWhiteSpace(displayName))
             {
-                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên người chơi.", "Please enter a player name."));
+                OnError?.Invoke(GameLocalization.Text("Vui lòng nhập tên hiển thị.", "Please enter a display name."));
                 return false;
             }
 
@@ -208,7 +208,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[RoomManager] Lỗi khi tham gia phòng: {ex.Message}");
-                OnError?.Invoke(GameLocalization.Text($"Lỗi kết nối: {ex.Message}", $"Connection error: {ex.Message}"));
+                OnError?.Invoke(GameLocalization.Text("Không thể tham gia phòng. Vui lòng kiểm tra kết nối.", "Could not join room. Please check your connection."));
                 return false;
             }
         }
@@ -229,6 +229,12 @@ namespace TheLastSignal.Core.Backend
                 RoomDto room = await apiClient.GetRoomAsync(roomCode);
 
                 CurrentRoom = room;
+                PlayerDto matchedSelf = room?.players != null
+                    ? room.players.Find(x => string.Equals(x.playerId, LocalPlayerId, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                LocalDisplayName = matchedSelf != null && !string.IsNullOrWhiteSpace(matchedSelf.displayName)
+                    ? matchedSelf.displayName.Trim()
+                    : (!string.IsNullOrWhiteSpace(AuthSession.Username) ? AuthSession.Username : LocalDisplayName);
                 isStartingMatch = false;
 
                 Debug.Log($"[RoomManager] Đã vào phòng ghép trận {roomCode} thành công!");
@@ -246,7 +252,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[RoomManager] Lỗi hệ thống khi vào phòng ghép trận: {ex.Message}");
-                OnError?.Invoke($"Lỗi bất ngờ: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể vào phòng ghép trận. Vui lòng thử lại.", "Could not enter matched room. Please try again."));
                 return false;
             }
         }
@@ -278,7 +284,8 @@ namespace TheLastSignal.Core.Backend
             }
             catch (Exception ex)
             {
-                OnError?.Invoke(GameLocalization.Text($"Không thể cập nhật trạng thái sẵn sàng: {ex.Message}", $"Could not update ready state: {ex.Message}"));
+                Debug.LogWarning($"[RoomManager] Không thể cập nhật trạng thái sẵn sàng: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể cập nhật trạng thái sẵn sàng. Vui lòng thử lại.", "Could not update ready state. Please try again."));
                 return false;
             }
         }
@@ -319,7 +326,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!IsInRoom || !IsHost)
             {
-                OnError?.Invoke("Chỉ có Chủ phòng mới có quyền Kick người chơi.");
+                OnError?.Invoke(GameLocalization.Text("Chỉ chủ phòng mới có quyền mời người chơi khỏi phòng.", "Only the host can remove players from the room."));
                 return false;
             }
 
@@ -335,6 +342,12 @@ namespace TheLastSignal.Core.Backend
                 OnError?.Invoke(ex.Message);
                 return false;
             }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[RoomManager] KickPlayerAsync error: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể thực hiện thao tác này. Vui lòng thử lại.", "Could not remove player. Please try again."));
+                return false;
+            }
         }
 
         /// <summary>
@@ -344,7 +357,7 @@ namespace TheLastSignal.Core.Backend
         {
             if (!IsInRoom || !IsHost)
             {
-                OnError?.Invoke(GameLocalization.Text("Chỉ có Chủ phòng mới có quyền Bắt đầu trận đấu.", "Only the Room Host can start the match."));
+                OnError?.Invoke(GameLocalization.Text("Chỉ chủ phòng mới có thể bắt đầu trận đấu.", "Only the host can start the match."));
                 return false;
             }
 
@@ -376,7 +389,8 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 isStartingMatch = false;
-                OnError?.Invoke(GameLocalization.Text($"Không thể khởi động trận đấu: {ex.Message}", $"Could not start match: {ex.Message}"));
+                Debug.LogWarning($"[RoomManager] StartRoomAsync error: {ex.Message}");
+                OnError?.Invoke(GameLocalization.Text("Không thể bắt đầu trận đấu. Vui lòng thử lại.", "Could not start match. Please try again."));
                 return false;
             }
         }
@@ -444,7 +458,7 @@ namespace TheLastSignal.Core.Backend
                     Debug.LogWarning("[RoomManager] Phòng đã bị đóng bởi máy chủ.");
                     StopPolling();
                     CurrentRoom = null;
-                    OnError?.Invoke(GameLocalization.Text("Phòng đã bị đóng hoặc Host đã giải tán phòng.", "Room was closed or disbanded by the Host."));
+                    OnError?.Invoke(GameLocalization.Text("Phòng đã đóng hoặc chủ phòng đã giải tán phòng.", "The room was closed or disbanded by the host."));
                     OnRoomLeft?.Invoke();
                     yield break;
                 }
@@ -469,7 +483,7 @@ namespace TheLastSignal.Core.Backend
                     StopPolling();
                     CurrentRoom = null;
                     LocalPlayerId = null;
-                    OnError?.Invoke("Bạn đã bị kick khỏi phòng bởi Chủ phòng.");
+                    OnError?.Invoke(GameLocalization.Text("Chủ phòng đã mời bạn rời khỏi phòng.", "You were removed from the room by the host."));
                     OnRoomLeft?.Invoke();
                     yield break;
                 }

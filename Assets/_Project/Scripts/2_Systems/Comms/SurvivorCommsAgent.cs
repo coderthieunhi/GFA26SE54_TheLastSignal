@@ -222,8 +222,8 @@ namespace TheLastSignal.Systems.Comms
                 else if (IsPlayerIncapacitated)
                 {
                     TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
-                        "MẤT TÍN HIỆU // KHÔNG THỂ NÓI KHI ĐANG GỤC NGÃ",
-                        "SIGNAL LOST // CANNOT SPEAK WHILE DOWNED"));
+                        "MẤT TÍN HIỆU // KHÔNG THỂ LIÊN LẠC LÚC NÀY",
+                        "SIGNAL LOST // COMMS UNAVAILABLE"));
                 }
             }
             wasPttPressedLastFrame = pttKeyPressed;
@@ -277,8 +277,8 @@ namespace TheLastSignal.Systems.Comms
             if (IsPlayerIncapacitated)
             {
                 TriggerCommsBlockedFeedback(TheLastSignal.Core.GameLocalization.Text(
-                    "MẤT TÍN HIỆU // KHÔNG THỂ CHAT KHI ĐANG GỤC NGÃ",
-                    "SIGNAL LOST // CANNOT CHAT WHILE DOWNED"));
+                    "MẤT TÍN HIỆU // KHÔNG THỂ LIÊN LẠC LÚC NÀY",
+                    "SIGNAL LOST // COMMS UNAVAILABLE"));
                 return;
             }
 
@@ -296,9 +296,9 @@ namespace TheLastSignal.Systems.Comms
             else
             {
                 // Single-player / offline delivery
-                string senderName = GetFormattedSenderName();
+                string senderTag = GetCanonicalSenderTag();
                 int slot = playerController != null ? playerController.SlotIndex : 0;
-                OnGlobalChatMessageReceived?.Invoke(senderName, cleanMsg, slot);
+                OnGlobalChatMessageReceived?.Invoke(senderTag, cleanMsg, slot);
             }
         }
 
@@ -324,7 +324,7 @@ namespace TheLastSignal.Systems.Comms
                 cleanMsg = cleanMsg.Substring(0, 120);
             }
 
-            string senderName = GetFormattedSenderName();
+            string senderTag = GetCanonicalSenderTag();
             int slot = playerController != null ? playerController.SlotIndex : 0;
 
             // Hidden Information (Rule 5): Filter recipients so The Shade client NEVER receives human radio comms
@@ -345,7 +345,7 @@ namespace TheLastSignal.Systems.Comms
                 }
             };
 
-            ReceiveChatMessageClientRpc(senderName, cleanMsg, slot, targetParams);
+            ReceiveChatMessageClientRpc(senderTag, cleanMsg, slot, targetParams);
         }
 
         [ClientRpc]
@@ -369,7 +369,7 @@ namespace TheLastSignal.Systems.Comms
                 return idx switch
                 {
                     0 => GameLocalization.Text("Ta nghe tiếng bước chân...", "I hear footsteps..."),
-                    1 => GameLocalization.Text("Pin đèn sắp hết chưa?", "Running low on battery?"),
+                    1 => GameLocalization.Text("Ánh đèn đó không cứu được ngươi đâu...", "That light won't save you..."),
                     2 => GameLocalization.Text("Đừng quay đầu lại.", "Don't look behind you."),
                     3 => GameLocalization.Text("Chạy nhanh lên.", "Run faster."),
                     _ => GameLocalization.Text("Bóng tối đang chờ ngươi...", "The darkness is waiting...")
@@ -394,8 +394,8 @@ namespace TheLastSignal.Systems.Comms
             if (IsPlayerIncapacitated)
             {
                 TriggerCommsBlockedFeedback(GameLocalization.Text(
-                    "ĐANG GỤC NGÃ // KHÔNG THỂ TRÊU CHỌC",
-                    "DOWNED // CANNOT TAUNT"));
+                    "MẤT TÍN HIỆU // KHÔNG THỂ KHIÊU KHÍCH LÚC NÀY",
+                    "SIGNAL LOST // CANNOT TAUNT NOW"));
                 return;
             }
 
@@ -403,8 +403,8 @@ namespace TheLastSignal.Systems.Comms
             if (cd > 0.05f)
             {
                 TriggerCommsBlockedFeedback(GameLocalization.Text(
-                    $"CHỜ HỒI TRÊU CHỌC ({cd:0.0}s)",
-                    $"TAUNT COOLDOWN ({cd:0.0}s)"));
+                    $"Đang hồi khiêu khích ({cd:0.0}s)",
+                    $"Taunt cooldown ({cd:0.0}s)"));
                 return;
             }
 
@@ -503,23 +503,25 @@ namespace TheLastSignal.Systems.Comms
         // RECIPIENT FILTERING HELPERS (RULE 5)
         // =====================================================================
 
+        private readonly List<ulong> cachedSurvivorIds = new List<ulong>(4);
+
         private List<ulong> GetSurvivorClientIds(ulong excludeClientId = ulong.MaxValue)
         {
-            List<ulong> survivors = new List<ulong>();
-            if (NetworkManager.Singleton == null) return survivors;
+            cachedSurvivorIds.Clear();
+            if (NetworkManager.Singleton == null) return cachedSurvivorIds;
 
-            // 1. Check all active PlayerControllers in scene by OwnerClientId
-            PlayerController[] allPlayers = UnityEngine.Object.FindObjectsByType<PlayerController>(UnityEngine.FindObjectsSortMode.None);
-            for (int i = 0; i < allPlayers.Length; i++)
+            // 1. Check active PlayerHealth instances without scene-wide FindObjectsByType
+            var activePlayers = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < activePlayers.Count; i++)
             {
-                PlayerController pc = allPlayers[i];
-                if (pc == null || !pc.IsSpawned) continue;
-                if (pc.IsMonster) continue; // Exclude The Shade!
+                PlayerHealth ph = activePlayers[i];
+                if (ph == null) continue;
+                if (!ph.TryGetComponent(out PlayerController pc) || !pc.IsSpawned || pc.IsMonster) continue;
 
                 ulong ownerId = pc.OwnerClientId;
-                if (ownerId != excludeClientId && !survivors.Contains(ownerId))
+                if (ownerId != excludeClientId && !cachedSurvivorIds.Contains(ownerId))
                 {
-                    survivors.Add(ownerId);
+                    cachedSurvivorIds.Add(ownerId);
                 }
             }
 
@@ -535,13 +537,32 @@ namespace TheLastSignal.Systems.Comms
                     continue;
                 }
 
-                if (!survivors.Contains(c.ClientId))
+                if (!cachedSurvivorIds.Contains(c.ClientId))
                 {
-                    survivors.Add(c.ClientId);
+                    cachedSurvivorIds.Add(c.ClientId);
                 }
             }
 
-            return survivors;
+            return cachedSurvivorIds;
+        }
+
+        public string GetCanonicalSenderTag()
+        {
+            if (playerController != null && playerController.IsMonster) return "ROLE:Shade";
+            if (playerRole != null) return $"ROLE:{playerRole.Role}";
+            return "ROLE:Crew";
+        }
+
+        public static string LocalizeSenderDisplay(string rawSender, int slotIndex)
+        {
+            if (!string.IsNullOrEmpty(rawSender) && rawSender.StartsWith("ROLE:", StringComparison.Ordinal))
+            {
+                string key = rawSender.Substring(5);
+                return $"P{slotIndex + 1} - {GameLocalization.LocalizeRoleKey(key)}";
+            }
+            return string.IsNullOrEmpty(rawSender)
+                ? $"P{slotIndex + 1} - {GameLocalization.LocalizeRoleKey("Crew")}"
+                : rawSender;
         }
 
         public string GetFormattedSenderName()
@@ -557,16 +578,10 @@ namespace TheLastSignal.Systems.Comms
 
             if (playerRole != null)
             {
-                return playerRole.Role switch
-                {
-                    SurvivorRole.Engineer => GameLocalization.Text("Kỹ Sư", "Engineer"),
-                    SurvivorRole.DroneOperator => GameLocalization.Text("Điều Khiển Drone", "Drone Operator"),
-                    SurvivorRole.Logistics => GameLocalization.Text("Hậu Cần", "Logistics Officer"),
-                    _ => GameLocalization.Text("Phi Hành Đoàn", "Survivor")
-                };
+                return GameLocalization.LocalizeRole(playerRole.Role);
             }
 
-            return GameLocalization.Text("Phi Hành Đoàn", "Survivor");
+            return GameLocalization.Text("Phi Hành Đoàn", "Crew");
         }
     }
 }

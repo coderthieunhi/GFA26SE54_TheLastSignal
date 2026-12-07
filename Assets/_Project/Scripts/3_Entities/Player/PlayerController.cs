@@ -45,14 +45,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public static PlayerController Local
         {
-            get
-            {
-                if (_local == null && !IsNetworkSessionActive)
-                {
-                    _local = FindObjectOfType<PlayerController>();
-                }
-                return _local;
-            }
+            get => _local;
             private set => _local = value;
         }
 
@@ -76,6 +69,11 @@ namespace TheLastSignal.Entities.Player
         private Rigidbody2D rb;
         private CapsuleCollider2D capsuleCollider;
         private int effectiveInteractionMask;
+        private ContactFilter2D interactionFilter;
+        private readonly Collider2D[] interactionHitBuffer = new Collider2D[16];
+        private float nextInteractionScanTime;
+        private Collider2D lastCachedReviveCollider;
+        private PlayerHealth cachedReviveTargetHealth;
 
         private Vector2 moveInput;
         private Vector2 currentVelocity;
@@ -86,13 +84,15 @@ namespace TheLastSignal.Entities.Player
         private Vector3 lastRemotePosition;
         private bool isRemoteMoving;
         private PlayerHealth playerHealth;
+        private ShadeStunState shadeStunState;
 
         [SerializeField] private bool isMonster = false;
+        private bool hasMonsterTag = false;
         private float speedMultiplier = 1.0f;
 
         public bool IsMonster
         {
-            get => isMonster || CompareTag("Monster") || slotIndex == 3;
+            get => isMonster || hasMonsterTag || slotIndex == 3;
             set => isMonster = value;
         }
 
@@ -186,7 +186,15 @@ namespace TheLastSignal.Entities.Player
         {
             if (IsOwner || !IsSpawned)
             {
+                TheLastSignal.UI.HUDManager.CloseAllGameplayModals();
                 ResetState(spawnPos);
+                if (TheLastSignal.Core.GameManager.Instance != null &&
+                    TheLastSignal.Core.GameManager.Instance.IsPlaying &&
+                    !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                    !TheLastSignal.UI.PauseMenuUI.IsPaused)
+                {
+                    SetControlEnabled(true);
+                }
             }
         }
 
@@ -264,6 +272,8 @@ namespace TheLastSignal.Entities.Player
             {
                 Local = this;
             }
+            hasMonsterTag = CompareTag("Monster");
+            shadeStunState = GetComponent<ShadeStunState>();
 
             rb = GetComponent<Rigidbody2D>();
             rb.gravityScale = 0f;
@@ -320,6 +330,12 @@ namespace TheLastSignal.Entities.Player
             // (as UpdateInteractionDetection() used to) is a pure per-frame cost with no benefit.
             int extraInteractionMask = LayerMask.GetMask("Interactable", "Default", "Obstacle", "Obstacles");
             effectiveInteractionMask = interactableLayer.value != 0 ? (interactableLayer.value | extraInteractionMask) : extraInteractionMask;
+            interactionFilter = new ContactFilter2D
+            {
+                useTriggers = true,
+                useLayerMask = true,
+                layerMask = effectiveInteractionMask
+            };
 
             if (collisionLayers.value == 0)
             {
@@ -573,7 +589,8 @@ namespace TheLastSignal.Entities.Player
                 flashlight.enabled = !hidden;
             }
 
-            if (TryGetComponent(out PlayerFlashlightView flashlightView))
+            PlayerFlashlightView flashlightView = GetComponentInChildren<PlayerFlashlightView>(true);
+            if (flashlightView != null)
             {
                 flashlightView.enabled = !hidden;
             }
@@ -787,6 +804,25 @@ namespace TheLastSignal.Entities.Player
                 sanityState.ResetSanity();
             }
 
+            if (TryGetComponent(out PlayerStamina stamina))
+            {
+                stamina.ResetForNewMatch();
+            }
+
+            if (TryGetComponent(out LogisticsStunAbility stunAbility))
+            {
+                stunAbility.ResetCooldown();
+            }
+
+            if (TryGetComponent(out PlayerFlashlight pf))
+            {
+                pf.ResetSyncState();
+                if (!IsNetworkSessionActive)
+                {
+                    pf.ServerForceSetEnabled(!IsMonster);
+                }
+            }
+
             if (IsSpawned && IsOwner)
             {
                 if (netIsMoving.Value) netIsMoving.Value = false;
@@ -850,7 +886,12 @@ namespace TheLastSignal.Entities.Player
                 CurrentInteractable = null;
 
                 Keyboard kb = Keyboard.current;
-                if (kb != null && (kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
+                if (kb != null &&
+                    !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                    !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                    !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                    !TheLastSignal.UI.HUDManager.IsEndMatchVisible &&
+                    (kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
                 {
                     UpdateSpectateCamera(advance: true);
                 }
@@ -879,8 +920,17 @@ namespace TheLastSignal.Entities.Player
             }
 
             ReadMovementInput();
-            UpdateInteractionDetection();
-            HandleInteractionInput();
+            bool isStunned = shadeStunState != null && shadeStunState.IsStunned;
+            if (!isMovementLocked && !isStunned)
+            {
+                UpdateInteractionDetection();
+                HandleInteractionInput();
+            }
+            else
+            {
+                CancelActiveReviveChannel();
+                CurrentInteractable = null;
+            }
             UpdateFootstepAudio(Time.deltaTime, true);
 
             if (IsSprinting)
@@ -889,11 +939,16 @@ namespace TheLastSignal.Entities.Player
                 if (sprintNoiseTimer <= 0f)
                 {
                     sprintNoiseTimer = SprintNoiseInterval;
+                    Vector2 noisePos = rb != null ? rb.position : (Vector2)transform.position;
                     TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
-                        rb != null ? rb.position : (Vector2)transform.position,
+                        noisePos,
                         SprintNoiseRadius,
                         true,
                         new Color(0.55f, 0.85f, 1.0f, 0.40f));
+                    if (IsNetworkSessionActive && IsOwner && !IsMonster)
+                    {
+                        RequestSprintNoiseServerRpc(noisePos, SprintNoiseRadius);
+                    }
                 }
             }
             else
@@ -944,14 +999,20 @@ namespace TheLastSignal.Entities.Player
             footstepTimer -= dt;
             if (footstepTimer <= 0f)
             {
-                footstepTimer = sprinting ? 0.27f : 0.40f;
+                footstepTimer = sprinting
+                    ? UnityEngine.Random.Range(0.28f, 0.34f)
+                    : UnityEngine.Random.Range(0.43f, 0.50f);
                 GameAudioDirector.PlayFootstep(transform.position, isLocalPlayer, sprinting);
             }
         }
 
         private void HandleInteractionInput()
         {
-            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping)
+            {
+                CancelActiveReviveChannel();
+                return;
+            }
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
             {
@@ -963,11 +1024,21 @@ namespace TheLastSignal.Entities.Player
             PlayerHealth reviveTarget = null;
             if ((playerHealth == null || playerHealth.IsAlive) && !IsMonster && CurrentInteractable != null)
             {
-                reviveTarget = CurrentInteractable.GetComponent<PlayerHealth>() ?? CurrentInteractable.GetComponentInParent<PlayerHealth>();
+                if (CurrentInteractable != lastCachedReviveCollider)
+                {
+                    lastCachedReviveCollider = CurrentInteractable;
+                    cachedReviveTargetHealth = CurrentInteractable.GetComponent<PlayerHealth>() ?? CurrentInteractable.GetComponentInParent<PlayerHealth>();
+                }
+                reviveTarget = cachedReviveTargetHealth;
                 if (reviveTarget != null && !reviveTarget.CanInteract(this))
                 {
                     reviveTarget = null;
                 }
+            }
+            else
+            {
+                lastCachedReviveCollider = null;
+                cachedReviveTargetHealth = null;
             }
 
             if (reviveTarget != null && keyboard.eKey.isPressed)
@@ -1123,6 +1194,15 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        public void SyncLockedAnchor(Vector2 worldPosition)
+        {
+            lockedAnchorPosition = worldPosition;
+            if (rb != null)
+            {
+                rb.position = worldPosition;
+            }
+        }
+
         /// <summary>
         /// Reads raw keyboard state via the new Input System.
         /// </summary>
@@ -1130,6 +1210,14 @@ namespace TheLastSignal.Entities.Player
         {
             if (IsSpawned && !IsOwner)
             {
+                return;
+            }
+
+            bool isStunned = shadeStunState != null && shadeStunState.IsStunned;
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping || isMovementLocked || isStunned)
+            {
+                isSprintHeld = false;
+                moveInput = Vector2.zero;
                 return;
             }
 
@@ -1290,10 +1378,16 @@ namespace TheLastSignal.Entities.Player
 
         private void UpdateInteractionDetection()
         {
-            Vector2 playerPos = rb != null ? rb.position : (Vector2)transform.position;
-            Collider2D[] hits = Physics2D.OverlapCircleAll(playerPos, interactionRange, effectiveInteractionMask);
+            if (Time.unscaledTime < nextInteractionScanTime)
+            {
+                return;
+            }
+            nextInteractionScanTime = Time.unscaledTime + 0.08f;
 
-            if (hits.Length == 0)
+            Vector2 playerPos = rb != null ? rb.position : (Vector2)transform.position;
+            int hitCount = Physics2D.OverlapCircle(playerPos, interactionRange, interactionFilter, interactionHitBuffer);
+
+            if (hitCount == 0)
             {
                 CurrentInteractable = null;
                 return;
@@ -1304,17 +1398,28 @@ namespace TheLastSignal.Entities.Player
             Collider2D closestHit = null;
             float closestSqrDistance = float.MaxValue;
 
-            foreach (Collider2D hit in hits)
+            for (int i = 0; i < hitCount; i++)
             {
-                if (hit == capsuleCollider || hit.gameObject == gameObject)
+                Collider2D hit = interactionHitBuffer[i];
+                if (hit == null || hit == capsuleCollider || hit.gameObject == gameObject)
                 {
                     continue;
                 }
 
-                bool isInteractable = hit.TryGetComponent(out IInteractable _) || hit.GetComponentInParent<IInteractable>() != null;
-                bool isDoor = hit.TryGetComponent(out DoorController _) || hit.GetComponentInParent<DoorController>() != null;
+                var coreInteractable = hit.GetComponent<IInteractable>() ?? hit.GetComponentInParent<IInteractable>();
+                var entityInteractable = hit.GetComponent<TheLastSignal.Entities.Interaction.IInteractable>()
+                    ?? hit.GetComponentInParent<TheLastSignal.Entities.Interaction.IInteractable>();
+                bool isDoor = hit.TryGetComponent(out DoorController door) || (door = hit.GetComponentInParent<DoorController>()) != null;
 
-                if (!isInteractable && !isDoor)
+                if (coreInteractable == null && entityInteractable == null && !isDoor)
+                {
+                    continue;
+                }
+
+                bool canInteract = (coreInteractable != null && coreInteractable.CanInteract(this))
+                    || (entityInteractable != null && entityInteractable.CanInteract(this))
+                    || (door != null && door.CanInteract(this));
+                if (!canInteract)
                 {
                     continue;
                 }
@@ -1393,7 +1498,7 @@ namespace TheLastSignal.Entities.Player
             if (IsMonster) return;
             if (playerHealth != null && (playerHealth.IsDead || playerHealth.IsEscaped)) return;
             if (float.IsNaN(worldPos.x) || float.IsNaN(worldPos.y) || float.IsInfinity(worldPos.x) || float.IsInfinity(worldPos.y)) return;
-            if (!System.Enum.IsDefined(typeof(TheLastSignal.UI.TacticalPingType), (int)pingTypeRaw)) return;
+            if (!System.Enum.IsDefined(typeof(TheLastSignal.UI.TacticalPingType), pingTypeRaw)) return;
             if (Time.unscaledTime - lastPingServerTime < 1.0f) return;
 
             lastPingServerTime = Time.unscaledTime;
@@ -1424,6 +1529,28 @@ namespace TheLastSignal.Entities.Player
             if (Local != null && Local.IsMonster) return;
             var pingType = (TheLastSignal.UI.TacticalPingType)pingTypeRaw;
             TheLastSignal.UI.TacticalPingHUD.SpawnPing(worldPos, pingType, senderLabel.ToString(), duration);
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestSprintNoiseServerRpc(Vector2 noisePos, float radius)
+        {
+            if (IsMonster) return;
+            if (playerHealth != null && !playerHealth.IsAlive) return;
+            if (float.IsNaN(noisePos.x) || float.IsNaN(noisePos.y)) return;
+            float clampedRadius = Mathf.Clamp(radius, 1f, 14f);
+            BroadcastSprintNoiseClientRpc(noisePos, clampedRadius);
+        }
+
+        [ClientRpc]
+        private void BroadcastSprintNoiseClientRpc(Vector2 noisePos, float radius)
+        {
+            if (IsOwner) return;
+            if (Local == null || !Local.IsMonster) return;
+            TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                noisePos,
+                radius,
+                false,
+                new Color(0.55f, 0.85f, 1.0f, 0.40f));
         }
     }
 }

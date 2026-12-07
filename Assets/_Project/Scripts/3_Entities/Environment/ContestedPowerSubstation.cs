@@ -106,6 +106,11 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public static bool IsPositionInPoweredZone(Vector2 worldPos, out float slowMultiplier)
         {
+            return IsPositionInPoweredZone(worldPos, out slowMultiplier, out _);
+        }
+
+        public static bool IsPositionInPoweredZone(Vector2 worldPos, out float slowMultiplier, out Vector2 center)
+        {
             for (int i = 0; i < activeSubstations.Count; i++)
             {
                 ContestedPowerSubstation sub = activeSubstations[i];
@@ -115,11 +120,13 @@ namespace TheLastSignal.Entities.Environment
                     if (sub.nodeABounds.Contains(p))
                     {
                         slowMultiplier = sub.monsterSlowMultiplier;
+                        center = sub.nodeABounds.center;
                         return true;
                     }
                 }
             }
             slowMultiplier = 1f;
+            center = worldPos;
             return false;
         }
 
@@ -235,15 +242,15 @@ namespace TheLastSignal.Entities.Environment
             if (state == SubstationState.Unpowered)
             {
                 return TheLastSignal.Core.GameLocalization.Text(
-                    "[E] Khởi động Lưới điện Node A (3s)",
-                    "[E] Activate Node A Power Grid (3s)");
+                    "[E] Giữ (3s) để Bật Đèn Node A",
+                    "[E] Hold (3s) to Power Node A Lights");
             }
             else
             {
                 int sec = Mathf.CeilToInt(currentPowerTimer);
                 return TheLastSignal.Core.GameLocalization.Text(
-                    $"[E] Lưới điện đang bật ({sec}s) | Thực Thể [E]: Phá hủy",
-                    $"[E] Grid Powered ({sec}s) | Shade [E]: Sabotage");
+                    $"[E] Giữ (0.8s) để Phá Cầu Dao Node A ({sec}s)",
+                    $"[E] Hold (0.8s) to Sabotage Node A Breaker ({sec}s)");
             }
         }
 
@@ -327,6 +334,20 @@ namespace TheLastSignal.Entities.Environment
                 return;
             }
 
+            if (activeChanneler.IsMovementLocked ||
+                (activeChanneler.TryGetComponent(out ShadeStunState stun) && stun.IsStunned))
+            {
+                CancelChanneling();
+                return;
+            }
+
+            if ((isChannelingAsMonster && state != SubstationState.Powered) ||
+                (!isChannelingAsMonster && state != SubstationState.Unpowered))
+            {
+                CancelChanneling();
+                return;
+            }
+
             if (activeChanneler.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive)
             {
                 CancelChanneling();
@@ -390,8 +411,8 @@ namespace TheLastSignal.Entities.Environment
 
             if (!IsNetworkSessionActive || IsServer)
             {
-                if (asMonster) SmashBreaker();
-                else PowerOn();
+                if (asMonster && state == SubstationState.Powered) SmashBreaker();
+                else if (!asMonster && state == SubstationState.Unpowered) PowerOn();
             }
             else if (IsSpawned)
             {
@@ -420,8 +441,9 @@ namespace TheLastSignal.Entities.Environment
             if (state != SubstationState.Powered) return;
             if (!TryGetPlayerByClientId(rpcParams.Receive.SenderClientId, out PlayerController player)) return;
             if (!player.IsMonster) return;
+            if (player.TryGetComponent(out ShadeStunState stun) && stun.IsStunned) return;
             if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
-            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 0.8f, 2.5f))) return;
+            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 1.5f, 3.0f))) return;
 
             SmashBreaker();
         }

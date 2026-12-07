@@ -20,6 +20,11 @@ namespace TheLastSignal.Juice
 
         private void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             _sr = GetComponent<SpriteRenderer>();
             _baseColor = _sr.color;
             _targetColor = _baseColor;

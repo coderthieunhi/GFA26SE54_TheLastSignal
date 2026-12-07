@@ -37,6 +37,12 @@ namespace TheLastSignal.Core.Bootstrap
 
             CurrentMode = Config.Mode;
 
+            if (CurrentMode == LaunchMode.DedicatedServer)
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 60;
+            }
+
             Debug.Log($"[GameBootstrap] Launch mode resolved: {ServerBootstrap.DescribeForLog(Config)}");
         }
 

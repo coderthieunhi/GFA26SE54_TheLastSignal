@@ -13,6 +13,11 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void Start()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             if (targetLight == null)
             {
                 targetLight = GetComponent<Light2D>();
@@ -22,16 +27,22 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void FindPlayer()
         {
-            var playerGo = GameObject.FindGameObjectWithTag("Player");
-            if (playerGo != null)
+            var local = TheLastSignal.Entities.Player.PlayerController.Local;
+            if (local != null)
             {
-                _playerTransform = playerGo.transform;
+                _playerTransform = local.transform;
             }
         }
 
         private void Update()
         {
             if (targetLight == null) return;
+            if (!TheLastSignal.Juice.SceneLight2DCuller.IsNearMainCamera(transform.position, 8f))
+            {
+                if (targetLight.enabled) targetLight.enabled = false;
+                return;
+            }
+            if (!targetLight.enabled) targetLight.enabled = true;
 
             if (_playerTransform == null)
             {

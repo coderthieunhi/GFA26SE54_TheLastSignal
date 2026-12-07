@@ -93,8 +93,13 @@ namespace TheLastSignal.Systems
 
         private static void SpawnRippleEffect(Vector2 worldPos, float targetRadius, Color color)
         {
+            if (Application.isBatchMode || TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
             Sprite ringSprite = GetOrCreateRingSprite();
-            if (ringSprite == null || Application.isBatchMode) return;
+            if (ringSprite == null) return;
 
             GameObject go = new GameObject("NoiseRippleFX");
             go.transform.position = new Vector3(worldPos.x, worldPos.y, 0f);

@@ -114,11 +114,39 @@ namespace TheLastSignal.UI
             }
             instance = this;
             EnsureUIHierarchy();
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            bool wasOpen = IsOpen;
+            if (modalPanel != null && (!builtLanguage.HasValue || builtLanguage.Value != GameLocalization.CurrentLanguage))
+            {
+                RebuildUI();
+            }
+            if (wasOpen && modalPanel != null)
+            {
+                modalPanel.SetActive(true);
+                modalPanel.transform.SetAsLastSibling();
+                VietnameseUiFontUtility.EnsureValidFonts(modalPanel);
+                suppressOpenSwitchAudio = true;
+                SelectChapter(currentTabIndex);
+                suppressOpenSwitchAudio = false;
+            }
         }
 
         private void Update()
         {
-            if (!IsOpen || SurvivorChatUI.IsTyping || PauseMenuUI.IsPaused || RoomLobbyUI.IsLobbyVisible) return;
+            if (!IsOpen) return;
+            if ((activePlayer != null && activePlayer.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) ||
+                (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying) ||
+                RoomLobbyUI.IsLobbyVisible)
+            {
+                CloseTutorial();
+                return;
+            }
+            if (SurvivorChatUI.IsTyping || PauseMenuUI.IsPaused) return;
             if (Time.frameCount <= openedFrame) return;
 
             Keyboard kb = Keyboard.current;
@@ -131,34 +159,51 @@ namespace TheLastSignal.UI
                     return;
                 }
 
-                if (kb.eKey.wasPressedThisFrame)
+                // Live Interactive Keycap Feedback for Chapter 01 before navigation so test keys don't jump chapters
+                if (currentTabIndex == 0)
                 {
-                    if (currentTabIndex == 4)
+                    UpdateInteractiveKeycaps(kb, mouse);
+                }
+                else
+                {
+                    if (kb.eKey.wasPressedThisFrame)
                     {
-                        int visitedCount = 0;
-                        for (int i = 0; i < 5; i++) if (chaptersVisited[i]) visitedCount++;
-                        if (visitedCount >= 5 && !isOrientationFullyCompleted)
+                        if (currentTabIndex == 4)
                         {
-                            CompleteOrientation();
+                            int visitedCount = 0;
+                            for (int i = 0; i < 5; i++) if (chaptersVisited[i]) visitedCount++;
+                            if (visitedCount >= 5 && !isOrientationFullyCompleted)
+                            {
+                                CompleteOrientation();
+                                return;
+                            }
+                            CloseTutorial();
                             return;
                         }
-                        CloseTutorial();
-                        return;
+                        else
+                        {
+                            NextChapter();
+                        }
                     }
-                    else
+
+                    // Keyboard Navigation using Arrow Keys and Q/Tab/Space
+                    if (kb.leftArrowKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame)
+                    {
+                        PreviousChapter();
+                    }
+                    else if (kb.rightArrowKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)
                     {
                         NextChapter();
                     }
                 }
 
-                // Keyboard Navigation using Arrow Keys and Q/Tab/Space
-                if (kb.leftArrowKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame)
-                {
-                    PreviousChapter();
-                }
-                else if (kb.rightArrowKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)
+                if (kb.pageDownKey.wasPressedThisFrame)
                 {
                     NextChapter();
+                }
+                else if (kb.pageUpKey.wasPressedThisFrame)
+                {
+                    PreviousChapter();
                 }
 
                 // Direct number keys 1-5
@@ -167,12 +212,6 @@ namespace TheLastSignal.UI
                 if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) SelectChapter(2);
                 if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) SelectChapter(3);
                 if (kb.digit5Key.wasPressedThisFrame || kb.numpad5Key.wasPressedThisFrame) SelectChapter(4);
-
-                // Live Interactive Keycap Feedback for Chapter 01
-                if (currentTabIndex == 0)
-                {
-                    UpdateInteractiveKeycaps(kb, mouse);
-                }
             }
         }
 
@@ -245,12 +284,18 @@ namespace TheLastSignal.UI
 
             EnsureUIHierarchy();
 
-            if (modalPanel != null)
+            if (modalPanel == null)
             {
-                modalPanel.SetActive(true);
-                modalPanel.transform.SetAsLastSibling();
-                VietnameseUiFontUtility.EnsureValidFonts(modalPanel);
+                Debug.LogWarning("[CrewOrientationTutorialUI] modalPanel missing; aborting OpenTutorial.");
+                onClosedCallback?.Invoke();
+                onClosedCallback = null;
+                activePlayer = null;
+                return;
             }
+
+            modalPanel.SetActive(true);
+            modalPanel.transform.SetAsLastSibling();
+            VietnameseUiFontUtility.EnsureValidFonts(modalPanel);
 
             if (activePlayer != null)
             {
@@ -286,7 +331,12 @@ namespace TheLastSignal.UI
 
             if (activePlayer != null)
             {
-                activePlayer.SetControlEnabled(true);
+                bool isAlive = !activePlayer.TryGetComponent(out PlayerHealth ph) || ph.IsAlive;
+                bool isPlaying = TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying;
+                if (isAlive && isPlaying && !PauseMenuUI.IsPaused && !RoomLobbyUI.IsLobbyVisible && !HUDManager.IsEndMatchVisible)
+                {
+                    activePlayer.SetControlEnabled(true);
+                }
                 activePlayer = null;
             }
 
@@ -304,6 +354,15 @@ namespace TheLastSignal.UI
             if (IsOpen)
             {
                 CloseTutorial();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            if (instance == this)
+            {
+                instance = null;
             }
         }
 
@@ -875,7 +934,7 @@ namespace TheLastSignal.UI
 
             // Header Title
             GameObject titleGo = CreateText(header.transform, "Header_Title",
-                GameLocalization.Text("TẬP HỢP THỦY THỦ & HƯỚNG DẪN // USS AETHELWULF", "CREW MUSTER & ORIENTATION // USS AETHELWULF"),
+                GameLocalization.Text("TẬP HỢP PHI HÀNH ĐOÀN & HƯỚNG DẪN // USS AETHELWULF", "CREW MUSTER & ORIENTATION // USS AETHELWULF"),
                 new Vector2(28, 0), new Vector2(560, 36), 17.5f, FontStyles.Bold, ColorCyan,
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f),
                 new Vector2(0, 0.5f), new Vector2(0, 0.5f));
@@ -1138,7 +1197,7 @@ namespace TheLastSignal.UI
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f), midLeftAnchor, midLeftAnchor);
 
             CreateText(summaryBar.transform, "Col3",
-                GameLocalization.Text("<color=#22C55E><b>CHUỘT + PHÍM E</b></color>\n<size=92%><color=#94A3B8>Soi đèn theo hướng ngắm và giữ E để sửa chữa trạm.</color></size>", "<color=#22C55E><b>MOUSE + E KEY</b></color>\n<size=92%><color=#94A3B8>Aim directional beam and hold E to channel repairs.</color></size>"),
+                GameLocalization.Text("<color=#22C55E><b>CHUỘT + PHÍM E</b></color>\n<size=92%><color=#94A3B8>Soi đèn theo hướng ngắm và bấm [E] để mở bảng sửa trạm.</color></size>", "<color=#22C55E><b>MOUSE + E KEY</b></color>\n<size=92%><color=#94A3B8>Aim flashlight beam and press [E] to start station repairs.</color></size>"),
                 new Vector2(672, 0), new Vector2(colW, 60), 12.5f, FontStyles.Normal, ColorTextLight,
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f), midLeftAnchor, midLeftAnchor);
 
@@ -1167,10 +1226,10 @@ namespace TheLastSignal.UI
             BuildToweringRoleCard(view.transform, new Vector2(0, 0), cardW, 375f,
                 "Icon_Role_Engineer",
                 GameLocalization.Text("KỸ SƯ", "ENGINEER"),
-                GameLocalization.Text("ĐẠI TU LƯỚI ĐIỆN", "ELECTRICAL OVERHAUL"),
+                GameLocalization.Text("CHUYÊN GIA SỬA CHỮA", "REPAIR SPECIALIST"),
                 ColorCyan,
-                GameLocalization.Text("<color=#38BDF8>Thể lực: 140</color>  (Cải thiện)\n<color=#22C55E>Sửa trạm: +40% Tốc độ (1.4x)</color>", "<color=#38BDF8>Stamina: 140</color>  (Enhanced)\n<color=#22C55E>Repair: +40% Speed (1.4x)</color>"),
-                GameLocalization.Text("Đại tu lưới điện nhanh và khắc phục trạm biến áp.\n\n<color=#F8FAFC><b>Thế mạnh:</b> Xử lý sự cố mất điện cực nhanh.</color>", "Rapid electrical grid overhaul and substation bypass.\n\n<color=#F8FAFC><b>Specialty:</b> Solves blackout crises in record time.</color>"));
+                GameLocalization.Text("<color=#38BDF8>Thể lực: 140</color> (+40)\n<color=#22C55E>Sửa trạm: Chỉ 3 bước & Hào quang Lý Trí</color>", "<color=#38BDF8>Stamina: 140</color> (+40)\n<color=#22C55E>Repair: 3 Steps + Sanity Aura</color>"),
+                GameLocalization.Text("Khắc phục lưới điện chỉ qua 3 bước thay vì 5 và giúp đồng đội đứng cạnh giảm tụt Lý Trí.\n\n<color=#F8FAFC><b>Thế mạnh:</b> Sửa trạm nhanh nhất đội.</color>", "Completes stations in 3 steps instead of 5 and slows nearby allies' Sanity drain.\n\n<color=#F8FAFC><b>Specialty:</b> Fastest station repairs on the crew.</color>"));
 
             // Card 2: DRONE OPERATOR
             BuildToweringRoleCard(view.transform, new Vector2(spacing, 0), cardW, 375f,
@@ -1178,8 +1237,8 @@ namespace TheLastSignal.UI
                 GameLocalization.Text("ĐIỀU KHIỂN DRONE", "DRONE OPERATOR"),
                 GameLocalization.Text("TRINH SÁT & GIÁM SÁT", "RECON & SURVEILLANCE"),
                 ColorCyan,
-                GameLocalization.Text("<color=#38BDF8>Thể lực: 100</color>  (Tiêu chuẩn)\n<color=#22C55E>Drone: Trạm Airlock [E]</color>", "<color=#38BDF8>Stamina: 100</color>  (Standard)\n<color=#22C55E>Drone Recon: Airlock Terminal [E]</color>"),
-                GameLocalization.Text("Lái Drone trinh sát qua hành lang tối và quét radar.\n\n<color=#F8FAFC><b>Thế mạnh:</b> Quét radar từ xa, soi đường và báo vị trí.</color>", "Pilots reconnaissance drone through dark corridors and radar sweeps.\n\n<color=#F8FAFC><b>Specialty:</b> Remote radar scan, door ping, and team intel.</color>"));
+                GameLocalization.Text("<color=#38BDF8>Thể lực: 100</color> (Tiêu chuẩn)\n<color=#22C55E>Drone: Đèn UV [Q/M1] • Mở cửa [E]</color>", "<color=#38BDF8>Stamina: 100</color> (Standard)\n<color=#22C55E>Drone: UV Flash [Q/LMB] • Doors [E]</color>"),
+                GameLocalization.Text("Lái Drone từ Khoang Khí Áp [E] để quét radar, chiếu tia UV làm chậm The Shade và đóng/mở cửa từ xa.\n\n<color=#F8FAFC><b>Thế mạnh:</b> Kiểm soát cửa & trinh sát bản đồ.</color>", "Pilots Recon Drone from Airlock [E] to scan radar, UV-slow The Shade, and toggle doors remotely.\n\n<color=#F8FAFC><b>Specialty:</b> Map recon & remote door control.</color>"));
 
             // Card 3: LOGISTICS
             BuildToweringRoleCard(view.transform, new Vector2(spacing * 2, 0), cardW, 375f,
@@ -1187,8 +1246,8 @@ namespace TheLastSignal.UI
                 GameLocalization.Text("HẬU CẦN", "LOGISTICS"),
                 GameLocalization.Text("HỘ TỐNG PHÒNG THỦ", "DEFENSIVE ESCORT"),
                 ColorAmber,
-                GameLocalization.Text("<color=#38BDF8>Thể lực: 100</color>  (Tiêu chuẩn)\n<color=#F59E0B>Xung EMP: Tầm 4.0m</color>", "<color=#38BDF8>Stamina: 100</color>  (Standard)\n<color=#F59E0B>EMP Pulse: 4.0m Range</color>"),
-                GameLocalization.Text("Hộ tống phòng thủ với sóng xung kích EMP công suất cao.\n\n<color=#EF4444><b>Thế mạnh: LÀM CHOÁNG The Shade trong 3 giây!</b></color>", "Defensive escort equipped with high-yield EMP shockwave.\n\n<color=#EF4444><b>Specialty: STUNS The Shade for 3 seconds!</b></color>"));
+                GameLocalization.Text("<color=#38BDF8>Thể lực: 100</color> • <color=#22C55E>Cứu đồng đội +25%</color>\n<color=#F59E0B>Xung EMP [Q]: Tầm 4.0m (Hồi 15s)</color>", "<color=#38BDF8>Stamina: 100</color> • <color=#22C55E>Revive +25% Speed</color>\n<color=#F59E0B>EMP Pulse [Q]: 4.0m Range (15s CD)</color>"),
+                GameLocalization.Text("Bấm [Q] phóng xung EMP làm choáng The Shade 3s để giải cứu đồng đội hoặc bảo vệ Kỹ Sư đang sửa trạm.\n\n<color=#EF4444><b>Thế mạnh: Cắt đuôi quái & cứu người nhanh!</b></color>", "Press [Q] to stun The Shade for 3s, shielding repairing teammates and rescuing downed crew.\n\n<color=#EF4444><b>Specialty: Crowd control & rapid revives!</b></color>"));
 
             // Dedicated Hostile Alert Banner for The Shade (Height 85px, Y: -390)
             GameObject shadeAlert = CreateCardPanel(view.transform, "Shade_Threat_Banner",
@@ -1298,8 +1357,8 @@ namespace TheLastSignal.UI
             BuildSystemStepCard(view.transform, new Vector2(stepSpacing, 0), cardW, 250f,
                 GameLocalization.Text("02. SỬA TRẠM BIẾN ÁP", "02. REPAIR SUBSTATION"), "Icon_System_Substation",
                 GameLocalization.Text(
-                    "Lại gần trạm hỏng và <color=#22C55E><b>GIỮ E</b></color>.\n\n<color=#F8FAFC>Thực hiện quy trình sửa điện vào lưới năng lượng.</color>",
-                    "Approach damaged substation and <color=#22C55E><b>HOLD E</b></color>.\n\n<color=#F8FAFC>Channels electrical repairs into the ship grid.</color>"));
+                    "Lại gần trạm hỏng và bấm <color=#22C55E><b>[E]</b></color>.\n\n<color=#F8FAFC>Mỗi trạm sửa theo từng bước minigame bởi 1 người.</color>",
+                    "Approach a damaged station and press <color=#22C55E><b>[E]</b></color>.\n\n<color=#F8FAFC>Complete repair steps to restore power to the ship grid.</color>"));
 
             // Connector Arrow 2
             CreateText(view.transform, "Arrow_2", ">",
@@ -1363,22 +1422,22 @@ namespace TheLastSignal.UI
 
             CreateText(card.transform, "Teamwork_Header",
                 GameLocalization.Text(
-                    "<color=#38BDF8><b>LỢI THẾ ĐỒNG ĐỘI  —  TĂNG TỐC SỬA CHỮA CỘNG TÁC</b></color>",
-                    "<color=#38BDF8><b>TEAMWORK BONUS  —  COOPERATIVE REPAIR ACCELERATION</b></color>"),
+                    "<color=#38BDF8><b>PHỐI HỢP ĐỒNG ĐỘI  —  CHIA VAI TRÒ BẢO VỆ NHAU</b></color>",
+                    "<color=#38BDF8><b>CREW SYNERGY  —  PROTECT THE REPAIR SPECIALIST</b></color>"),
                 new Vector2(88, -18), new Vector2(860, 24), 16f, FontStyles.Bold, ColorCyan,
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
 
             CreateText(card.transform, "Teamwork_Formula",
                 GameLocalization.Text(
-                    "<size=125%><color=#38BDF8><b>1 NGƯỜI = 1x</b></color>   •   <color=#22C55E><b>2 NGƯỜI = 2x</b></color>   •   <color=#22C55E><b>3 NGƯỜI = 3x TỐC ĐỘ!</b></color></size>",
-                    "<size=125%><color=#38BDF8><b>1 CREW = 1x SPEED</b></color>   •   <color=#22C55E><b>2 CREW = 2x SPEED</b></color>   •   <color=#22C55E><b>3 CREW = 3x SPEED!</b></color></size>"),
+                    "<size=115%><color=#38BDF8><b>KỸ SƯ SỬA (3 BƯỚC)</b></color>   •   <color=#F59E0B><b>HẬU CẦN CANH [Q] EMP</b></color>   •   <color=#22C55E><b>DRONE SOI ĐÈN UV</b></color></size>",
+                    "<size=115%><color=#38BDF8><b>ENGINEER REPAIRS (3 STEPS)</b></color>   •   <color=#F59E0B><b>LOGISTICS GUARDS WITH [Q] EMP</b></color>   •   <color=#22C55E><b>DRONE COVERS WITH UV</b></color></size>"),
                 new Vector2(88, -44), new Vector2(860, 26), 14f, FontStyles.Bold, ColorTextLight,
                 TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
 
             CreateText(card.transform, "Teamwork_Desc",
                 GameLocalization.Text(
-                    "<color=#94A3B8>Tốc độ sửa cộng dồn trực tiếp. Nhiều người cùng sửa sẽ khôi phục hệ thống tàu chỉ trong vài giây.</color>",
-                    "<color=#94A3B8>Repair rates stack additively. Multiple crew members working together restore ship systems in seconds.</color>"),
+                    "<color=#94A3B8>Mỗi trạm chỉ cho phép 1 người thao tác. Đứng gần đồng đội (&lt; 4m) giúp giảm một nửa tốc độ tụt Lý Trí.</color>",
+                    "<color=#94A3B8>Only 1 survivor repairs a station at a time. Staying within 4m of teammates halves Sanity drain while you work.</color>"),
                 new Vector2(88, -72), new Vector2(860, 32), 12.5f, FontStyles.Normal, ColorTextMuted,
                 TextAlignmentOptions.TopLeft, new Vector2(0, 1f));
         }
@@ -1454,13 +1513,13 @@ namespace TheLastSignal.UI
             float spacing = 244f;
 
             BuildSanityStateSegment(card.transform, new Vector2(6, 0), boxW,
-                GameLocalization.Text("ỔN ĐỊNH (71-100%)", "STABLE (71-100%)"),
+                GameLocalization.Text("ỔN ĐỊNH (71-100%)", "STEADY (71-100%)"),
                 GameLocalization.Text("Tầm nhìn rõ & tinh thần vững", "Clear vision & steady fortitude"), ColorGreen);
             BuildSanityStateSegment(card.transform, new Vector2(6 + spacing, 0), boxW,
-                GameLocalization.Text("BỒN CHỒN (41-70%)", "UNEASY (41-70%)"),
+                GameLocalization.Text("BẤT AN (41-70%)", "UNEASY (41-70%)"),
                 GameLocalization.Text("Tiếng thì thầm nhẹ & căng thẳng", "Mild murmurs & tension"), ColorCyan);
             BuildSanityStateSegment(card.transform, new Vector2(6 + spacing * 2, 0), boxW,
-                GameLocalization.Text("HOẢNG SỢ (16-40%)", "DISTRESSED (16-40%)"),
+                GameLocalization.Text("HOẢNG LOẠN (16-40%)", "DISTRESSED (16-40%)"),
                 GameLocalization.Text("Nhiễu âm & viền tối màn hình", "Audio noise & dark vignette"), ColorAmber);
             BuildSanityStateSegment(card.transform, new Vector2(6 + spacing * 3, 0), boxW,
                 GameLocalization.Text("SUY SỤP (0-15%)", "BREAKING (0-15%)"),
@@ -1556,20 +1615,20 @@ namespace TheLastSignal.UI
             // 3 Horizontal Phase Banners (Height: 90px each, Spacing: 104px)
             BuildPhaseTimelineCard(view.transform, new Vector2(0, 0),
                 GameLocalization.Text("GIAI ĐOẠN 01  —  TẬP HỢP & QUÉT HÀNH LANG", "PHASE 01  —  CREW MUSTER & CORRIDOR SWEEP"), "Icon_Control_Interact",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Khoang ngủ -> Trạm Chỉ Huy -> Hành lang Đông</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Bedroom Pods -> Orientation Terminal -> East Passage</color>"),
-                GameLocalization.Text("Thức dậy từ khoang ngủ. Xem vai trò tại trạm, kiểm tra trang bị và tiến ra hành lang.", "Awaken in cryo-pods. Assign crew roles at Terminal, grab gear, and clear corridor sweep routes."),
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Phòng An Toàn -> Trạm Chỉ Huy -> Hành lang Đông</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Safe Room -> Orientation Terminal -> East Passage</color>"),
+                GameLocalization.Text("Xuất phát tại Phòng An Toàn. Xem tóm tắt nhiệm vụ tại Trạm Chỉ Huy, bật đèn pin [F] và tiến vào hành lang.", "Start in the Safe Room. Review briefing at the Terminal, toggle flashlight [F], and sweep into the corridors."),
                 ColorCyan);
 
             BuildPhaseTimelineCard(view.transform, new Vector2(0, -104),
                 GameLocalization.Text("GIAI ĐOẠN 02  —  SỬA TRẠM & KÍCH HOẠT LÒ PHẢN ỨNG", "PHASE 02  —  POWER RELAYS & REACTOR OVERRIDE"), "Icon_System_Substation",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Các Trạm Biến Áp -> Buồng Lò -> Bảng Điều Khiển</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Substations -> Reactor Chamber -> Core Console</color>"),
-                GameLocalization.Text("Khôi phục các trạm điện, tiến xuống buồng Lò Phản Ứng và bấm [E] kích hoạt quá tải.", "Restore power relays, advance to the Reactor Chamber, and press [E] to engage reactor core override."),
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Các Trạm Sửa -> Buồng Lò Phản Ứng -> Cần Gạt Lõi</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Repair Stations -> Reactor Chamber -> Core Console</color>"),
+                GameLocalization.Text("Sửa đủ số trạm điện ở Tầng Dưới, tiến tới buồng Lò Phản Ứng và bấm [E] gạt cần kích hoạt.", "Repair required stations on the Lower Deck, reach the Reactor Chamber, and press [E] to trigger meltdown."),
                 ColorAmber);
 
             BuildPhaseTimelineCard(view.transform, new Vector2(0, -208),
                 GameLocalization.Text("GIAI ĐOẠN 03  —  RÚT LUI KHẨN CẤP VỀ LỐI THOÁT", "PHASE 03  —  EMERGENCY AIRLOCK EXTRACTION"), "Icon_Evacuation_Airlock",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Lò Phản Ứng -> Hành lang chính -> Vùng Thoát Hiểm</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Reactor Core -> South Corridor -> Emergency Airlock</color>"),
-                GameLocalization.Text("Chạy về vùng thoát hiểm cùng đồng đội trước khi đồng hồ nổ Lò Phản Ứng về 0!", "Run back to the extraction zone before the reactor meltdown timer expires!"),
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Lò Phản Ứng -> Hành lang chính (Bắc) -> Phòng An Toàn (Khoang Khí Áp)</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Reactor Core -> Main Corridor (North) -> Safe Room (Airlock)</color>"),
+                GameLocalization.Text("Chạy về Phòng An Toàn (Khoang Khí Áp) trước khi đồng hồ nổ Lò Phản Ứng về 0!", "Run back to Safe Room (Airlock) before the reactor meltdown timer expires!"),
                 ColorGreen);
 
             // Dedicated High-Impact Victory Banner (Height 90px, Y: -312)

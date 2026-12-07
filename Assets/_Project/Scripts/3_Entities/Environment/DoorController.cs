@@ -96,17 +96,16 @@ namespace TheLastSignal.Entities.Environment
         public string DisplayName => DisplayDoorName;
 
         private string DisplayDoorName => string.IsNullOrEmpty(doorName)
-            ? TheLastSignal.Core.GameLocalization.Text("Cửa", "Door")
-            : doorName.Replace("Door_", "").Replace('_', ' ');
+            ? TheLastSignal.Core.GameLocalization.Text("Khu Vực", "Sector")
+            : TheLastSignal.Core.GameLocalization.LocalizeStationName(doorName);
 
         public string InteractionPrompt => CurrentState == DoorState.Open
-            ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Close {DisplayDoorName} (Noise)")
-            : TheLastSignal.Core.GameLocalization.Text($"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Open {DisplayDoorName} (Noise)");
+            ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Close {DisplayDoorName} Door (Noise)")
+            : TheLastSignal.Core.GameLocalization.Text($"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Open {DisplayDoorName} Door (Noise)");
         public string GetInteractionPrompt() => InteractionPrompt;
 
         public bool IsNodeBControlledDoor =>
             controlledByNodeBOnly ||
-            doorName == "Door_Airlock_South" ||
             doorName == "Door_CargoHold_North" ||
             doorName == "Door_MessHall" ||
             doorName == "Door_VentShaft";
@@ -289,20 +288,35 @@ namespace TheLastSignal.Entities.Environment
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void RequestToggleRpc(RpcParams rpcParams = default)
         {
+            if (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying)
+            {
+                return;
+            }
+
             ulong senderId = rpcParams.Receive.SenderClientId;
             if (IsNodeBControlledDoor)
             {
                 return;
             }
 
-            if (BlocksMonsterInteraction &&
-                NetworkManager != null &&
+            if (NetworkManager != null &&
                 NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient senderClient) &&
-                senderClient.PlayerObject != null &&
-                senderClient.PlayerObject.TryGetComponent(out PlayerController senderPlayer) &&
-                senderPlayer.IsMonster)
+                senderClient.PlayerObject != null)
             {
-                return;
+                if (senderClient.PlayerObject.TryGetComponent(out PlayerHealth senderHealth) && !senderHealth.IsAlive)
+                {
+                    return;
+                }
+                if (senderClient.PlayerObject.TryGetComponent(out ShadeStunState stun) && stun.IsStunned)
+                {
+                    return;
+                }
+                if (BlocksMonsterInteraction &&
+                    senderClient.PlayerObject.TryGetComponent(out PlayerController senderPlayer) &&
+                    senderPlayer.IsMonster)
+                {
+                    return;
+                }
             }
 
             if (!IsSenderInRange(senderId))
@@ -325,7 +339,29 @@ namespace TheLastSignal.Entities.Environment
 
             PlayerController player = client.PlayerObject.GetComponent<PlayerController>();
             float range = (player != null ? player.InteractionRange : 1f) + 1.2f;
-            return ((Vector2)client.PlayerObject.transform.position - (Vector2)transform.position).sqrMagnitude <= range * range;
+            Vector2 senderPos = client.PlayerObject.transform.position;
+            Vector2 anchor = physicalCollider != null ? physicalCollider.ClosestPoint(senderPos) : (Vector2)transform.position;
+            return (senderPos - anchor).sqrMagnitude <= range * range;
+        }
+
+        /// <summary>
+        /// Authoritatively breaches/toggles a manual door when triggered by AI Shade on the server/offline.
+        /// </summary>
+        public void ServerForceToggleByAI()
+        {
+            if (IsNodeBControlledDoor || BlocksMonsterInteraction) return;
+
+            if (IsSpawned)
+            {
+                if (!IsServer) return;
+                networkState.Value = networkState.Value == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+            }
+            else
+            {
+                localState = localState == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+                ApplyState(playFeedback: true);
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 7.2f, true, new Color(0.65f, 0.85f, 1.0f, 0.28f), 1.15f);
+            }
         }
 
         /// <summary>
@@ -506,7 +542,8 @@ namespace TheLastSignal.Entities.Environment
 
             Bounds b = physicalCollider.bounds;
             bool isHorizontalDoor = b.size.x >= b.size.y;
-            Collider2D[] hits = Physics2D.OverlapBoxAll(b.center, b.size * 0.92f, 0f);
+            int wallMask = LayerMask.GetMask("Obstacle", "Default");
+            Collider2D[] hits = Physics2D.OverlapBoxAll(b.center, b.size, 0f);
             for (int i = 0; i < hits.Length; i++)
             {
                 Collider2D hit = hits[i];
@@ -525,18 +562,59 @@ namespace TheLastSignal.Entities.Environment
 
                 Transform root = hit.attachedRigidbody != null ? hit.attachedRigidbody.transform : hit.transform;
                 Vector3 pos = root.position;
+                Vector3 candidateA = pos;
+                Vector3 candidateB = pos;
                 if (isHorizontalDoor)
                 {
                     float dir = pos.y >= b.center.y ? 1f : -1f;
-                    pos.y = b.center.y + dir * (b.extents.y + hit.bounds.extents.y + 0.08f);
+                    float offset = b.extents.y + hit.bounds.extents.y + 0.08f;
+                    candidateA.y = b.center.y + dir * offset;
+                    candidateB.y = b.center.y - dir * offset;
                 }
                 else
                 {
                     float dir = pos.x >= b.center.x ? 1f : -1f;
-                    pos.x = b.center.x + dir * (b.extents.x + hit.bounds.extents.x + 0.08f);
+                    float offset = b.extents.x + hit.bounds.extents.x + 0.08f;
+                    candidateA.x = b.center.x + dir * offset;
+                    candidateB.x = b.center.x - dir * offset;
                 }
-                root.position = pos;
+
+                Vector3 chosen = pos;
+                if (IsClearOfWalls(candidateA, 0.24f, wallMask, root))
+                {
+                    chosen = candidateA;
+                }
+                else if (IsClearOfWalls(candidateB, 0.24f, wallMask, root))
+                {
+                    chosen = candidateB;
+                }
+
+                root.position = chosen;
+                if (pc != null)
+                {
+                    pc.SyncLockedAnchor(chosen);
+                }
             }
+        }
+
+        private bool IsClearOfWalls(Vector2 point, float radius, int wallMask, Transform ignoreRoot)
+        {
+            var filter = new ContactFilter2D
+            {
+                useTriggers = false,
+                useLayerMask = true,
+                layerMask = wallMask
+            };
+            Collider2D[] buf = new Collider2D[8];
+            int cnt = Physics2D.OverlapCircle(point, radius, filter, buf);
+            for (int i = 0; i < cnt; i++)
+            {
+                if (buf[i] == null || buf[i] == physicalCollider) continue;
+                if (ignoreRoot != null && buf[i].transform.IsChildOf(ignoreRoot)) continue;
+                if (buf[i].GetComponentInParent<PlayerController>() != null) continue;
+                return false;
+            }
+            return true;
         }
 
         private void SpawnVaporParticles()

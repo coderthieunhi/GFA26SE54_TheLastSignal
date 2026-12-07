@@ -87,6 +87,7 @@ namespace TheLastSignal.Entities.Monster
         private float dashTimer = 2.0f; // Small opening grace before first dash
         private float repathTimer;
         private float patrolWaitTimer;
+        private bool isWaitingAtPatrol;
         private float safeZoneExposureTimer;
         private float repelTimer;
         private Vector2 repelFromPoint;
@@ -102,6 +103,12 @@ namespace TheLastSignal.Entities.Monster
         private float lastTacticAlertTime = -10f;
 
         private int patrolIndex;
+        private int cachedSampledPatrolIndex = -1;
+        private bool cachedSampledEvacMode;
+        private Vector2 cachedSampledPatrolGoal;
+        private float nextDoorAheadCheckTime;
+        private PlayerHealth cachedTargetHealthForCtrl;
+        private PlayerController cachedTargetCtrl;
         private MonsterState previousState = MonsterState.Lurk;
         private bool wasEvacuation;
         private bool isDashing;
@@ -143,6 +150,7 @@ namespace TheLastSignal.Entities.Monster
         {
             ShadeAIController ai = FindAnyObjectByType<ShadeAIController>();
             if (ai == null || ai.fsm == null || ai.IsStunned || ai.ShouldPauseAI()) return;
+            if (ai.repelTimer > 0f || ai.isPerformingAction || ai.fsm.CurrentState == MonsterState.Attack) return;
             if (!ai.TryFilterNoisePosition(noiseOrigin, out Vector2 filteredOrigin)) return;
 
             float radiusSqr = alertRadius * alertRadius;
@@ -255,7 +263,7 @@ namespace TheLastSignal.Entities.Monster
             stunState = GetComponent<ShadeStunState>();
             agent = GetComponent<NavMeshAgent>();
 
-            obstacleAndDoorMask = LayerMask.GetMask("Obstacle", "Interactable");
+            obstacleAndDoorMask = LayerMask.GetMask("Obstacle", "Interactable", "Default");
             interactableMask = LayerMask.GetMask("Interactable");
             dashBlockingMask = LayerMask.GetMask("Obstacle", "Default", "Interactable");
 
@@ -370,7 +378,8 @@ namespace TheLastSignal.Entities.Monster
             if (isEvacuation && !wasEvacuation)
             {
                 wasEvacuation = true;
-                patrolIndex = PickStartingPatrolIndex(selfPos);
+                isWaitingAtPatrol = false;
+                patrolIndex = PickStartingPatrolIndex(selfPos, true);
                 repathTimer = 0f;
             }
 
@@ -389,7 +398,7 @@ namespace TheLastSignal.Entities.Monster
             bool nearAirlockEdge = ShadeNavMeshWorld.IsPositionInAirlock(selfPos, 1.45f);
 
             bool inSafeZone = SafeLightJunction.IsPositionInSafeZone(selfPos);
-            bool inSubstationLight = ContestedPowerSubstation.IsPositionInPoweredZone(selfPos, out _);
+            bool inSubstationLight = ContestedPowerSubstation.IsPositionInPoweredZone(selfPos, out float substationDebuff, out Vector2 substationCenter);
             bool inDroneUvFlash = DroneController.IsFlashBurstHittingPosition(selfPos, out float droneUvDebuff);
             bool inStrongLight = inSafeZone || inSubstationLight || inDroneUvFlash;
             bool inLight = inStrongLight ||
@@ -415,6 +424,10 @@ namespace TheLastSignal.Entities.Monster
                     {
                         repelFromPoint = DroneController.Instance.transform.position;
                     }
+                    else if (inSubstationLight)
+                    {
+                        repelFromPoint = substationCenter;
+                    }
                     else
                     {
                         repelFromPoint = selfPos + facingDir * 1.5f;
@@ -439,7 +452,12 @@ namespace TheLastSignal.Entities.Monster
                 float dist = Vector2.Distance(selfPos, targetPos);
                 canSee = dist <= effectiveSight && HasLineOfSight(selfPos, targetPos);
 
-                PlayerController targetCtrl = targetHealth.GetComponent<PlayerController>();
+                if (cachedTargetHealthForCtrl != targetHealth)
+                {
+                    cachedTargetHealthForCtrl = targetHealth;
+                    cachedTargetCtrl = targetHealth != null ? targetHealth.GetComponent<PlayerController>() : null;
+                }
+                PlayerController targetCtrl = cachedTargetCtrl;
                 bool targetMoving = targetCtrl != null && targetCtrl.IsMoving;
                 float hearRadius = targetMoving ? hearingMovingRange : hearingIdleRange;
                 canHear = dist <= hearRadius;
@@ -494,7 +512,10 @@ namespace TheLastSignal.Entities.Monster
                 repelTimer <= 0f)
             {
                 Vector2 dronePos = activeDrone.transform.position;
-                if (Vector2.Distance(selfPos, dronePos) <= slashTriggerRange + 0.35f && HasLineOfSight(selfPos, dronePos))
+                if (!ShadeNavMeshWorld.IsPositionInAirlock(dronePos, 0.05f) &&
+                    !SafeLightJunction.IsPositionInSafeZone(dronePos) &&
+                    Vector2.Distance(selfPos, dronePos) <= slashTriggerRange + 0.35f &&
+                    HasLineOfSight(selfPos, dronePos))
                 {
                     StartAction(ClawSlashRoutine(null, activeDrone));
                     return;
@@ -505,7 +526,8 @@ namespace TheLastSignal.Entities.Monster
             if (hasTarget && canSee && repelTimer <= 0f)
             {
                 float distToTarget = Vector2.Distance(selfPos, targetPos);
-                bool targetProtectedInSafeLight = SafeLightJunction.IsPositionInSafeZone(targetPos);
+                bool targetProtectedInSafeLight = SafeLightJunction.IsPositionInSafeZone(targetPos) ||
+                    ShadeNavMeshWorld.IsPositionInAirlock(targetPos, 0.05f);
 
                 if (distToTarget <= slashTriggerRange && slashTimer <= 0f && !targetProtectedInSafeLight)
                 {
@@ -524,21 +546,26 @@ namespace TheLastSignal.Entities.Monster
             }
 
             // Compute desired NavMesh speed and destination
-            float baseSpeed = (state == MonsterState.Stalk || state == MonsterState.Attack ? stalkSpeed : lurkSpeed) * externalSpeedMultiplier;
+            float rawSpeed = (state == MonsterState.Stalk || state == MonsterState.Attack ? stalkSpeed : lurkSpeed);
             if (isEvacuation)
             {
-                baseSpeed *= 1.10f; // High-tension evacuation boost
+                rawSpeed *= 1.10f; // High-tension evacuation boost
             }
+            float lightMult = 1f;
             if (inSafeZone || inDroneUvFlash)
             {
-                float strongDebuff = inSafeZone ? safeZoneDebuffMultiplier : 1f;
-                if (inDroneUvFlash) strongDebuff = Mathf.Min(strongDebuff, droneUvDebuff);
-                baseSpeed *= strongDebuff;
+                if (inSafeZone) lightMult = Mathf.Min(lightMult, safeZoneDebuffMultiplier);
+                if (inDroneUvFlash) lightMult = Mathf.Min(lightMult, droneUvDebuff);
+            }
+            else if (inSubstationLight)
+            {
+                lightMult = Mathf.Min(lightMult, substationDebuff);
             }
             else if (inLight)
             {
-                baseSpeed *= lightDebuffMultiplier;
+                lightMult = lightDebuffMultiplier;
             }
+            float baseSpeed = rawSpeed * Mathf.Min(externalSpeedMultiplier, lightMult);
 
             if (agent != null)
             {
@@ -683,26 +710,42 @@ namespace TheLastSignal.Entities.Monster
 
             patrolIndex = Mathf.Clamp(patrolIndex, 0, waypoints.Count - 1);
             Vector2 currentGoal = waypoints[patrolIndex];
-            Vector2 goalToCheck = ShadeNavMeshWorld.TrySample2D(currentGoal, 3.0f, out Vector2 sampledGoal, agent.areaMask)
-                ? sampledGoal
-                : currentGoal;
-
-            bool arrivedAtPatrol = Vector2.Distance(selfPos, goalToCheck) <= 1.2f ||
-                (agent.hasPath && !agent.pathPending && agent.remainingDistance <= Mathf.Max(agent.stoppingDistance + 0.15f, 0.50f));
-            if (arrivedAtPatrol)
+            if (cachedSampledPatrolIndex != patrolIndex || cachedSampledEvacMode != isEvacuation)
             {
-                if (patrolWaitTimer <= 0f)
-                {
-                    patrolWaitTimer = isEvacuation ? 0.35f : 1.05f;
-                    patrolIndex = (patrolIndex + 1) % waypoints.Count;
-                    currentGoal = waypoints[patrolIndex];
-                }
-                else
+                cachedSampledPatrolIndex = patrolIndex;
+                cachedSampledEvacMode = isEvacuation;
+                cachedSampledPatrolGoal = ShadeNavMeshWorld.TrySample2D(currentGoal, 3.0f, out Vector2 sampledGoal, agent.areaMask)
+                    ? sampledGoal
+                    : currentGoal;
+            }
+            Vector2 goalToCheck = cachedSampledPatrolGoal;
+
+            if (isWaitingAtPatrol)
+            {
+                if (patrolWaitTimer > 0f)
                 {
                     desiredVelocity2D = Vector2.zero;
                     agent.isStopped = true;
                     return;
                 }
+                isWaitingAtPatrol = false;
+                patrolIndex = (patrolIndex + 1) % waypoints.Count;
+                currentGoal = waypoints[patrolIndex];
+                SetNavDestination(currentGoal);
+                repathTimer = 0.45f;
+                return;
+            }
+
+            bool arrivedAtPatrol = Vector2.Distance(selfPos, goalToCheck) <= 1.2f ||
+                (agent.hasPath && !agent.pathPending && agent.remainingDistance <= Mathf.Max(agent.stoppingDistance + 0.15f, 0.50f));
+            if (arrivedAtPatrol)
+            {
+                isWaitingAtPatrol = true;
+                patrolWaitTimer = isEvacuation ? 0.35f : 1.05f;
+                desiredVelocity2D = Vector2.zero;
+                agent.isStopped = true;
+                agent.ResetPath();
+                return;
             }
 
             if (repathTimer <= 0f || !agent.hasPath)
@@ -758,22 +801,39 @@ namespace TheLastSignal.Entities.Monster
 
             desiredVelocity2D = steer.sqrMagnitude > 0.001f ? Vector2.ClampMagnitude(steer, speed) : Vector2.zero;
 
-            // 1. Check for breachable closed DoorController or Door blocking the path ahead
-            if (desiredVelocity2D.sqrMagnitude > 0.05f && TryFindClosedDoorAhead(selfPos, desiredVelocity2D.normalized, out MonoBehaviour doorComp))
+            // 1 & 2. Single CircleCastNonAlloc door check ahead (throttled to ~10 Hz)
+            if (desiredVelocity2D.sqrMagnitude > 0.05f && Time.time >= nextDoorAheadCheckTime)
             {
-                StartAction(BreachDoorRoutine(doorComp, desiredVelocity2D.normalized));
-                return;
-            }
+                nextDoorAheadCheckTime = Time.time + 0.1f;
+                int hitCount = Physics2D.CircleCastNonAlloc(selfPos, 0.28f, desiredVelocity2D.normalized, rayBuffer, doorCheckDistance, interactableMask);
+                for (int i = 0; i < hitCount; i++)
+                {
+                    Collider2D col = rayBuffer[i].collider;
+                    if (col == null) continue;
 
-            // 2. Check for unbreachable locked door ahead (Airlock, Bedroom, unpowered Node B) -> never stand stuck
-            if (desiredVelocity2D.sqrMagnitude > 0.05f && TryFindLockedDoorAhead(selfPos, desiredVelocity2D.normalized, out DoorController lockedDoor))
-            {
-                EngageAlternateTactic(selfPos, wasEvacuation, blockedDirection: desiredVelocity2D.normalized);
-                return;
+                    DoorController doorCtrl = col.GetComponentInParent<DoorController>();
+                    if (doorCtrl != null && !doorCtrl.IsOpen)
+                    {
+                        if (doorCtrl.BlocksMonsterInteraction || doorCtrl.IsNodeBControlledDoor)
+                        {
+                            EngageAlternateTactic(selfPos, wasEvacuation, blockedDirection: desiredVelocity2D.normalized);
+                            return;
+                        }
+                        StartAction(BreachDoorRoutine(doorCtrl, desiredVelocity2D.normalized));
+                        return;
+                    }
+
+                    Door legacyDoor = col.GetComponentInParent<Door>();
+                    if (legacyDoor != null && !legacyDoor.IsOpen)
+                    {
+                        StartAction(BreachDoorRoutine(legacyDoor, desiredVelocity2D.normalized));
+                        return;
+                    }
+                }
             }
 
             // 3. Universal anti-stuck safeguard across Lurk, Stalk, and Repel
-            if (patrolWaitTimer <= 0f && desiredVelocity2D.sqrMagnitude > 0.04f)
+            if (!isWaitingAtPatrol && desiredVelocity2D.sqrMagnitude > 0.04f)
             {
                 stuckCheckTimer += Time.deltaTime;
                 if (stuckCheckTimer >= 1.05f)
@@ -1007,7 +1067,7 @@ namespace TheLastSignal.Entities.Monster
             {
                 if (doorComp is DoorController dc && !dc.IsOpen)
                 {
-                    dc.Interact(gameObject);
+                    dc.ServerForceToggleByAI();
                 }
                 else if (doorComp is Door ld && !ld.IsOpen)
                 {
@@ -1091,7 +1151,9 @@ namespace TheLastSignal.Entities.Monster
 
                 if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster) continue;
 
-                if (IsSlashOccludedByObstacle(origin, targetHealth.transform.position)) continue;
+                Vector2 tPos = targetHealth.transform.position;
+                if (ShadeNavMeshWorld.IsPositionInAirlock(tPos, 0.05f) || SafeLightJunction.IsPositionInSafeZone(tPos)) continue;
+                if (IsSlashOccludedByObstacle(origin, tPos)) continue;
 
                 Vector2 pushDir = ((Vector2)targetHealth.transform.position - origin).normalized;
                 if (pushDir.sqrMagnitude < 0.001f) pushDir = aimDir;
@@ -1192,17 +1254,26 @@ namespace TheLastSignal.Entities.Monster
         private void ApplyDashLandingImpulse(Vector2 landingPos, Vector2 dashDir)
         {
             Collider2D[] colliders = Physics2D.OverlapCircleAll(landingPos, 0.90f);
+            var hitTargets = new HashSet<PlayerHealth>();
             for (int i = 0; i < colliders.Length; i++)
             {
                 Collider2D col = colliders[i];
                 if (col == null || col.gameObject == gameObject) continue;
 
                 PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
-                if (targetHealth == null || !targetHealth.IsAlive) continue;
+                if (targetHealth == null || !targetHealth.IsAlive || !hitTargets.Add(targetHealth)) continue;
 
                 if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster) continue;
 
-                Vector2 pushDir = ((Vector2)targetHealth.transform.position - landingPos).normalized;
+                Vector2 tPos = targetHealth.transform.position;
+                if (ShadeNavMeshWorld.IsPositionInAirlock(tPos, 0.05f) ||
+                    SafeLightJunction.IsPositionInSafeZone(tPos) ||
+                    IsSlashOccludedByObstacle(landingPos, tPos))
+                {
+                    continue;
+                }
+
+                Vector2 pushDir = (tPos - landingPos).normalized;
                 if (pushDir.sqrMagnitude < 0.001f) pushDir = dashDir;
 
                 if (targetHealth.TryGetComponent(out PlayerController targetPc))
@@ -1249,18 +1320,23 @@ namespace TheLastSignal.Entities.Monster
             {
                 Collider2D col = rayBuffer[i].collider;
                 if (col == null || col.isTrigger || col.gameObject == gameObject) continue;
-
-                // Closed doors block sight; open doors have isTrigger = true or collider disabled
-                if (col.gameObject.layer == LayerMask.NameToLayer("Obstacle"))
-                {
-                    return false;
-                }
+                if (col.GetComponent<PlayerController>() != null || col.GetComponentInParent<PlayerController>() != null) continue;
 
                 DoorController dc = col.GetComponentInParent<DoorController>();
-                if (dc != null && !dc.IsOpen) return false;
+                if (dc != null)
+                {
+                    if (!dc.IsOpen) return false;
+                    continue;
+                }
 
                 Door ld = col.GetComponentInParent<Door>();
-                if (ld != null && !ld.IsOpen) return false;
+                if (ld != null)
+                {
+                    if (!ld.IsOpen) return false;
+                    continue;
+                }
+
+                return false;
             }
 
             return true;
@@ -1339,9 +1415,9 @@ namespace TheLastSignal.Entities.Monster
             return closest;
         }
 
-        private static int PickStartingPatrolIndex(Vector2 pos)
+        private static int PickStartingPatrolIndex(Vector2 pos, bool isEvacuation = false)
         {
-            IReadOnlyList<Vector2> points = ShadeNavMeshWorld.GetPatrolWaypoints(false);
+            IReadOnlyList<Vector2> points = ShadeNavMeshWorld.GetPatrolWaypoints(isEvacuation);
             int bestIdx = 0;
             float bestDistSqr = float.MaxValue;
 

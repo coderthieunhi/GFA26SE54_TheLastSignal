@@ -77,29 +77,32 @@ namespace TheLastSignal.Entities.Environment
         public bool IsActiveForMatch => isActiveForMatch;
         public bool HasStationRepair => hasStationRepair;
 
+        public string LocalizedStationName => TheLastSignal.Core.GameLocalization.LocalizeStationName(stationDisplayName);
+
         public string InteractionPrompt
         {
             get
             {
                 if (!isActiveForMatch) return string.Empty;
-                if (isCompleted) return TheLastSignal.Core.GameLocalization.Text($"{stationDisplayName} (Đã hoàn thành)", $"{stationDisplayName} (Completed)");
+                string localizedName = LocalizedStationName;
+                if (isCompleted) return TheLastSignal.Core.GameLocalization.Text($"{localizedName} (Đã hoàn thành)", $"{localizedName} (Completed)");
 
                 if (TryGetComponent(out StationRepair repair))
                 {
                     if (repair.IsLocked)
                     {
-                        return TheLastSignal.Core.GameLocalization.Text($"{stationDisplayName} (Đang có người sửa)", $"{stationDisplayName} (In Use)");
+                        return TheLastSignal.Core.GameLocalization.Text($"{localizedName} (Đang có người sửa)", $"{localizedName} (In Use)");
                     }
 
                     int steps = repair.CompletedSteps;
                     if (steps > 0)
                     {
                         int targetSteps = repair.GetTargetStepsForPlayer(PlayerController.Local);
-                        return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {stationDisplayName} [Bước {steps}/{targetSteps}]", $"[E] Repair {stationDisplayName} [Step {steps}/{targetSteps}]");
+                        return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {localizedName} [Bước {steps}/{targetSteps}]", $"[E] Repair {localizedName} [Step {steps}/{targetSteps}]");
                     }
-                    return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {stationDisplayName}", $"[E] Repair {stationDisplayName}");
+                    return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {localizedName}", $"[E] Repair {localizedName}");
                 }
-                return TheLastSignal.Core.GameLocalization.Text($"[E] Kiểm Tra {stationDisplayName}", $"[E] Inspect {stationDisplayName}");
+                return TheLastSignal.Core.GameLocalization.Text($"[E] Kiểm Tra {localizedName}", $"[E] Inspect {localizedName}");
             }
         }
 
@@ -558,9 +561,13 @@ namespace TheLastSignal.Entities.Environment
                 operatorPlayer.SetControlEnabled(true);
             }
             TheLastSignal.Core.Audio.GameAudioDirector.PlayStationInteract(false);
-            TheLastSignal.UI.HUDManager.ShowToast(
-                TheLastSignal.Core.GameLocalization.Text("Trạm đang có người khác sửa!", "Station is currently occupied!"),
-                new Color(1f, 0.55f, 0.2f, 1f), 2.5f);
+            string toast = reason switch
+            {
+                "unavailable" => TheLastSignal.Core.GameLocalization.Text("Trạm này hiện không khả dụng!", "Station is unavailable."),
+                "out_of_range" => TheLastSignal.Core.GameLocalization.Text("Bạn đứng quá xa hoặc không thể sửa trạm lúc này!", "Too far away or unable to repair right now."),
+                _ => TheLastSignal.Core.GameLocalization.Text("Trạm đang có người khác sửa!", "Station is currently occupied!")
+            };
+            TheLastSignal.UI.HUDManager.ShowToast(toast, new Color(1f, 0.55f, 0.2f, 1f), 2.5f);
         }
 
         /// <summary>
@@ -602,19 +609,19 @@ namespace TheLastSignal.Entities.Environment
                     break;
 
                 case TaskMinigameType.PowerGridRouting:
-                    var gridUI = PowerGridTaskUI.Instance ?? PowerGridTaskUI.GetOrCreateInstance();
+                    var gridUI = PowerGridTaskUI.GetOrCreateInstance();
                     gridUI?.Open(player, this);
                     openedUI = gridUI;
                     break;
 
                 case TaskMinigameType.IsotopeDecryption:
-                    var isoUI = IsotopeTaskUI.Instance ?? IsotopeTaskUI.GetOrCreateInstance();
+                    var isoUI = IsotopeTaskUI.GetOrCreateInstance();
                     isoUI?.Open(player, this);
                     openedUI = isoUI;
                     break;
 
                 case TaskMinigameType.CipherRingAlignment:
-                    var cipherUI = CipherRingTaskUI.Instance ?? CipherRingTaskUI.GetOrCreateInstance();
+                    var cipherUI = CipherRingTaskUI.GetOrCreateInstance();
                     cipherUI?.Open(player, this);
                     openedUI = cipherUI;
                     break;
@@ -654,6 +661,15 @@ namespace TheLastSignal.Entities.Environment
             activeOpenMinigameUI = null;
         }
 
+        public void NotifyMinigameClosed()
+        {
+            StopLifeStateMonitor();
+            if (TryGetComponent(out StationRepair repair))
+            {
+                repair.CancelPendingClientStepCallback();
+            }
+        }
+
         private void OnDestroy()
         {
             UnbindLockDeniedHandler();
@@ -684,7 +700,13 @@ namespace TheLastSignal.Entities.Environment
                 repair.ReleaseRepairLock(operatorPlayer);
             }
 
-            if (operatorPlayer != null)
+            bool canRestoreControl = newState == PlayerLifeState.Downed &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                !TheLastSignal.Entities.Drone.DroneController.IsLocalOperatorFlying;
+
+            if (operatorPlayer != null && canRestoreControl)
             {
                 operatorPlayer.SetControlEnabled(true);
             }
@@ -727,7 +749,11 @@ namespace TheLastSignal.Entities.Environment
                         repair.ReleaseRepairLock(player);
                         CloseMinigame(currentMinigameUI);
                         PlayerController target = player != null ? player : PlayerController.Local;
-                        if (target != null && (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying))
+                        if (target != null &&
+                            (!target.TryGetComponent(out PlayerHealth th) || th.IsAlive) &&
+                            (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying) &&
+                            !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                            !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
                         {
                             target.SetControlEnabled(true);
                         }
@@ -742,10 +768,28 @@ namespace TheLastSignal.Entities.Environment
                         CloseMinigame(currentMinigameUI);
 
                         PlayerController targetPlayer = player != null ? player : PlayerController.Local;
-                        if (targetPlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+                        if (targetPlayer != null &&
+                            (!targetPlayer.TryGetComponent(out PlayerHealth th2) || th2.IsAlive) &&
+                            (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                            !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                            !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
                         {
                             targetPlayer.SetControlEnabled(true);
                         }
+                        return;
+                    }
+
+                    // Abort async intermission if player cancelled, wandered away, paused, died, or match ended during RTT
+                    if (player == null ||
+                        (player.TryGetComponent(out PlayerHealth opHealth) && !opHealth.IsAlive) ||
+                        (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying) ||
+                        TheLastSignal.UI.PauseMenuUI.IsPaused ||
+                        TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible ||
+                        Vector2.Distance(player.transform.position, transform.position) > 3.5f)
+                    {
+                        StopLifeStateMonitor();
+                        repair.ReleaseRepairLock(player);
+                        CloseMinigame(currentMinigameUI);
                         return;
                     }
 
@@ -807,19 +851,19 @@ namespace TheLastSignal.Entities.Environment
             switch (type)
             {
                 case TaskMinigameType.WireBridging:
-                    return TheLastSignal.Core.GameLocalization.Text("NỐI MẠCH ĐIỆN TỬ", "WIRE CIRCUIT BRIDGING");
+                    return TheLastSignal.Core.GameLocalization.Text("ĐẤU NỐI MẠCH ĐIỆN", "WIRE BRIDGING");
                 case TaskMinigameType.ValveBalancing:
-                    return TheLastSignal.Core.GameLocalization.Text("CÂN BẰNG ÁP SUẤT VAN", "VALVE PRESSURE BALANCING");
+                    return TheLastSignal.Core.GameLocalization.Text("ĐIỀU CHỈNH ÁP SUẤT VAN", "PRESSURE REGULATOR");
                 case TaskMinigameType.MemorySequence:
-                    return TheLastSignal.Core.GameLocalization.Text("MÃ HÓA BỘ NHỚ LÒ", "CORE MEMORY SEQUENCING");
+                    return TheLastSignal.Core.GameLocalization.Text("GHI NHỚ MÃ LÒ PHẢN ỨNG", "REACTOR MEMORY CORE");
                 case TaskMinigameType.WaveformTuning:
                     return TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO", "RADIO WAVEFORM TUNING");
                 case TaskMinigameType.TimingCalibration:
-                    return TheLastSignal.Core.GameLocalization.Text("HIỆU CHUẨN XUNG NGUỒN", "POWER PULSE CALIBRATION");
+                    return TheLastSignal.Core.GameLocalization.Text("HIỆU CHUẨN XUNG ĐIỆN", "POWER PULSE CALIBRATION");
                 case TaskMinigameType.PowerGridRouting:
-                    return TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN CAO ÁP", "HIGH-VOLTAGE GRID ROUTING");
+                    return TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN", "POWER GRID ROUTING");
                 case TaskMinigameType.IsotopeDecryption:
-                    return TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
+                    return TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ LÒ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
                 case TaskMinigameType.CipherRingAlignment:
                     return TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ", "CIPHER RING ALIGNMENT");
                 default:

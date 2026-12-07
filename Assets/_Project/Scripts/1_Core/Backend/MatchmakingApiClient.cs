@@ -18,7 +18,13 @@ namespace TheLastSignal.Core.Backend
 
         public MatchmakingApiClient(string baseUrl = "http://localhost:8080", int timeoutSeconds = 5)
         {
-            this.baseUrl = (baseUrl ?? "http://localhost:8080").TrimEnd('/');
+            string trimmed = string.IsNullOrWhiteSpace(baseUrl) ? "http://localhost:8080" : baseUrl.Trim();
+            if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = "http://" + trimmed;
+            }
+            this.baseUrl = trimmed.TrimEnd('/');
             this.timeoutSeconds = Mathf.Max(1, timeoutSeconds);
         }
 
@@ -74,8 +80,11 @@ namespace TheLastSignal.Core.Backend
 
             if (request.result == UnityWebRequest.Result.ConnectionError)
             {
+                Debug.LogWarning($"[MatchmakingApiClient] Connection error to {baseUrl}: {request.error}");
                 throw new RoomApiException(0, request.error,
-                    $"Không thể kết nối đến máy chủ Backend ({request.error}). Vui lòng kiểm tra server tại {baseUrl}.");
+                    GameLocalization.LocalizeFriendlyServerError(0,
+                        "Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng.",
+                        "Could not connect to the server. Please check your connection."));
             }
 
             if (request.result == UnityWebRequest.Result.ProtocolError || statusCode >= 400)
@@ -93,15 +102,17 @@ namespace TheLastSignal.Core.Backend
                     }
                     catch
                     {
-                        // Bỏ qua lỗi parse JSON lỗi
+                        // Ignore malformed error body
                     }
                 }
 
                 string friendlyMessage = !string.IsNullOrEmpty(backendMessage)
                     ? backendMessage
                     : (statusCode == 401
-                        ? "Vui lòng đăng nhập trước khi xếp hàng ghép trận."
-                        : $"Lỗi xếp hàng ghép trận (HTTP {statusCode}).");
+                        ? GameLocalization.Text("Vui lòng đăng nhập để tìm trận.", "Please sign in to join matchmaking.")
+                        : GameLocalization.LocalizeFriendlyServerError((int)statusCode,
+                            "Không thể tìm trận lúc này. Vui lòng thử lại.",
+                            "Unable to join matchmaking right now. Please try again."));
                 throw new RoomApiException(statusCode, backendMessage, friendlyMessage);
             }
 
@@ -110,7 +121,7 @@ namespace TheLastSignal.Core.Backend
                 T responseObj = JsonUtility.FromJson<T>(responseText);
                 if (responseObj == null || !responseObj.success)
                 {
-                    string msg = responseObj != null ? responseObj.message : "Dữ liệu trả về không hợp lệ";
+                    string msg = responseObj != null ? responseObj.message : GameLocalization.Text("Phản hồi từ máy chủ không hợp lệ.", "Invalid response from server.");
                     throw new RoomApiException(statusCode, msg, msg);
                 }
                 return responseObj;
@@ -121,7 +132,9 @@ namespace TheLastSignal.Core.Backend
             }
             catch (Exception ex)
             {
-                throw new RoomApiException(statusCode, ex.Message, "Không thể giải mã phản hồi JSON từ máy chủ.");
+                Debug.LogWarning($"[MatchmakingApiClient] Failed to parse server response: {ex.Message}");
+                throw new RoomApiException(statusCode, ex.Message,
+                    GameLocalization.Text("Phản hồi từ máy chủ không hợp lệ.", "Invalid response from server."));
             }
         }
     }

@@ -133,7 +133,15 @@ namespace TheLastSignal.Core
                         }
                         if (pc.TryGetComponent(out PlayerFlashlight fl))
                         {
-                            fl.ServerForceSetEnabled(false);
+                            fl.ServerForceSetEnabled(!pc.IsMonster);
+                        }
+                        if (pc.TryGetComponent(out PlayerStamina stamina))
+                        {
+                            stamina.ResetForNewMatch();
+                        }
+                        if (pc.TryGetComponent(out LogisticsStunAbility stunAbility))
+                        {
+                            stunAbility.ResetCooldown();
                         }
                         Vector2 spawnPos = ResolveSpawnPosition(pc.SlotIndex);
                         pc.ResetForNewMatchClientRpc(spawnPos);

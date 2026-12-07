@@ -32,6 +32,7 @@ namespace TheLastSignal.Entities.Player
         private SanityConfigSO config;
         private float currentSanity = 100f;
         private Vector3 vignetteBasePosition;
+        private bool wasBreakingState;
         private Texture2D runtimeVignetteTex;
         private Sprite runtimeVignetteSprite;
 
@@ -176,9 +177,14 @@ namespace TheLastSignal.Entities.Player
             }
             if (level != SanityLevel.Breaking)
             {
-                vignetteImage.rectTransform.localPosition = vignetteBasePosition;
+                if (wasBreakingState)
+                {
+                    wasBreakingState = false;
+                    vignetteImage.rectTransform.localPosition = vignetteBasePosition;
+                }
                 return;
             }
+            wasBreakingState = true;
 
             // Cosmetic-only flicker/shake: derived purely from Time and Random, never from any
             // gameplay state (positions, Shade data, etc.) per the design's hidden-information rule.

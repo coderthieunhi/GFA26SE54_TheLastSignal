@@ -76,7 +76,9 @@ namespace TheLastSignal.Entities.Environment
         private void Awake()
         {
             InitializeVisualComponents();
-            promptMessage = "[E] Access Crew Orientation\n<size=75%><color=#7DD3FC>CREW ORIENTATION STATION</color></size>";
+            promptMessage = TheLastSignal.Core.GameLocalization.Text(
+                "[E] Xem Hướng Dẫn Phi Hành Đoàn",
+                "[E] Crew Orientation Guide");
         }
 
         private void Start()
@@ -137,17 +139,17 @@ namespace TheLastSignal.Entities.Environment
             if (isCompleted)
             {
                 return TheLastSignal.Core.GameLocalization.Text(
-                    "[E] Xem Lại Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#86EFAC>TRẠM PHỔ BIẾN NHIỆM VỤ (ĐÃ XEM)</color></size>",
-                    "[E] Review Crew Orientation\n<size=75%><color=#86EFAC>CREW ORIENTATION STATION (COMPLETED)</color></size>");
+                    "[E] Xem Lại Hướng Dẫn Phi Hành Đoàn <color=#86EFAC>(Đã xem)</color>",
+                    "[E] Review Crew Orientation Guide <color=#86EFAC>(Completed)</color>");
             }
             return TheLastSignal.Core.GameLocalization.Text(
-                "[E] Xem Hướng Dẫn Phi Hành Đoàn\n<size=75%><color=#7DD3FC>TRẠM PHỔ BIẾN NHIỆM VỤ</color></size>",
-                "[E] Access Crew Orientation\n<size=75%><color=#7DD3FC>CREW ORIENTATION STATION</color></size>");
+                "[E] Xem Hướng Dẫn Phi Hành Đoàn",
+                "[E] Crew Orientation Guide");
         }
 
         public override bool CanInteract(PlayerController player)
         {
-            if (isBusy) return false;
+            if (isBusy || player == null || player.IsMonster) return false;
             return base.CanInteract(player);
         }
 

@@ -28,12 +28,24 @@ namespace TheLastSignal.Juice
 
         private void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             _light2D = GetComponent<Light2D>();
         }
 
         private void Update()
         {
             if (_light2D == null) return;
+            if (!SceneLight2DCuller.IsNearMainCamera(transform.position, 8f))
+            {
+                if (_light2D.enabled) _light2D.enabled = false;
+                return;
+            }
+            if (!_light2D.enabled) _light2D.enabled = true;
+
             float t = (Mathf.Sin(Time.time * pulseSpeed + phaseOffset) + 1f) * 0.5f;
             _light2D.intensity = Mathf.Lerp(minIntensity, maxIntensity, t);
         }

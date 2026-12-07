@@ -45,7 +45,7 @@ namespace TheLastSignal.Core.Interaction
 
         public virtual bool CanInteract(PlayerController player)
         {
-            if (!isAvailable) return false;
+            if (player == null || !isAvailable) return false;
 
             // Use closest point on collider if available, so large objects (e.g. 2x2 consoles) don't fail range check
             Collider2D col = GetComponent<Collider2D>();

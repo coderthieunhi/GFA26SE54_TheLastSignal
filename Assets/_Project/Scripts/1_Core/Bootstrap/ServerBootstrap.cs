@@ -49,7 +49,7 @@ namespace TheLastSignal.Core.Bootstrap
             {
                 string key = args[i];
                 string next = (i + 1 < args.Length) ? args[i + 1] : null;
-                bool hasValue = !string.IsNullOrEmpty(next) && !next.StartsWith("-", StringComparison.Ordinal);
+                bool hasValue = !string.IsNullOrEmpty(next) && !IsKnownFlag(next);
                 string value = hasValue ? next : null;
 
                 switch (key)
@@ -119,6 +119,24 @@ namespace TheLastSignal.Core.Bootstrap
             }
 
             return config;
+        }
+
+        private static bool IsKnownFlag(string token)
+        {
+            return token == ModeArg ||
+                   token == PortArg ||
+                   token == MatchIdArg ||
+                   token == BackendUrlArg ||
+                   token == ServerSecretArg ||
+                   token == MaxPlayersArg ||
+                   token == BindAddressArg ||
+                   token == TestTokenArg ||
+                   token == StubAcceptAnyArg ||
+                   token == EmptyTimeoutArg ||
+                   token == MatchTimeoutArg ||
+                   string.Equals(token, "-batchmode", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(token, "-nographics", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(token, "-logFile", StringComparison.OrdinalIgnoreCase);
         }
 
         private static LaunchMode ParseMode(string value)

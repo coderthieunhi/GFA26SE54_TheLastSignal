@@ -49,8 +49,14 @@ namespace TheLastSignal.UI
 
         private static Sprite cachedWhiteFillSprite;
         private PlayerHealth boundPlayerHealth;
+        private PlayerController boundPlayerController;
         private PlayerSanityState boundSanityState;
         private PlayerStamina boundPlayerStamina;
+
+        private string cachedStatusBadgeText;
+        private string cachedHpDownedHint;
+        private string cachedSanityText;
+        private string cachedStaminaText;
 
         private TextMeshProUGUI hudHeaderTitleText;
         private GameObject centerStaminaTrack;
@@ -86,9 +92,12 @@ namespace TheLastSignal.UI
 
         private void HandleLanguageChanged(GameLanguage _)
         {
+            cachedStatusBadgeText = null;
+            cachedHpDownedHint = null;
+            cachedSanityText = null;
             if (hudHeaderTitleText != null)
             {
-                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>SINH TỒN</color> // CHỈ SỐ", "<color=#00E5FF>SURVIVOR</color> // VITALS");
+                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>PHI HÀNH ĐOÀN</color> // SINH HIỆU", "<color=#00E5FF>CREW</color> // VITALS");
             }
             if (boundPlayerHealth != null)
             {
@@ -129,6 +138,15 @@ namespace TheLastSignal.UI
             }
 
             RefreshLocalComponentBindings();
+            if (!shouldShow)
+            {
+                if (centerStaminaTrack != null && centerStaminaTrack.activeSelf)
+                {
+                    centerStaminaTrack.SetActive(false);
+                }
+                return;
+            }
+
             UpdateSanityAndRoleHud();
 
             // Smoothly animate ghost fill bar toward current fill
@@ -155,24 +173,50 @@ namespace TheLastSignal.UI
                 {
                     float alpha = 0.55f + 0.45f * Mathf.Sin(Time.time * 6f);
                     statusBadgeText.color = new Color(downedColor.r, downedColor.g, downedColor.b, alpha);
-                    int bleedSec = Mathf.CeilToInt(Mathf.Max(0f, boundPlayerHealth.BleedoutRemaining));
-                    statusBadgeText.text = GameLocalization.Text(
-                        $"<b><color=#FF2222>[GỤC NGÃ • {bleedSec}s]</color></b>",
-                        $"<b><color=#FF2222>[DOWNED • {bleedSec}s]</color></b>");
+                    string nextBadge;
+                    if (boundPlayerHealth.IsBleedoutEnabled)
+                    {
+                        int bleedSec = Mathf.CeilToInt(Mathf.Max(0f, boundPlayerHealth.BleedoutRemaining));
+                        nextBadge = GameLocalization.IsEnglish
+                            ? $"<b><color=#FF2222>[DOWNED • {bleedSec}s]</color></b>"
+                            : $"<b><color=#FF2222>[GỤC NGÃ • {bleedSec}s]</color></b>";
+                    }
+                    else
+                    {
+                        nextBadge = GameLocalization.IsEnglish
+                            ? "<b><color=#FF2222>[DOWNED]</color></b>"
+                            : "<b><color=#FF2222>[GỤC NGÃ]</color></b>";
+                    }
+                    if (!string.Equals(cachedStatusBadgeText, nextBadge, System.StringComparison.Ordinal))
+                    {
+                        cachedStatusBadgeText = nextBadge;
+                        statusBadgeText.text = nextBadge;
+                    }
                     if (hpText != null)
                     {
-                        hpText.text = GameLocalization.Text("CHỜ ĐỒNG ĐỘI GIỮ [E] CỨU", "HOLD [E] NEARBY TO REVIVE");
+                        string nextHint = GameLocalization.IsEnglish ? "WAIT FOR TEAMMATE [E] TO REVIVE" : "CHỜ ĐỒNG ĐỘI GIỮ [E] CỨU";
+                        if (!string.Equals(cachedHpDownedHint, nextHint, System.StringComparison.Ordinal))
+                        {
+                            cachedHpDownedHint = nextHint;
+                            hpText.text = nextHint;
+                        }
                     }
                 }
                 else if (boundPlayerHealth.IsAlive)
                 {
+                    cachedHpDownedHint = null;
                     statusBadgeText.color = Color.white;
                     float ratio = boundPlayerHealth.HealthPercent;
-                    statusBadgeText.text = ratio > 0.5f
-                        ? GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>")
+                    string nextBadge = ratio > 0.5f
+                        ? (GameLocalization.IsEnglish ? "<color=#2ECC71>[NOMINAL]</color>" : "<color=#2ECC71>[KHỎE MẠNH]</color>")
                         : (ratio > 0.25f
-                            ? GameLocalization.Text("<color=#F39C12>[CẢNH BÁO]</color>", "<color=#F39C12>[CAUTION]</color>")
-                            : GameLocalization.Text("<color=#E74C3C>[NGUY KỊCH]</color>", "<color=#E74C3C>[CRITICAL]</color>"));
+                            ? (GameLocalization.IsEnglish ? "<color=#F39C12>[CAUTION]</color>" : "<color=#F39C12>[CẢNH BÁO]</color>")
+                            : (GameLocalization.IsEnglish ? "<color=#E74C3C>[CRITICAL]</color>" : "<color=#E74C3C>[NGUY KỊCH]</color>"));
+                    if (!string.Equals(cachedStatusBadgeText, nextBadge, System.StringComparison.Ordinal))
+                    {
+                        cachedStatusBadgeText = nextBadge;
+                        statusBadgeText.text = nextBadge;
+                    }
                 }
             }
 
@@ -186,13 +230,25 @@ namespace TheLastSignal.UI
         {
             if (centerStaminaTrack == null || centerStaminaFill == null) return;
 
+            if (!ShouldShowHealthHud())
+            {
+                if (centerStaminaTrack.activeSelf)
+                {
+                    centerStaminaTrack.SetActive(false);
+                }
+                return;
+            }
+
             bool shouldShow = false;
             bool isExhausted = false;
             float ratio = 1f;
             if (boundPlayerStamina != null && boundPlayerHealth != null && boundPlayerHealth.IsAlive && !boundPlayerHealth.IsDowned)
             {
-                var ctrl = boundPlayerHealth.GetComponent<PlayerController>();
-                bool isMonster = ctrl != null && ctrl.IsMonster;
+                if (boundPlayerController == null || boundPlayerController.gameObject != boundPlayerHealth.gameObject)
+                {
+                    boundPlayerController = boundPlayerHealth.GetComponent<PlayerController>();
+                }
+                bool isMonster = boundPlayerController != null && boundPlayerController.IsMonster;
                 if (!isMonster && boundPlayerStamina.MaxStamina > 0f)
                 {
                     ratio = Mathf.Clamp01(boundPlayerStamina.CurrentStamina / boundPlayerStamina.MaxStamina);
@@ -263,12 +319,27 @@ namespace TheLastSignal.UI
 
         private void RefreshLocalComponentBindings()
         {
+            if (boundPlayerHealth == null && PlayerHealth.Local != null)
+            {
+                BindToPlayer(PlayerHealth.Local);
+                return;
+            }
+
             PlayerController local = PlayerController.Local;
             if (local == null) return;
 
             if (boundSanityState == null || boundSanityState.gameObject != local.gameObject)
             {
+                if (boundSanityState != null)
+                {
+                    boundSanityState.OnSanityChanged -= HandleSanityChanged;
+                }
                 boundSanityState = local.GetComponent<PlayerSanityState>();
+                if (boundSanityState != null)
+                {
+                    boundSanityState.OnSanityChanged -= HandleSanityChanged;
+                    boundSanityState.OnSanityChanged += HandleSanityChanged;
+                }
             }
             if (boundPlayerStamina == null || boundPlayerStamina.gameObject != local.gameObject)
             {
@@ -281,34 +352,7 @@ namespace TheLastSignal.UI
             if (sanityFillImage != null && sanityText != null)
             {
                 float sanity = boundSanityState != null ? boundSanityState.Sanity : 100f;
-                float pct = Mathf.Clamp01(sanity / 100f);
-                sanityFillImage.fillAmount = pct;
-
-                string tag;
-                Color barColor;
-                if (sanity >= 70f)
-                {
-                    tag = GameLocalization.Text("ỔN ĐỊNH", "STEADY");
-                    barColor = new Color(0.22f, 0.74f, 0.97f, 1f);
-                }
-                else if (sanity >= 40f)
-                {
-                    tag = GameLocalization.Text("BẤT AN", "UNEASY");
-                    barColor = new Color(0.95f, 0.65f, 0.12f, 1f);
-                }
-                else if (sanity >= 15f)
-                {
-                    tag = GameLocalization.Text("HOẢNG LOẠN", "DISTRESSED");
-                    barColor = new Color(0.96f, 0.42f, 0.14f, 1f);
-                }
-                else
-                {
-                    tag = GameLocalization.Text("SUY SỤP", "BREAKING");
-                    barColor = new Color(0.95f, 0.22f, 0.22f, 1f);
-                }
-
-                sanityFillImage.color = barColor;
-                sanityText.text = GameLocalization.Text($"LÝ TRÍ: {Mathf.CeilToInt(sanity)}% [{tag}]", $"SANITY: {Mathf.CeilToInt(sanity)}% [{tag}]");
+                UpdateSanityVisuals(sanity);
             }
 
             if (staminaFillImage != null && staminaText != null)
@@ -333,13 +377,20 @@ namespace TheLastSignal.UI
                     staminaFillImage.color = new Color(0.96f, 0.72f, 0.12f, 1f);
                 }
 
-                staminaText.text = exhausted
-                    ? GameLocalization.Text(
-                        $"THỂ LỰC <b>{curStam:0}</b> / {maxStam:0} <color=#EF4444>[KIỆT SỨC]</color>",
-                        $"STAMINA <b>{curStam:0}</b> / {maxStam:0} <color=#EF4444>[EXHAUSTED]</color>")
-                    : GameLocalization.Text(
-                        $"THỂ LỰC <b>{curStam:0}</b> / {maxStam:0}",
-                        $"STAMINA <b>{curStam:0}</b> / {maxStam:0}");
+                int curStamInt = Mathf.RoundToInt(curStam);
+                int maxStamInt = Mathf.RoundToInt(maxStam);
+                string nextStamText = exhausted
+                    ? (GameLocalization.IsEnglish
+                        ? $"STAMINA <b>{curStamInt}</b> / {maxStamInt} <color=#EF4444>[EXHAUSTED]</color>"
+                        : $"THỂ LỰC <b>{curStamInt}</b> / {maxStamInt} <color=#EF4444>[KIỆT SỨC]</color>")
+                    : (GameLocalization.IsEnglish
+                        ? $"STAMINA <b>{curStamInt}</b> / {maxStamInt}"
+                        : $"THỂ LỰC <b>{curStamInt}</b> / {maxStamInt}");
+                if (!string.Equals(cachedStaminaText, nextStamText, System.StringComparison.Ordinal))
+                {
+                    cachedStaminaText = nextStamText;
+                    staminaText.text = nextStamText;
+                }
             }
         }
 
@@ -437,7 +488,12 @@ namespace TheLastSignal.UI
             {
                 int curInt = Mathf.CeilToInt(sanityValue);
                 int maxInt = Mathf.CeilToInt(maxSanity);
-                sanityText.text = $"{GameLocalization.Text("LÝ TRÍ", "SANITY")} <b>{curInt}</b> / {maxInt}  [{stateLabel}]";
+                string nextSanity = $"{(GameLocalization.IsEnglish ? "SANITY" : "LÝ TRÍ")} <b>{curInt}</b> / {maxInt}  [{stateLabel}]";
+                if (!string.Equals(cachedSanityText, nextSanity, System.StringComparison.Ordinal))
+                {
+                    cachedSanityText = nextSanity;
+                    sanityText.text = nextSanity;
+                }
             }
         }
 
@@ -470,7 +526,7 @@ namespace TheLastSignal.UI
             {
                 if (ratio > 0.5f)
                 {
-                    statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
+                    statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[KHỎE MẠNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
                 }
                 else if (ratio > 0.25f)
                 {
@@ -496,7 +552,7 @@ namespace TheLastSignal.UI
             {
                 case PlayerLifeState.Alive:
                     float ratio = boundPlayerHealth != null ? boundPlayerHealth.HealthPercent : 1f;
-                    statusBadgeText.text = ratio > 0.5f ? GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>") :
+                    statusBadgeText.text = ratio > 0.5f ? GameLocalization.Text("<color=#2ECC71>[KHỎE MẠNH]</color>", "<color=#2ECC71>[NOMINAL]</color>") :
                         (ratio > 0.25f ? GameLocalization.Text("<color=#F39C12>[CẢNH BÁO]</color>", "<color=#F39C12>[CAUTION]</color>") : GameLocalization.Text("<color=#E74C3C>[NGUY KỊCH]</color>", "<color=#E74C3C>[CRITICAL]</color>"));
                     break;
 
@@ -658,7 +714,7 @@ namespace TheLastSignal.UI
                 titleObj.transform.SetParent(headerRow.transform, false);
                 hudHeaderTitleText = titleObj.AddComponent<TextMeshProUGUI>();
                 if (sharedFont != null) hudHeaderTitleText.font = sharedFont;
-                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>SINH TỒN</color> // CHỈ SỐ", "<color=#00E5FF>SURVIVOR</color> // VITALS");
+                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>PHI HÀNH ĐOÀN</color> // SINH HIỆU", "<color=#00E5FF>CREW</color> // VITALS");
                 hudHeaderTitleText.fontSize = 12.5f;
                 hudHeaderTitleText.fontStyle = FontStyles.Bold;
                 hudHeaderTitleText.alignment = TextAlignmentOptions.Left;
@@ -672,7 +728,7 @@ namespace TheLastSignal.UI
                 badgeObj.transform.SetParent(headerRow.transform, false);
                 statusBadgeText = badgeObj.AddComponent<TextMeshProUGUI>();
                 if (sharedFont != null) statusBadgeText.font = sharedFont;
-                statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[ỔN ĐỊNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
+                statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[KHỎE MẠNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
                 statusBadgeText.fontSize = 12f;
                 statusBadgeText.fontStyle = FontStyles.Bold;
                 statusBadgeText.alignment = TextAlignmentOptions.Right;
@@ -770,7 +826,7 @@ namespace TheLastSignal.UI
                 {
                     hudHeaderTitleText = hdrTitle;
                     if (sharedFont != null) hdrTitle.font = sharedFont;
-                    hdrTitle.text = GameLocalization.Text("<color=#00E5FF>SINH TỒN</color> // CHỈ SỐ", "<color=#00E5FF>SURVIVOR</color> // VITALS");
+                    hdrTitle.text = GameLocalization.Text("<color=#00E5FF>PHI HÀNH ĐOÀN</color> // SINH HIỆU", "<color=#00E5FF>CREW</color> // VITALS");
                 }
 
                 if (statusBadgeText != null && sharedFont != null) statusBadgeText.font = sharedFont;
@@ -930,15 +986,26 @@ namespace TheLastSignal.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void InitializeBootstrap()
         {
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded += (scene, mode) =>
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
             {
-                EnsureHUDInActiveScene();
-            };
+                return;
+            }
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= HandleSceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += HandleSceneLoaded;
+            EnsureHUDInActiveScene();
+        }
+
+        private static void HandleSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
             EnsureHUDInActiveScene();
         }
 
         private static void EnsureHUDInActiveScene()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return;
+            }
             if (FindAnyObjectByType<PlayerHealthHUD>() == null)
             {
                 GameObject canvasObj = GameObject.Find("HUD_Canvas");

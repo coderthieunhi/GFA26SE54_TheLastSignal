@@ -34,13 +34,13 @@ namespace TheLastSignal.Entities.Environment
             switch (sector)
             {
                 case RoomSector.North_CrewQuarters:
-                    return TheLastSignal.Core.GameLocalization.Text("Khu Thủy Thủ (Crew Quarters)", "Crew Quarters (North)");
+                    return TheLastSignal.Core.GameLocalization.Text("Khu Thủy Thủ (Bắc)", "Crew Quarters (North)");
                 case RoomSector.West_MedBay:
-                    return TheLastSignal.Core.GameLocalization.Text("Phòng Y Tế (Med Bay)", "Med Bay (West)");
+                    return TheLastSignal.Core.GameLocalization.Text("Phòng Y Tế (Tây)", "Med Bay (West)");
                 case RoomSector.East_ConsoleAlpha:
-                    return TheLastSignal.Core.GameLocalization.Text("Phòng Điều Khiển (Console Alpha)", "Console Alpha (East)");
+                    return TheLastSignal.Core.GameLocalization.Text("Điều Khiển Alpha (Đông)", "Console Alpha (East)");
                 case RoomSector.South_Airlock:
-                    return TheLastSignal.Core.GameLocalization.Text("Khoang Khí Áp (Airlock)", "Airlock (South)");
+                    return TheLastSignal.Core.GameLocalization.Text("Khoang Khí Áp (Nam)", "Airlock (South)");
                 default:
                     return displayName;
             }
@@ -71,9 +71,12 @@ namespace TheLastSignal.Entities.Environment
         private RoomSector currentSector = RoomSector.North_CrewQuarters;
         private bool isTerminalOpen = false;
         private int openedFrame = -1;
+        private float nextLiveScanTime = 0f;
         private bool ownsRenderTexture = false;
         private Dictionary<Light2D, float> defaultLightIntensities = new Dictionary<Light2D, float>();
+        private Dictionary<Light2D, bool> defaultLightEnabled = new Dictionary<Light2D, bool>();
 
+        public static bool IsAnyOpen { get; private set; }
         public bool IsTerminalOpen => isTerminalOpen;
         public RoomSector CurrentSector => currentSector;
 
@@ -103,12 +106,30 @@ namespace TheLastSignal.Entities.Environment
 
         private void Start()
         {
+            CaptureDefaultLightStates();
             EnsureSurveillanceSystem();
         }
 
         private void Update()
         {
-            if (!isTerminalOpen || TheLastSignal.UI.SurvivorChatUI.IsTyping || TheLastSignal.UI.PauseMenuUI.IsPaused) return;
+            if (!isTerminalOpen) return;
+
+            if (activePlayer == null ||
+                (activePlayer.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) ||
+                (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying) ||
+                RoomLobbyUI.IsLobbyVisible)
+            {
+                CloseTerminal();
+                return;
+            }
+
+            if (Time.unscaledTime >= nextLiveScanTime)
+            {
+                nextLiveScanTime = Time.unscaledTime + 0.5f;
+                RefreshActiveSectorScanOnly();
+            }
+
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping || TheLastSignal.UI.PauseMenuUI.IsPaused) return;
             if (Time.frameCount <= openedFrame) return;
 
             Keyboard kb = Keyboard.current;
@@ -139,6 +160,11 @@ namespace TheLastSignal.Entities.Environment
 
         private void OnDestroy()
         {
+            if (isTerminalOpen)
+            {
+                isTerminalOpen = false;
+                IsAnyOpen = false;
+            }
             if (ownsRenderTexture && renderTexture != null)
             {
                 renderTexture.Release();
@@ -150,54 +176,61 @@ namespace TheLastSignal.Entities.Environment
 
         public void InitializeSectors()
         {
-            if (sectors != null && sectors.Count == 4) return;
-
-            sectors = new List<SectorData>
+            if (sectors == null || sectors.Count != 4)
             {
-                new SectorData
+                sectors = new List<SectorData>
                 {
-                    sector = RoomSector.North_CrewQuarters,
-                    displayName = "Khu Thủy Thủ (Crew Quarters)",
-                    sectorCode = "SECTOR 01 - NORTH",
-                    cameraPosition = new Vector3(0.0f, 43.0f, -10f),
-                    cameraOrthoSize = 6.2f,
-                    sectorBounds = new Bounds(new Vector3(0.0f, 43.0f, 0f), new Vector3(13f, 13f, 10f)),
-                    roomRoot = GameObject.Find("CrewQuarters")
-                },
-                new SectorData
-                {
-                    sector = RoomSector.West_MedBay,
-                    displayName = "Phòng Y Tế (Med Bay)",
-                    sectorCode = "SECTOR 02 - WEST",
-                    cameraPosition = new Vector3(-15.5f, 28.0f, -10f),
-                    cameraOrthoSize = 4.8f,
-                    sectorBounds = new Bounds(new Vector3(-15.5f, 28.0f, 0f), new Vector3(12f, 10f, 10f)),
-                    roomRoot = GameObject.Find("MedBay_Decorations")
-                },
-                new SectorData
-                {
-                    sector = RoomSector.East_ConsoleAlpha,
-                    displayName = "Phòng Điều Khiển (Console Alpha)",
-                    sectorCode = "SECTOR 03 - EAST",
-                    cameraPosition = new Vector3(15.5f, 28.0f, -10f),
-                    cameraOrthoSize = 5.2f,
-                    sectorBounds = new Bounds(new Vector3(15.5f, 28.0f, 0f), new Vector3(12f, 11f, 10f)),
-                    roomRoot = GameObject.Find("ConsoleAlpha_Decorations")
-                },
-                new SectorData
-                {
-                    sector = RoomSector.South_Airlock,
-                    displayName = "Khoang Khí Áp (Air Lock)",
-                    sectorCode = "SECTOR 04 - SOUTH",
-                    cameraPosition = new Vector3(0.0f, 13.0f, -10f),
-                    cameraOrthoSize = 5.2f,
-                    sectorBounds = new Bounds(new Vector3(0.0f, 13.0f, 0f), new Vector3(11f, 11f, 10f)),
-                    roomRoot = GameObject.Find("Airlock_Decorations")
-                }
-            };
+                    new SectorData
+                    {
+                        sector = RoomSector.North_CrewQuarters,
+                        displayName = "Khu Thủy Thủ (Crew Quarters)",
+                        sectorCode = "SECTOR 01 - NORTH",
+                        cameraPosition = new Vector3(0.0f, 43.0f, -10f),
+                        cameraOrthoSize = 6.2f,
+                        sectorBounds = new Bounds(new Vector3(0.0f, 43.0f, 0f), new Vector3(13f, 13f, 10f)),
+                        roomRoot = GameObject.Find("CrewQuarters")
+                    },
+                    new SectorData
+                    {
+                        sector = RoomSector.West_MedBay,
+                        displayName = "Phòng Y Tế (Med Bay)",
+                        sectorCode = "SECTOR 02 - WEST",
+                        cameraPosition = new Vector3(-15.5f, 28.0f, -10f),
+                        cameraOrthoSize = 4.8f,
+                        sectorBounds = new Bounds(new Vector3(-15.5f, 28.0f, 0f), new Vector3(12f, 10f, 10f)),
+                        roomRoot = GameObject.Find("MedBay_Decorations")
+                    },
+                    new SectorData
+                    {
+                        sector = RoomSector.East_ConsoleAlpha,
+                        displayName = "Phòng Điều Khiển (Console Alpha)",
+                        sectorCode = "SECTOR 03 - EAST",
+                        cameraPosition = new Vector3(15.5f, 28.0f, -10f),
+                        cameraOrthoSize = 5.2f,
+                        sectorBounds = new Bounds(new Vector3(15.5f, 28.0f, 0f), new Vector3(12f, 11f, 10f)),
+                        roomRoot = GameObject.Find("ConsoleAlpha_Decorations")
+                    },
+                    new SectorData
+                    {
+                        sector = RoomSector.South_Airlock,
+                        displayName = "Khoang Khí Áp (Nam)",
+                        sectorCode = "SECTOR 04 - SOUTH",
+                        cameraPosition = new Vector3(0.0f, 13.0f, -10f),
+                        cameraOrthoSize = 5.2f,
+                        sectorBounds = new Bounds(new Vector3(0.0f, 13.0f, 0f), new Vector3(11f, 11f, 10f)),
+                        roomRoot = GameObject.Find("Airlock_Decorations")
+                    }
+                };
+            }
 
-            // Collect lights and store initial intensities
+            // Always collect lights and store initial intensities + enabled states
+            CaptureDefaultLightStates();
+        }
+
+        private void CaptureDefaultLightStates()
+        {
             defaultLightIntensities.Clear();
+            defaultLightEnabled.Clear();
             foreach (var sec in sectors)
             {
                 if (sec.roomRoot != null)
@@ -212,6 +245,7 @@ namespace TheLastSignal.Entities.Environment
                             if (!defaultLightIntensities.ContainsKey(l))
                             {
                                 defaultLightIntensities[l] = l.intensity;
+                                defaultLightEnabled[l] = l.enabled;
                             }
                         }
                     }
@@ -260,7 +294,7 @@ namespace TheLastSignal.Entities.Environment
 
         public override bool CanInteract(PlayerController player)
         {
-            if (isTerminalOpen) return false;
+            if (isTerminalOpen || player == null || player.IsMonster) return false;
             return base.CanInteract(player);
         }
 
@@ -275,7 +309,9 @@ namespace TheLastSignal.Entities.Environment
             EnsureSurveillanceSystem();
 
             isTerminalOpen = true;
+            IsAnyOpen = true;
             openedFrame = Time.frameCount;
+            nextLiveScanTime = Time.unscaledTime + 0.5f;
 
             // Freeze player controls while operating terminal
             if (activePlayer != null)
@@ -307,6 +343,7 @@ namespace TheLastSignal.Entities.Environment
             if (!isTerminalOpen) return;
 
             isTerminalOpen = false;
+            IsAnyOpen = false;
 
             // Disable camera
             if (surveillanceCamera != null)
@@ -323,14 +360,31 @@ namespace TheLastSignal.Entities.Environment
                 terminalUI.Hide();
             }
 
-            // Restore player controls
+            // Restore player controls safely
             if (activePlayer != null)
             {
-                activePlayer.SetControlEnabled(true);
+                bool isAlive = !activePlayer.TryGetComponent(out PlayerHealth ph) || ph.IsAlive;
+                bool isPlaying = TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying;
+                if (isAlive && isPlaying && !PauseMenuUI.IsPaused && !RoomLobbyUI.IsLobbyVisible && !HUDManager.IsEndMatchVisible)
+                {
+                    activePlayer.SetControlEnabled(true);
+                }
                 activePlayer = null;
             }
 
             Debug.Log("[RoomInspectionConsole] Terminal closed. Resumed normal gameplay.");
+        }
+
+        private void RefreshActiveSectorScanOnly()
+        {
+            SectorData data = sectors.Find(s => s.sector == currentSector);
+            if (data == null) return;
+
+            ScanEntitiesInSector(data.sectorBounds, out bool monsterDetected, out string monsterInfo, out int crewCount);
+            if (terminalUI != null)
+            {
+                terminalUI.UpdateFeed(data, monsterDetected, monsterInfo, crewCount);
+            }
         }
 
         public void InspectSector(RoomSector sector)
@@ -400,6 +454,10 @@ namespace TheLastSignal.Entities.Environment
                     {
                         l.intensity = defaultLightIntensities[l];
                     }
+                    if (defaultLightEnabled.ContainsKey(l))
+                    {
+                        l.enabled = defaultLightEnabled[l];
+                    }
                 }
             }
         }
@@ -410,41 +468,67 @@ namespace TheLastSignal.Entities.Environment
             monsterInfo = "";
             crewCount = 0;
 
-            // Detect players
+            // Detect players (classify Monster player as hostile threat, exclude Dead/Escaped crew)
             var players = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
             foreach (var p in players)
             {
-                if (p != null && bounds.Contains(p.transform.position))
+                if (p == null || !bounds.Contains(p.transform.position)) continue;
+                if (p.TryGetComponent(out PlayerHealth ph) && (ph.IsDead || ph.IsEscaped)) continue;
+
+                if (p.IsMonster)
+                {
+                    monsterDetected = true;
+                    monsterInfo = "THE SHADE";
+                }
+                else
                 {
                     crewCount++;
                 }
             }
 
-            // Detect monster / hostile entities
-            // Check by MonsterView, tags, or name
-            var allRenderers = FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Exclude);
-            foreach (var r in allRenderers)
+            // Also detect AI Shade or standalone monster entities
+            if (!monsterDetected)
             {
-                if (r == null || !r.gameObject.activeInHierarchy) continue;
-
-                Vector3 pos = r.transform.position;
-                if (!bounds.Contains(pos)) continue;
-
-                string lowerName = r.gameObject.name.ToLower();
-                bool isMonster = lowerName.Contains("monster") || lowerName.Contains("shade") || 
-                                lowerName.Contains("creature") || r.gameObject.CompareTag("Monster");
-
-                if (!isMonster)
+                var aiShades = TheLastSignal.Entities.Monster.ShadeAIController.ActiveInstances;
+                for (int i = 0; i < aiShades.Count; i++)
                 {
-                    var mv = r.GetComponentInParent<TheLastSignal.Entities.Monster.MonsterView>();
-                    if (mv != null) isMonster = true;
+                    var ai = aiShades[i];
+                    if (ai != null && ai.gameObject.activeInHierarchy && bounds.Contains(ai.transform.position))
+                    {
+                        monsterDetected = true;
+                        monsterInfo = "THE SHADE";
+                        break;
+                    }
                 }
+            }
 
-                if (isMonster)
+            if (!monsterDetected)
+            {
+                var allRenderers = FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Exclude);
+                foreach (var r in allRenderers)
                 {
-                    monsterDetected = true;
-                    monsterInfo = r.gameObject.name;
-                    break;
+                    if (r == null || !r.gameObject.activeInHierarchy) continue;
+                    if (r.GetComponentInParent<PlayerController>() != null) continue;
+
+                    Vector3 pos = r.transform.position;
+                    if (!bounds.Contains(pos)) continue;
+
+                    string lowerName = r.gameObject.name.ToLower();
+                    bool isMonster = lowerName.Contains("monster") || lowerName.Contains("shade") ||
+                                    lowerName.Contains("creature") || r.gameObject.CompareTag("Monster");
+
+                    if (!isMonster)
+                    {
+                        var mv = r.GetComponentInParent<TheLastSignal.Entities.Monster.MonsterView>();
+                        if (mv != null) isMonster = true;
+                    }
+
+                    if (isMonster)
+                    {
+                        monsterDetected = true;
+                        monsterInfo = "THE SHADE";
+                        break;
+                    }
                 }
             }
         }

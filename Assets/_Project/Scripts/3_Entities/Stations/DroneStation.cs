@@ -199,8 +199,8 @@ namespace TheLastSignal.Entities.Stations
                 {
                     string roleName = GetLocalizedRoleName(role);
                     string restricted = GameLocalization.Text(
-                        "<color=#FF4444>[GIỚI HẠN]</color> Cần vai trò Điều Khiển Drone",
-                        "<color=#FF4444>[RESTRICTED]</color> Requires Drone Operator role");
+                        "<color=#FF4444>[KHÔNG ĐỦ QUYỀN]</color> Chỉ dành cho Điều Khiển Drone",
+                        "<color=#FF4444>[ACCESS DENIED]</color> Drone Operator Only");
 #if UNITY_EDITOR || DEBUG
                     return GameLocalization.Text(
                         $"{restricted} [{roleName}] - Nhấn <color=#FFDD44>[F2]</color> để đổi",
@@ -228,23 +228,13 @@ namespace TheLastSignal.Entities.Stations
 #endif
             }
 
-            return base.GetInteractionPrompt();
+            return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
         }
 
         private static string GetLocalizedRoleName(PlayerRole role)
         {
             if (role == null) return GameLocalization.Text("Không rõ", "Unknown");
-            switch (role.Role)
-            {
-                case SurvivorRole.Engineer:
-                    return GameLocalization.Text("Kỹ Sư", "Engineer");
-                case SurvivorRole.Logistics:
-                    return GameLocalization.Text("Hậu Cần", "Logistics");
-                case SurvivorRole.DroneOperator:
-                    return GameLocalization.Text("Điều Khiển Drone", "Drone Operator");
-                default:
-                    return role.Data != null ? role.Data.displayName : role.Role.ToString();
-            }
+            return GameLocalization.LocalizeRole(role.Role);
         }
 
         public override bool CanInteract(PlayerController player)
@@ -322,6 +312,16 @@ namespace TheLastSignal.Entities.Stations
                 {
                     // Already in flight at this console; exit and command drone back to dock
                     droneController.ExitFlightAndReturnToDock("Recalled via Station Terminal");
+                }
+                else if (droneController.CurrentBattery <= 0.5f)
+                {
+                    PlayAccessDeniedFeedback(player);
+                    TheLastSignal.UI.HUDManager.ShowToast(
+                        GameLocalization.Text(
+                            "PIN DRONE CẠN KIỆT — CẦN SẠC LẠI TẠI TRẠM",
+                            "DRONE BATTERY DEPLETED — RECHARGE AT DOCK"),
+                        new Color(1f, 0.35f, 0.25f, 1f),
+                        3.0f);
                 }
                 else
                 {

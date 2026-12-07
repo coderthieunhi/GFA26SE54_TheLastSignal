@@ -25,6 +25,7 @@ namespace TheLastSignal.UI.Tasks
         private Canvas canvas;
         private Image wireImage;
         private bool isConnected = false;
+        private bool dropHandledThisDrag = false;
 
         public bool IsLeft => isLeft;
         public WireColorType ColorType => colorType;
@@ -110,6 +111,8 @@ namespace TheLastSignal.UI.Tasks
         {
             if (!isLeft || isConnected || (manager != null && manager.IsFaultLocked)) return;
 
+            dropHandledThisDrag = false;
+
             if (manager != null)
             {
                 manager.PlayDragStartSfx();
@@ -132,6 +135,13 @@ namespace TheLastSignal.UI.Tasks
         public void OnEndDrag(PointerEventData eventData)
         {
             if (!isLeft || isConnected) return;
+
+            if (dropHandledThisDrag)
+            {
+                dropHandledThisDrag = false;
+                ResetWire();
+                return;
+            }
 
             if (manager != null && manager.IsFaultLocked)
             {
@@ -163,6 +173,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 if (draggedPoint.IsLeft && !draggedPoint.IsConnected)
                 {
+                    draggedPoint.dropHandledThisDrag = true;
                     if (manager != null)
                     {
                         manager.TryConnectWire(draggedPoint, this);

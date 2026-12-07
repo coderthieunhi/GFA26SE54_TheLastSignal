@@ -18,6 +18,9 @@ namespace TheLastSignal.Entities.Player
     {
         [SerializeField] private PlayerFlashlight flashlight;
         private Light2D light2D;
+        private float currentAngleDegrees;
+        private float targetAngleDegrees;
+        private bool hasInitialAngle;
 
         private void Awake()
         {
@@ -78,6 +81,16 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        private void Update()
+        {
+            if (flashlight == null || !flashlight.IsSpawned || flashlight.IsOwner || !hasInitialAngle) return;
+            if (!Mathf.Approximately(currentAngleDegrees, targetAngleDegrees))
+            {
+                currentAngleDegrees = Mathf.LerpAngle(currentAngleDegrees, targetAngleDegrees, Mathf.Min(1f, Time.deltaTime * 18f));
+                transform.rotation = Quaternion.Euler(0f, 0f, currentAngleDegrees - 90f);
+            }
+        }
+
         private void HandleToggled(bool isOn)
         {
             if (light2D != null)
@@ -88,8 +101,16 @@ namespace TheLastSignal.Entities.Player
 
         private void HandleAimChanged(float degrees)
         {
-            // URP 2D Point/Spot Light faces +Y at 0 deg rotation, while math aim angle 0 deg is +X
-            transform.rotation = Quaternion.Euler(0f, 0f, degrees - 90f);
+            if (float.IsNaN(degrees) || float.IsInfinity(degrees)) return;
+            targetAngleDegrees = degrees;
+            bool snap = flashlight == null || !flashlight.IsSpawned || flashlight.IsOwner || !hasInitialAngle;
+            if (snap)
+            {
+                hasInitialAngle = true;
+                currentAngleDegrees = degrees;
+                // URP 2D Point/Spot Light faces +Y at 0 deg rotation, while math aim angle 0 deg is +X
+                transform.rotation = Quaternion.Euler(0f, 0f, degrees - 90f);
+            }
         }
     }
 }

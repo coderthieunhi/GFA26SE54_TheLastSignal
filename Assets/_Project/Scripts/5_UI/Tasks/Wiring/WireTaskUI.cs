@@ -120,10 +120,14 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += OnLanguageChanged;
         }
 
         private void OnDestroy()
         {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= OnLanguageChanged;
+
             if (_instance == this)
             {
                 _instance = null;
@@ -265,7 +269,7 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -30);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = TheLastSignal.Core.GameLocalization.Text("BẢNG MẠCH ĐIỆN ÁP", "ELECTRICAL JUNCTION PANEL");
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("ĐẤU NỐI MẠCH ĐIỆN", "WIRE BRIDGING");
             headerText.fontSize = 22;
             headerText.fontStyle = FontStyles.Bold;
             headerText.alignment = TextAlignmentOptions.Center;
@@ -757,6 +761,7 @@ namespace TheLastSignal.UI.Tasks
                 ir.anchoredPosition = new Vector2(0, -66);
                 ir.sizeDelta = new Vector2(-120, 24);
                 TextMeshProUGUI it = instGo.GetComponent<TextMeshProUGUI>();
+                _instructionText = it;
                 it.text = TheLastSignal.Core.GameLocalization.Text(
                     "ĐẤU NỐI TUẦN TỰ: Nối đúng thứ tự [+5V -> +12V -> +24V -> +48V]",
                     "SEQUENTIAL CALIBRATION: Bridge terminals in strict order [+5V -> +12V -> +24V -> +48V]");
@@ -774,6 +779,7 @@ namespace TheLastSignal.UI.Tasks
                 ir.sizeDelta = new Vector2(-120, 24);
                 if (instT.TryGetComponent(out TextMeshProUGUI it))
                 {
+                    _instructionText = it;
                     it.text = TheLastSignal.Core.GameLocalization.Text(
                         "ĐẤU NỐI TUẦN TỰ: Nối đúng thứ tự [+5V -> +12V -> +24V -> +48V]",
                         "SEQUENTIAL CALIBRATION: Bridge terminals in strict order [+5V -> +12V -> +24V -> +48V]");
@@ -1045,19 +1051,7 @@ namespace TheLastSignal.UI.Tasks
                 gameObject.SetActive(true);
             }
 
-            if (headerText != null && station != null)
-            {
-                string pipelineInfo = string.Empty;
-                if (station.TryGetComponent(out StationRepair repair))
-                {
-                    int step = repair.CompletedSteps + 1;
-                    int target = repair.GetTargetStepsForPlayer(player);
-                    pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
-                }
-                headerText.text = TheLastSignal.Core.GameLocalization.Text(
-                    $"BẢNG MẠCH ĐIỆN ÁP{pipelineInfo}",
-                    $"ELECTRICAL JUNCTION PANEL{pipelineInfo}");
-            }
+            RefreshHeaderLabel();
 
             SetupWires();
 
@@ -1214,7 +1208,7 @@ namespace TheLastSignal.UI.Tasks
                 string nextVolt = WireColorHelper.GetVoltageText(nextType);
                 string nextRole = WireColorHelper.GetSubsystem(nextType);
                 SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
-                    $"<color=#00E5FF><b>[ĐÃ ĐÓNG PHA {connectedCount}] BUS CÓ ĐIỆN. TIẾP TỤC {nextVolt} [{nextRole}].</b></color>",
+                    $"<color=#00E5FF><b>[ĐÃ ĐÓNG PHA {connectedCount}] MẠCH CÓ ĐIỆN. TIẾP TỤC {nextVolt} [{nextRole}].</b></color>",
                     $"<color=#00E5FF><b>[PHASE {connectedCount} CLOSED] BUS ENERGIZED. PROCEED WITH {nextVolt} [{nextRole}].</b></color>"));
             }
 
@@ -1249,8 +1243,8 @@ namespace TheLastSignal.UI.Tasks
             string expectedVolt = WireColorHelper.GetVoltageText(expectedType);
 
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
-                $"<color=#FF3333><b>[!] [SAI THỨ TỰ ĐIỆN ÁP] PHẢI NỐI {expectedVolt} TRƯỚC {attemptedVolt} — ĐÃ NGẮT TOÀN BỘ MẠCH! [!]</b></color>",
-                $"<color=#FF3333><b>[!] [VOLTAGE SEQUENCE FAULT] MUST BRIDGE {expectedVolt} BEFORE {attemptedVolt} — BREAKER TRIPPED! [!]</b></color>"));
+                $"<color=#FF3333><b>[!] [SAI THỨ TỰ] CẦN NỐI {expectedVolt} TRƯỚC {attemptedVolt} — ĐÃ NGẮT MẠCH! [!]</b></color>",
+                $"<color=#FF3333><b>[!] [SEQUENCE FAULT] MUST BRIDGE {expectedVolt} BEFORE {attemptedVolt} — BREAKER TRIPPED! [!]</b></color>"));
 
             // Screen shake on TerminalBox
             Transform boxT = rootPanel != null ? rootPanel.transform.Find("TerminalBox") : null;
@@ -1306,7 +1300,7 @@ namespace TheLastSignal.UI.Tasks
             UpdateProgressText();
 
             SetTelemetryStatus(TheLastSignal.Core.GameLocalization.Text(
-                "<color=#FF9944><b>[ĐẶT LẠI CẦU DAO] ĐÃ XẢ TOÀN BỘ MẠCH. ĐANG CÂN LẠI...</b></color>",
+                "<color=#FF9944><b>[NGẮT CẦU DAO] ĐÃ XẢ TOÀN BỘ MẠCH. ĐANG CÂN LẠI...</b></color>",
                 "<color=#FF9944><b>[CIRCUIT BREAKER RESET] ALL BUSES DISCHARGED. RE-CALIBRATING...</b></color>"));
 
             yield return new WaitForSecondsRealtime(0.35f);
@@ -1387,6 +1381,47 @@ namespace TheLastSignal.UI.Tasks
             }
         }
 
+        private TextMeshProUGUI _instructionText;
+
+        private void OnLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (rootPanel != null && rootPanel.activeInHierarchy)
+            {
+                RefreshLocalization();
+            }
+        }
+
+        private void RefreshHeaderLabel()
+        {
+            if (headerText == null) return;
+            string pipelineInfo = string.Empty;
+            if (activeTaskLocation != null && activeTaskLocation.TryGetComponent(out StationRepair repair))
+            {
+                int step = repair.CompletedSteps + 1;
+                int target = repair.GetTargetStepsForPlayer(activePlayer);
+                pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STEP {step}/{target}]");
+            }
+            headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                $"ĐẤU NỐI MẠCH ĐIỆN{pipelineInfo}",
+                $"WIRE BRIDGING{pipelineInfo}");
+        }
+
+        private void RefreshLocalization()
+        {
+            RefreshHeaderLabel();
+            if (_instructionText != null)
+            {
+                _instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "ĐẤU NỐI TUẦN TỰ: Nối đúng thứ tự [+5V -> +12V -> +24V -> +48V]",
+                    "SEQUENTIAL CALIBRATION: Bridge terminals in strict order [+5V -> +12V -> +24V -> +48V]");
+            }
+            UpdateProgressText();
+            if (rootPanel != null)
+            {
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
         private void UpdateProgressText()
         {
             if (progressText != null)
@@ -1394,8 +1429,8 @@ namespace TheLastSignal.UI.Tasks
                 if (connectedCount >= 4)
                 {
                     progressText.text = TheLastSignal.Core.GameLocalization.Text(
-                        "<color=#00FF7F><b>>>> HOÀN TẤT MẠCH ĐIỆN -- TẤT CẢ ĐÃ CÓ ĐIỆN <<<</b></color>",
-                        "<color=#00FF7F><b>>>> CIRCUIT COMPLETED -- ALL BUSES ENERGIZED <<<</b></color>");
+                        "<color=#00FF7F><b>>>> HOÀN TẤT MẠCH ĐIỆN — TẤT CẢ ĐÃ CÓ ĐIỆN <<<</b></color>",
+                        "<color=#00FF7F><b>>>> CIRCUIT COMPLETED — ALL BUSES ENERGIZED <<<</b></color>");
                 }
                 else
                 {
@@ -1470,11 +1505,19 @@ namespace TheLastSignal.UI.Tasks
                 audioSource.Stop();
             }
 
+            Transform boxT = rootPanel != null ? rootPanel.transform.Find("TerminalBox") : null;
+            if (boxT != null && boxT.TryGetComponent(out RectTransform boxRect))
+            {
+                boxRect.anchoredPosition = Vector2.zero;
+            }
+
             // Clean up any in-progress dragged wire if interrupted mid-drag (ESC / Downed)
             foreach (var lp in leftPoints)
             {
                 if (lp != null && !lp.IsConnected) lp.ResetWire();
             }
+
+            activeTaskLocation?.NotifyMinigameClosed();
 
             if (activeTaskLocation != null && !subTaskReported)
             {

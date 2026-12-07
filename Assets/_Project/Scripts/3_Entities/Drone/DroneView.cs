@@ -618,6 +618,11 @@ namespace TheLastSignal.Entities.Drone
             }
         }
 
+        private bool hasInitialStatus;
+        private bool lastJammed;
+        private bool lastUvBurst;
+        private bool lastFlight;
+
         private void UpdateTacticalStatusVisuals()
         {
             if (controller == null) return;
@@ -626,43 +631,49 @@ namespace TheLastSignal.Entities.Drone
             bool uvBurst = controller.IsFlashBurstActive;
             bool flight = controller.IsFlightActive;
 
-            if (spotlightLight2D != null)
+            if (!hasInitialStatus || jammed != lastJammed || uvBurst != lastUvBurst || flight != lastFlight)
             {
-                spotlightLight2D.enabled = flight && !jammed;
-                if (uvBurst)
+                hasInitialStatus = true;
+                lastJammed = jammed;
+                lastUvBurst = uvBurst;
+                lastFlight = flight;
+
+                if (spotlightLight2D != null)
                 {
-                    float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 28f);
-                    spotlightLight2D.intensity = 3.25f * pulse;
-                    spotlightLight2D.pointLightOuterRadius = 11.2f;
-                    spotlightLight2D.pointLightOuterAngle = 76f;
-                    spotlightLight2D.pointLightInnerAngle = 40f;
-                    spotlightLight2D.color = new Color(0.55f, 0.94f, 1.0f, 1f);
+                    spotlightLight2D.enabled = flight && !jammed;
+                    if (!uvBurst)
+                    {
+                        spotlightLight2D.intensity = 1.6f;
+                        spotlightLight2D.pointLightOuterRadius = 8.5f;
+                        spotlightLight2D.pointLightOuterAngle = 48f;
+                        spotlightLight2D.pointLightInnerAngle = 20f;
+                        spotlightLight2D.color = new Color(0.85f, 0.95f, 1.0f, 1f);
+                    }
+                    else
+                    {
+                        spotlightLight2D.pointLightOuterRadius = 11.2f;
+                        spotlightLight2D.pointLightOuterAngle = 76f;
+                        spotlightLight2D.pointLightInnerAngle = 40f;
+                        spotlightLight2D.color = new Color(0.55f, 0.94f, 1.0f, 1f);
+                    }
                 }
-                else
+
+                if (chassisRenderer != null && !jammed)
                 {
-                    spotlightLight2D.intensity = 1.6f;
-                    spotlightLight2D.pointLightOuterRadius = 8.5f;
-                    spotlightLight2D.pointLightOuterAngle = 48f;
-                    spotlightLight2D.pointLightInnerAngle = 20f;
-                    spotlightLight2D.color = new Color(0.85f, 0.95f, 1.0f, 1f);
+                    chassisRenderer.color = uvBurst ? new Color(0.80f, 0.98f, 1.0f, 1f) : Color.white;
                 }
             }
 
-            if (chassisRenderer != null)
+            if (uvBurst && spotlightLight2D != null && spotlightLight2D.enabled)
             {
-                if (jammed)
-                {
-                    float spark = (Mathf.Sin(Time.time * 36f) + 1f) * 0.5f;
-                    chassisRenderer.color = Color.Lerp(new Color(1f, 0.25f, 0.25f, 1f), new Color(1f, 0.85f, 0.4f, 1f), spark);
-                }
-                else if (uvBurst)
-                {
-                    chassisRenderer.color = new Color(0.80f, 0.98f, 1.0f, 1f);
-                }
-                else
-                {
-                    chassisRenderer.color = Color.white;
-                }
+                float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 28f);
+                spotlightLight2D.intensity = 3.25f * pulse;
+            }
+
+            if (jammed && chassisRenderer != null)
+            {
+                float spark = (Mathf.Sin(Time.time * 36f) + 1f) * 0.5f;
+                chassisRenderer.color = Color.Lerp(new Color(1f, 0.25f, 0.25f, 1f), new Color(1f, 0.85f, 0.4f, 1f), spark);
             }
         }
 

@@ -40,9 +40,12 @@ namespace TheLastSignal.Entities.Player
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private PlayerController playerController;
+        private PlayerHealth playerHealth;
         private UnityEngine.Camera cachedCamera;
         private float lastSentAngle;
+        private bool hasSentNetworkAngle;
         private float sendCooldownRemaining;
+        private float resyncTimer;
 
         // Offline fallback (no NetworkManager at all — Epic 1 single-player/solo practice).
         private bool offlineOn = true;
@@ -62,6 +65,7 @@ namespace TheLastSignal.Entities.Player
         private void Awake()
         {
             playerController = GetComponent<PlayerController>();
+            playerHealth = GetComponent<PlayerHealth>();
 
             if (coneSource == null)
             {
@@ -74,9 +78,18 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        public void ResetSyncState()
+        {
+            hasSentNetworkAngle = false;
+            lastSentAngle = 0f;
+            sendCooldownRemaining = 0f;
+            resyncTimer = 0f;
+        }
+
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();
+            ResetSyncState();
 
             flashlightOn.OnValueChanged += HandleOnChanged;
             aimAngleDegrees.OnValueChanged += HandleAimChanged;
@@ -147,7 +160,7 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            if (TryGetComponent(out PlayerHealth health) && health.IsDead)
+            if (playerHealth != null && !playerHealth.IsAlive)
             {
                 return;
             }
@@ -166,14 +179,22 @@ namespace TheLastSignal.Entities.Player
                 coneSource.ServerSetAimAngle(rawAngle);
             }
 
-            // Rate-limited, quantized network sync (~10-15 Hz max, only when changed).
-            sendCooldownRemaining -= Time.deltaTime;
-            float currentAngle = QuantizeAngle(rawAngle);
-            if (sendCooldownRemaining <= 0f && !Mathf.Approximately(currentAngle, lastSentAngle))
+            if (IsNetworkSessionActive && IsSpawned)
             {
-                lastSentAngle = currentAngle;
-                sendCooldownRemaining = config != null ? config.AimSendIntervalSeconds : 0.08f;
-                RequestAim(currentAngle);
+                // Rate-limited, quantized unreliable network sync (~12.5 Hz max when changed, plus 1 Hz drift check).
+                sendCooldownRemaining -= Time.deltaTime;
+                resyncTimer -= Time.deltaTime;
+                float currentAngle = QuantizeAngle(rawAngle);
+                bool angleChanged = !hasSentNetworkAngle || !Mathf.Approximately(currentAngle, lastSentAngle);
+                bool needsResync = resyncTimer <= 0f && !Mathf.Approximately(currentAngle, aimAngleDegrees.Value);
+                if (sendCooldownRemaining <= 0f && (angleChanged || needsResync))
+                {
+                    hasSentNetworkAngle = true;
+                    lastSentAngle = currentAngle;
+                    sendCooldownRemaining = config != null ? config.AimSendIntervalSeconds : 0.08f;
+                    resyncTimer = 1.0f;
+                    RequestAim(currentAngle);
+                }
             }
         }
 
@@ -247,6 +268,8 @@ namespace TheLastSignal.Entities.Player
 
         public void RequestToggle()
         {
+            if (playerHealth != null && !playerHealth.IsAlive) return;
+
             if (IsNetworkSessionActive)
             {
                 RequestToggleRpc();
@@ -280,17 +303,17 @@ namespace TheLastSignal.Entities.Player
         {
             if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
             if (playerController != null && playerController.IsMonster) return;
-            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
+            if (playerHealth != null && !playerHealth.IsAlive) return;
             flashlightOn.Value = !flashlightOn.Value;
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner, Delivery = RpcDelivery.Unreliable)]
         private void RequestAimRpc(float degrees)
         {
             if (float.IsNaN(degrees) || float.IsInfinity(degrees)) return;
             if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
             if (playerController != null && playerController.IsMonster) return;
-            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
+            if (playerHealth != null && !playerHealth.IsAlive) return;
             aimAngleDegrees.Value = QuantizeAngle(degrees);
         }
 

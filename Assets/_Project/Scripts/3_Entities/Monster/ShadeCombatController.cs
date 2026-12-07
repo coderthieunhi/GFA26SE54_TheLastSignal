@@ -67,6 +67,7 @@ namespace TheLastSignal.Entities.Monster
         public float DashCooldownPercent => Mathf.Clamp01(dashTimer / dashCooldown);
         public bool IsDashing => isDashing;
         public bool IsExposedToLight => isExposedToLight;
+        public bool IsInStrongLight => isInStrongLight;
         public bool IsStunned => stunState != null && stunState.IsStunned;
         public float StunRemaining => stunState != null ? stunState.StunRemaining : 0f;
         public PlayerHealth NearestSurvivorInRange => nearestSurvivor;
@@ -103,6 +104,9 @@ namespace TheLastSignal.Entities.Monster
             base.OnDestroy();
         }
 
+        private Coroutine activeDashCoroutine;
+        private Coroutine delayedShockwaveCoroutine;
+
         private void HandleStunStateChanged(bool stunned)
         {
             if (stunned)
@@ -110,11 +114,17 @@ namespace TheLastSignal.Entities.Monster
                 slashBufferTimer = 0f;
                 dashBufferTimer = 0f;
 
-                if (isDashing)
+                if (activeDashCoroutine != null)
                 {
-                    StopAllCoroutines();
-                    isDashing = false;
+                    StopCoroutine(activeDashCoroutine);
+                    activeDashCoroutine = null;
                 }
+                if (delayedShockwaveCoroutine != null)
+                {
+                    StopCoroutine(delayedShockwaveCoroutine);
+                    delayedShockwaveCoroutine = null;
+                }
+                isDashing = false;
 
                 if (playerController != null && (!IsNetworkSessionActive || IsOwner))
                 {
@@ -245,8 +255,11 @@ namespace TheLastSignal.Entities.Monster
 
             if (isInStrongLight)
             {
-                float strongDebuff = Mathf.Min(0.60f, Mathf.Min(safeDebuff, Mathf.Min(substationDebuff, droneUvDebuff)));
-                playerController.SpeedMultiplier = Mathf.Clamp(strongDebuff, 0.35f, 0.65f);
+                float strongDebuff = 1f;
+                if (inSafeLight) strongDebuff = Mathf.Min(strongDebuff, safeDebuff);
+                if (inSubstationLight) strongDebuff = Mathf.Min(strongDebuff, substationDebuff);
+                if (inDroneUvFlash) strongDebuff = Mathf.Min(strongDebuff, droneUvDebuff);
+                playerController.SpeedMultiplier = Mathf.Clamp(strongDebuff, 0.35f, 0.85f);
             }
             else if (isExposedToLight)
             {
@@ -365,10 +378,11 @@ namespace TheLastSignal.Entities.Monster
                 return;
             }
 
-            serverNextSlashTime = Time.time + slashCooldown;
+            serverNextSlashTime = Mathf.Max(Time.time, serverNextSlashTime) + slashCooldown;
             Vector2 authoritativeOrigin = transform.position;
             if (float.IsNaN(origin.x) || float.IsNaN(origin.y) || float.IsInfinity(origin.x) || float.IsInfinity(origin.y) ||
-                (origin - authoritativeOrigin).sqrMagnitude > 2.25f)
+                (origin - authoritativeOrigin).sqrMagnitude > 2.25f ||
+                IsSlashOccluded(authoritativeOrigin, origin))
             {
                 origin = authoritativeOrigin;
             }
@@ -447,7 +461,14 @@ namespace TheLastSignal.Entities.Monster
                         continue;
                     }
 
-                    if (IsSlashOccluded(origin, targetHealth.transform.position))
+                    Vector2 targetPos = targetHealth.transform.position;
+                    if (TheLastSignal.Systems.Monster.ShadeNavMeshWorld.IsPositionInAirlock(targetPos) ||
+                        SafeLightJunction.IsPositionInSafeZone(targetPos, out _))
+                    {
+                        continue;
+                    }
+
+                    if (IsSlashOccluded(origin, targetPos))
                     {
                         continue;
                     }
@@ -543,12 +564,14 @@ namespace TheLastSignal.Entities.Monster
                 PerformShadowDashServerRpc(startPos, dashDir);
                 if (IsOwner && !IsServer)
                 {
-                    StartCoroutine(PerformDashCoroutine(startPos, dashDir));
+                    if (activeDashCoroutine != null) StopCoroutine(activeDashCoroutine);
+                    activeDashCoroutine = StartCoroutine(PerformDashCoroutine(startPos, dashDir));
                 }
             }
             else
             {
-                StartCoroutine(PerformDashCoroutine(startPos, dashDir));
+                if (activeDashCoroutine != null) StopCoroutine(activeDashCoroutine);
+                activeDashCoroutine = StartCoroutine(PerformDashCoroutine(startPos, dashDir));
             }
         }
 
@@ -586,17 +609,23 @@ namespace TheLastSignal.Entities.Monster
         [ServerRpc]
         private void PerformShadowDashServerRpc(Vector2 startPos, Vector2 dashDir)
         {
-            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying)
+            {
+                if (!IsOwner) RejectShadowDashClientRpc(transform.position);
+                return;
+            }
 
             if (playerController == null || !playerController.IsMonster || IsStunned || (playerHealth != null && !playerHealth.IsAlive))
             {
                 Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: Shade is stunned, dead, or not Monster.");
+                if (!IsOwner) RejectShadowDashClientRpc(transform.position);
                 return;
             }
 
             if (Time.time < serverNextDashTime - 0.15f)
             {
                 Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: ability still on cooldown.");
+                if (!IsOwner) RejectShadowDashClientRpc(transform.position);
                 return;
             }
 
@@ -607,10 +636,11 @@ namespace TheLastSignal.Entities.Monster
             if (serverInStrongLight)
             {
                 Debug.LogWarning("[ShadeCombatController] Server rejected Shadow Dash: Shade is suppressed in strong light.");
+                if (!IsOwner) RejectShadowDashClientRpc(authoritativeStart);
                 return;
             }
 
-            serverNextDashTime = Time.time + dashCooldown;
+            serverNextDashTime = Mathf.Max(Time.time, serverNextDashTime) + dashCooldown;
             if (float.IsNaN(startPos.x) || float.IsNaN(startPos.y) || float.IsInfinity(startPos.x) || float.IsInfinity(startPos.y) ||
                 (startPos - authoritativeStart).sqrMagnitude > 2.25f)
             {
@@ -635,18 +665,45 @@ namespace TheLastSignal.Entities.Monster
             // Execute translation on Server ONLY IF Server is the Owner
             if (IsOwner)
             {
-                StartCoroutine(PerformDashCoroutine(startPos, dashDir));
+                if (activeDashCoroutine != null) StopCoroutine(activeDashCoroutine);
+                activeDashCoroutine = StartCoroutine(PerformDashCoroutine(startPos, dashDir));
             }
             else
             {
                 // Server doesn't fight client's NetworkTransform, but schedules authoritative landing shockwave
-                StartCoroutine(DelayedShockwaveCoroutine(targetPos, dashDir));
+                if (delayedShockwaveCoroutine != null) StopCoroutine(delayedShockwaveCoroutine);
+                delayedShockwaveCoroutine = StartCoroutine(DelayedShockwaveCoroutine(targetPos, dashDir));
+            }
+        }
+
+        [ClientRpc]
+        private void RejectShadowDashClientRpc(Vector2 authoritativePos)
+        {
+            if (!IsOwner || IsServer) return;
+            if (activeDashCoroutine != null)
+            {
+                StopCoroutine(activeDashCoroutine);
+                activeDashCoroutine = null;
+            }
+            isDashing = false;
+            dashTimer = 0f;
+            if (playerController != null)
+            {
+                playerController.IsMovementLocked = false;
+            }
+            transform.position = new Vector3(authoritativePos.x, authoritativePos.y, transform.position.z);
+            if (TryGetComponent(out Rigidbody2D rb2d))
+            {
+                rb2d.position = authoritativePos;
+                rb2d.linearVelocity = Vector2.zero;
             }
         }
 
         private IEnumerator DelayedShockwaveCoroutine(Vector2 targetPos, Vector2 dashDir)
         {
             yield return new WaitForSeconds(dashDuration);
+            delayedShockwaveCoroutine = null;
+            if (IsStunned || (playerHealth != null && !playerHealth.IsAlive)) yield break;
             ApplyDashLandingShockwave(targetPos, dashDir);
         }
 
@@ -667,7 +724,15 @@ namespace TheLastSignal.Entities.Monster
                         continue;
                     }
 
-                    Vector2 pushDir = ((Vector2)targetHealth.transform.position - landingPos).normalized;
+                    Vector2 targetPos = targetHealth.transform.position;
+                    if (TheLastSignal.Systems.Monster.ShadeNavMeshWorld.IsPositionInAirlock(targetPos) ||
+                        SafeLightJunction.IsPositionInSafeZone(targetPos, out _) ||
+                        IsSlashOccluded(landingPos, targetPos))
+                    {
+                        continue;
+                    }
+
+                    Vector2 pushDir = (targetPos - landingPos).normalized;
                     if (pushDir.sqrMagnitude < 0.001f) pushDir = dashDir;
 
                     if (targetHealth.TryGetComponent(out PlayerController targetPc))

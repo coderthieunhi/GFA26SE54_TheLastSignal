@@ -318,7 +318,7 @@ namespace TheLastSignal.Entities.Player
                     animTimer = 0f;
                     spriteRenderer.flipX = false;
                     Sprite targetSprite = GetDirectionalSprite(facing);
-                    if (targetSprite != null && (spriteRenderer.sprite != targetSprite || spriteRenderer.sprite.name.Contains("Placeholder") || (spriteRenderer.sprite.texture != null && spriteRenderer.sprite.texture.width <= 16)))
+                    if (targetSprite != null && spriteRenderer.sprite != targetSprite)
                     {
                         spriteRenderer.sprite = targetSprite;
                     }

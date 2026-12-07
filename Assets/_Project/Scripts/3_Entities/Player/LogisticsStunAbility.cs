@@ -36,7 +36,14 @@ namespace TheLastSignal.Entities.Player
         private PlayerController playerController;
         private PlayerHealth playerHealth;
         private float offlineCooldownRemaining;
+        private int cachedWallLayerMask;
+        private int cachedInteractableMask;
+        private ContactFilter2D cachedCombinedFilter;
+        private readonly RaycastHit2D[] linecastBuffer = new RaycastHit2D[8];
+        private float serverCooldownLocal;
+        private float cooldownNetSyncTimer;
         private static Sprite cachedRingSprite;
+        private static Material cachedArcMaterial;
 
         public float CooldownRemaining => IsNetworkSessionActive && IsSpawned
             ? Mathf.Max(0f, cooldownRemaining.Value)
@@ -50,11 +57,33 @@ namespace TheLastSignal.Entities.Player
         /// <summary>Raised locally with human-readable status feedback (success hit or rejection reason).</summary>
         public event Action<string, bool> OnAbilityFeedback;
 
+        public void ResetCooldown()
+        {
+            offlineCooldownRemaining = 0f;
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                cooldownRemaining.Value = 0f;
+            }
+        }
+
         private void Awake()
         {
             playerRole = GetComponent<PlayerRole>();
             playerController = GetComponent<PlayerController>();
             playerHealth = GetComponent<PlayerHealth>();
+
+            cachedWallLayerMask = lightingConfig != null ? lightingConfig.WallLayer.value : 0;
+            if (cachedWallLayerMask == 0)
+            {
+                cachedWallLayerMask = LayerMask.GetMask("Obstacle", "Wall", "Walls");
+            }
+            cachedInteractableMask = LayerMask.GetMask("Interactable");
+            cachedCombinedFilter = new ContactFilter2D
+            {
+                useTriggers = false,
+                useLayerMask = true,
+                layerMask = cachedWallLayerMask | cachedInteractableMask
+            };
         }
 
         private void Update()
@@ -99,9 +128,19 @@ namespace TheLastSignal.Entities.Player
         {
             if (IsNetworkSessionActive)
             {
-                if (cooldownRemaining.Value > 0f)
+                if (cooldownRemaining.Value > 0f || serverCooldownLocal > 0f)
                 {
-                    cooldownRemaining.Value = Mathf.Max(0f, cooldownRemaining.Value - deltaTime);
+                    if (serverCooldownLocal <= 0f || cooldownRemaining.Value > serverCooldownLocal)
+                    {
+                        serverCooldownLocal = cooldownRemaining.Value;
+                    }
+                    serverCooldownLocal = Mathf.Max(0f, serverCooldownLocal - deltaTime);
+                    cooldownNetSyncTimer += deltaTime;
+                    if (serverCooldownLocal <= 0f || cooldownNetSyncTimer >= 0.1f)
+                    {
+                        cooldownNetSyncTimer = 0f;
+                        cooldownRemaining.Value = serverCooldownLocal;
+                    }
                 }
             }
             else if (offlineCooldownRemaining > 0f)
@@ -165,21 +204,21 @@ namespace TheLastSignal.Entities.Player
             if (!RoleAbilityValidator.CanUseLogisticsAbility(role.Role, allowSoloAllRoles: true) || controller.IsMonster)
             {
                 Debug.LogWarning($"[LogisticsStunAbility] Rejected: {controller.name} is not Logistics.");
-                SendFeedbackToOwner("LOGISTICS ROLE REQUIRED", false);
+                SendFeedbackToOwner("emp_wrong_role", false);
                 return;
             }
 
             if (playerHealth != null && !playerHealth.IsAlive)
             {
                 Debug.LogWarning($"[LogisticsStunAbility] Rejected: {controller.name} is Downed/Dead.");
-                SendFeedbackToOwner("DISABLED WHILE DOWNED", false);
+                SendFeedbackToOwner("emp_incapacitated", false);
                 return;
             }
 
             if (!IsReady)
             {
                 Debug.LogWarning($"[LogisticsStunAbility] Rejected: ability still on cooldown ({CooldownRemaining:0.0}s).");
-                SendFeedbackToOwner($"RECHARGING ({CooldownRemaining:0.0}s)", false);
+                SendFeedbackToOwner(string.Format(System.Globalization.CultureInfo.InvariantCulture, "emp_cooldown:{0:0.0}", CooldownRemaining), false);
                 return;
             }
 
@@ -187,7 +226,7 @@ namespace TheLastSignal.Entities.Player
             if (target == null)
             {
                 Debug.LogWarning("[LogisticsStunAbility] Rejected: no living Shade target found.");
-                SendFeedbackToOwner("NO SHADE DETECTED", false);
+                SendFeedbackToOwner("emp_no_target", false);
                 return;
             }
 
@@ -203,14 +242,14 @@ namespace TheLastSignal.Entities.Player
             {
                 float dist = Mathf.Sqrt(distSqr);
                 Debug.LogWarning($"[LogisticsStunAbility] Rejected: Shade out of range ({dist:0.1}m > {range:0.1}m).");
-                SendFeedbackToOwner($"OUT OF RANGE ({dist:0.1}m / {range:0.0}m)", false);
+                SendFeedbackToOwner(string.Format(System.Globalization.CultureInfo.InvariantCulture, "emp_out_of_range:{0:0.1}/{1:0.0}", dist, range), false);
                 return;
             }
 
             if (IsOccludedByWall(selfPosition, targetPosition))
             {
                 Debug.LogWarning("[LogisticsStunAbility] Rejected: no line of sight to the Shade.");
-                SendFeedbackToOwner("BLOCKED BY OBSTACLE", false);
+                SendFeedbackToOwner("emp_occluded", false);
                 return;
             }
 
@@ -230,7 +269,7 @@ namespace TheLastSignal.Entities.Player
                 PlayEmpShockwaveLocalFx(selfPosition, targetPosition, range);
             }
 
-            SendFeedbackToOwner($"EMP HIT! SHADE STUNNED ({duration:0.0}s)", true);
+            SendFeedbackToOwner(string.Format(System.Globalization.CultureInfo.InvariantCulture, "emp_hit:{0:0.0}", duration), true);
             Debug.Log($"<color=cyan>[LogisticsStunAbility]</color> {controller.name} stunned The Shade ({target.name}) for {duration:0.1}s.");
         }
 
@@ -307,7 +346,18 @@ namespace TheLastSignal.Entities.Player
             arcLr.sortingOrder = 19;
             arcLr.startWidth = 0.10f;
             arcLr.endWidth = 0.06f;
-            arcLr.material = new Material(Shader.Find("Sprites/Default"));
+            if (cachedArcMaterial == null)
+            {
+                Shader defaultShader = Shader.Find("Sprites/Default");
+                if (defaultShader != null)
+                {
+                    cachedArcMaterial = new Material(defaultShader);
+                }
+            }
+            if (cachedArcMaterial != null)
+            {
+                arcLr.sharedMaterial = cachedArcMaterial;
+            }
             arcLr.startColor = new Color(0.4f, 0.95f, 1.0f, 0.95f);
             arcLr.endColor = new Color(0.95f, 0.7f, 0.15f, 0.95f);
 
@@ -430,59 +480,32 @@ namespace TheLastSignal.Entities.Player
                 return closest;
             }
 
-            // Fallback scan in case a standalone Monster or non-registered instance exists in scene
-            PlayerController[] allControllers = FindObjectsByType<PlayerController>();
-            for (int i = 0; i < allControllers.Length; i++)
+            var aiShades = TheLastSignal.Entities.Monster.ShadeAIController.ActiveInstances;
+            for (int i = 0; i < aiShades.Count; i++)
             {
-                PlayerController candidate = allControllers[i];
-                if (candidate == null || candidate == requester || !candidate.IsMonster)
+                var ai = aiShades[i];
+                if (ai != null && ai.isActiveAndEnabled)
                 {
-                    continue;
-                }
-
-                if (candidate.TryGetComponent(out PlayerHealth ph) && ph.IsDead)
-                {
-                    continue;
-                }
-
-                float dSqr = ((Vector2)candidate.transform.position - requesterPos).sqrMagnitude;
-                if (dSqr < closestDistSqr)
-                {
-                    closestDistSqr = dSqr;
-                    closest = candidate;
+                    return ai;
                 }
             }
-
-            if (closest != null)
-            {
-                return closest;
-            }
-
-            return FindAnyObjectByType<TheLastSignal.Entities.Monster.ShadeAIController>();
+            return null;
         }
 
         private bool IsOccludedByWall(Vector2 from, Vector2 to)
         {
-            LayerMask wallLayer = lightingConfig != null ? lightingConfig.WallLayer : (LayerMask)0;
-            if (wallLayer.value == 0)
-            {
-                wallLayer = LayerMask.GetMask("Obstacle", "Wall", "Walls");
-            }
-            LayerMask interactableLayer = LayerMask.GetMask("Interactable");
-            LayerMask combinedMask = wallLayer | interactableLayer;
-
-            if (combinedMask.value == 0)
+            if (cachedCombinedFilter.layerMask.value == 0)
             {
                 return false;
             }
 
-            RaycastHit2D[] hits = Physics2D.LinecastAll(from, to, combinedMask);
-            for (int i = 0; i < hits.Length; i++)
+            int hitCount = Physics2D.Linecast(from, to, cachedCombinedFilter, linecastBuffer);
+            for (int i = 0; i < hitCount; i++)
             {
-                Collider2D col = hits[i].collider;
+                Collider2D col = linecastBuffer[i].collider;
                 if (col == null || col.isTrigger) continue;
 
-                if (wallLayer.value != 0 && ((wallLayer.value & (1 << col.gameObject.layer)) != 0))
+                if (cachedWallLayerMask != 0 && ((cachedWallLayerMask & (1 << col.gameObject.layer)) != 0))
                 {
                     return true;
                 }
