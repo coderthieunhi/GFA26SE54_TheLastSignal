@@ -48,6 +48,7 @@ namespace TheLastSignal.Entities.Drone
         private static Sprite cachedSolidPixel;
 
         private DroneController controller;
+        private Rigidbody2D rb;
         private Transform[] rotorProps;
         private Vector3 baseVisualLocalPos;
         private float lastPingTime;
@@ -59,6 +60,7 @@ namespace TheLastSignal.Entities.Drone
         private void Awake()
         {
             controller = GetComponent<DroneController>();
+            rb = GetComponent<Rigidbody2D>();
 
             // Dedicated Server safety guard (ARCHITECTURE_RULES.md Rule 2 & 4)
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
@@ -579,7 +581,6 @@ namespace TheLastSignal.Entities.Drone
                 visualRoot.localPosition = baseVisualLocalPos + new Vector3(0f, hoverOffset + 0.15f, 0f);
 
                 // 2. Flight banking tilt based on velocity X
-                Rigidbody2D rb = GetComponent<Rigidbody2D>();
                 if (rb != null)
                 {
                     float vx = rb.linearVelocity.x;

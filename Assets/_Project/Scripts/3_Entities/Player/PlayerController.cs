@@ -75,6 +75,7 @@ namespace TheLastSignal.Entities.Player
 
         private Rigidbody2D rb;
         private CapsuleCollider2D capsuleCollider;
+        private int effectiveInteractionMask;
 
         private Vector2 moveInput;
         private Vector2 currentVelocity;
@@ -313,6 +314,12 @@ namespace TheLastSignal.Entities.Player
                 gameObject.layer = playerLayer;
                 interactableLayer |= (1 << playerLayer);
             }
+
+            // Cached once: LayerMask.GetMask() resolves layer names via a native string lookup each call,
+            // and interactableLayer never changes after Awake, so recomputing this every Update() frame
+            // (as UpdateInteractionDetection() used to) is a pure per-frame cost with no benefit.
+            int extraInteractionMask = LayerMask.GetMask("Interactable", "Default", "Obstacle", "Obstacles");
+            effectiveInteractionMask = interactableLayer.value != 0 ? (interactableLayer.value | extraInteractionMask) : extraInteractionMask;
 
             if (collisionLayers.value == 0)
             {
@@ -1283,10 +1290,8 @@ namespace TheLastSignal.Entities.Player
 
         private void UpdateInteractionDetection()
         {
-            int extraMask = LayerMask.GetMask("Interactable", "Default", "Obstacle", "Obstacles");
-            int effectiveLayerMask = interactableLayer.value != 0 ? (interactableLayer.value | extraMask) : extraMask;
             Vector2 playerPos = rb != null ? rb.position : (Vector2)transform.position;
-            Collider2D[] hits = Physics2D.OverlapCircleAll(playerPos, interactionRange, effectiveLayerMask);
+            Collider2D[] hits = Physics2D.OverlapCircleAll(playerPos, interactionRange, effectiveInteractionMask);
 
             if (hits.Length == 0)
             {
