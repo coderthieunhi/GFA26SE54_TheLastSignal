@@ -113,6 +113,15 @@ namespace TheLastSignal.Entities.Player
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<PlayerDirection> netFacing = new NetworkVariable<PlayerDirection>(
             PlayerDirection.Down, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<FixedString64Bytes> netEquippedSkinCode = new NetworkVariable<FixedString64Bytes>(
+            default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private string offlineEquippedSkinCode = string.Empty;
+        private PlayerRole cachedPlayerRole;
+        private SpriteRenderer skinAuraRenderer;
+        private static Sprite cachedSkinAuraSprite;
+
+        public string EquippedSkinCode => IsSpawned ? netEquippedSkinCode.Value.ToString() : offlineEquippedSkinCode;
 
         private PlayerStamina playerStamina;
         private bool isSprintHeld = false;
@@ -250,9 +259,30 @@ namespace TheLastSignal.Entities.Player
         /// <summary>Spawn slot this instance occupies (0 = P1 … 3 = P4).</summary>
         public int SlotIndex => slotIndex;
 
-        public float MoveSpeed => moveSpeed;
+        private float SprintMultiplierValue => TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+            ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.survivorSprintMultiplier
+            : SprintSpeedMultiplier;
 
-        public float InteractionRange => interactionRange;
+        private float SprintNoiseRadiusValue => TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+            ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.sprintNoiseRadius
+            : SprintNoiseRadius;
+
+        public float MoveSpeed
+        {
+            get
+            {
+                var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+                if (cfg != null)
+                {
+                    return IsMonster ? cfg.shadePvpBaseSpeed : cfg.survivorMoveSpeed;
+                }
+                return moveSpeed;
+            }
+        }
+
+        public float InteractionRange => TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+            ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.survivorInteractionRange
+            : interactionRange;
 
         public bool ControlEnabled => controlEnabled;
 
@@ -290,6 +320,11 @@ namespace TheLastSignal.Entities.Player
             }
             playerHealth.OnLifeStateChanged += HandlePlayerLifeStateChanged;
             playerStamina = GetComponent<PlayerStamina>();
+            cachedPlayerRole = GetComponent<PlayerRole>();
+            if (cachedPlayerRole != null)
+            {
+                cachedPlayerRole.OnRoleChanged += HandleRoleChangedForSkin;
+            }
 
             if (GetComponent<PlayerOverheadUI>() == null)
             {
@@ -381,7 +416,30 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
+            SyncLocalEquippedSkin();
             BindLocalCamera();
+        }
+
+        private void OnEnable()
+        {
+            TheLastSignal.Core.Backend.StoreManager store = TheLastSignal.Core.Backend.StoreManager.Instance;
+            if (store != null)
+            {
+                store.OnEquipped -= HandleStoreEquippedForSkin;
+                store.OnEquipped += HandleStoreEquippedForSkin;
+                store.OnCatalogUpdated -= HandleStoreCatalogUpdatedForSkin;
+                store.OnCatalogUpdated += HandleStoreCatalogUpdatedForSkin;
+            }
+        }
+
+        private void OnDisable()
+        {
+            TheLastSignal.Core.Backend.StoreManager store = TheLastSignal.Core.Backend.StoreManager.Instance;
+            if (store != null)
+            {
+                store.OnEquipped -= HandleStoreEquippedForSkin;
+                store.OnCatalogUpdated -= HandleStoreCatalogUpdatedForSkin;
+            }
         }
 
         /// <summary>
@@ -419,6 +477,9 @@ namespace TheLastSignal.Entities.Player
 
             if (!IsOwner)
             {
+                netEquippedSkinCode.OnValueChanged += HandleNetEquippedSkinChanged;
+                ApplyEquippedSkinVisuals();
+
                 // Remote proxy: switch to Kinematic so local physics simulation doesn't fight NetworkTransform
                 if (rb != null)
                 {
@@ -433,9 +494,12 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
+            netEquippedSkinCode.OnValueChanged += HandleNetEquippedSkinChanged;
+
             // Local owner: place body on own spawn slot and enable controls
             Local = this;
             ResetState(ResolveNetworkSpawnPosition(slotIndex));
+            SyncLocalEquippedSkin();
             SetControlEnabled(true);
             TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
             TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
@@ -461,6 +525,7 @@ namespace TheLastSignal.Entities.Player
         public override void OnNetworkDespawn()
         {
             netSlotIndex.OnValueChanged -= HandleNetSlotIndexChanged;
+            netEquippedSkinCode.OnValueChanged -= HandleNetEquippedSkinChanged;
             if (Local == this)
             {
                 Local = null;
@@ -492,6 +557,10 @@ namespace TheLastSignal.Entities.Player
             if (playerHealth != null)
             {
                 playerHealth.OnLifeStateChanged -= HandlePlayerLifeStateChanged;
+            }
+            if (cachedPlayerRole != null)
+            {
+                cachedPlayerRole.OnRoleChanged -= HandleRoleChangedForSkin;
             }
             if (Local == this)
             {
@@ -717,6 +786,167 @@ namespace TheLastSignal.Entities.Player
                     sr.color = Color.white;
                 }
             }
+            ApplyEquippedSkinVisuals();
+        }
+
+        private void HandleRoleChangedForSkin(SurvivorRole _)
+        {
+            if (!IsNetworkSessionActive || IsOwner)
+            {
+                SyncLocalEquippedSkin();
+            }
+            else
+            {
+                ApplyEquippedSkinVisuals();
+            }
+        }
+
+        private void HandleStoreEquippedForSkin(string _) => SyncLocalEquippedSkin();
+        private void HandleStoreCatalogUpdatedForSkin(System.Collections.Generic.List<TheLastSignal.Core.Backend.SkinDto> _) => SyncLocalEquippedSkin();
+
+        private void HandleNetEquippedSkinChanged(FixedString64Bytes _, FixedString64Bytes __)
+        {
+            ApplyEquippedSkinVisuals();
+        }
+
+        public void SyncLocalEquippedSkin()
+        {
+            if (IsSpawned && !IsOwner) return;
+
+            string roleKey = IsMonster
+                ? "Shade"
+                : (cachedPlayerRole != null ? cachedPlayerRole.Role.ToString() : "Engineer");
+            string skinCode = TheLastSignal.Core.Backend.StoreManager.GetEquippedSkinCode(roleKey);
+            if (skinCode.Length > 48) skinCode = skinCode.Substring(0, 48);
+
+            if (IsNetworkSessionActive && IsSpawned)
+            {
+                if (IsServer)
+                {
+                    netEquippedSkinCode.Value = new FixedString64Bytes(skinCode);
+                }
+                else
+                {
+                    SetEquippedSkinServerRpc(new FixedString64Bytes(skinCode));
+                }
+            }
+            else
+            {
+                offlineEquippedSkinCode = skinCode;
+            }
+
+            ApplyEquippedSkinVisuals();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void SetEquippedSkinServerRpc(FixedString64Bytes skinCode)
+        {
+            string val = skinCode.ToString();
+            if (!string.IsNullOrEmpty(val) && !val.StartsWith("SKIN_", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            netEquippedSkinCode.Value = new FixedString64Bytes(val.Length > 48 ? val.Substring(0, 48) : val);
+        }
+
+        private void ApplyEquippedSkinVisuals()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
+                TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
+            string code = EquippedSkinCode;
+            if (TryGetComponent(out TheLastSignal.Entities.Monster.ShadeVisualView shadeView))
+            {
+                shadeView.SetSkinCode(IsMonster ? code : string.Empty);
+            }
+
+            if (IsMonster)
+            {
+                if (skinAuraRenderer != null) skinAuraRenderer.enabled = false;
+                return;
+            }
+
+            Color bodyTint = Color.white;
+            Color auraColor = Color.clear;
+            if (string.Equals(code, "SKIN_ENG_CYBER_RIG", System.StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(1.0f, 0.90f, 0.68f, 1f);
+                auraColor = new Color(1.0f, 0.72f, 0.14f, 0.58f);
+            }
+            else if (string.Equals(code, "SKIN_DRONE_NIGHT_HAWK", System.StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(0.74f, 0.88f, 1.0f, 1f);
+                auraColor = new Color(0.16f, 0.78f, 1.0f, 0.58f);
+            }
+            else if (string.Equals(code, "SKIN_LOG_BIOHAZARD_MEDIC", System.StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(0.76f, 1.0f, 0.82f, 1f);
+                auraColor = new Color(0.20f, 0.95f, 0.52f, 0.58f);
+            }
+
+            if (TryGetComponent(out SpriteRenderer sr))
+            {
+                bool isPlaceholder = sr.sprite == null
+                    || sr.sprite.name.Contains("Placeholder")
+                    || (sr.sprite.texture != null && sr.sprite.texture.width <= 16);
+                if (!isPlaceholder)
+                {
+                    sr.color = bodyTint;
+                }
+            }
+
+            if (auraColor.a > 0.01f)
+            {
+                EnsureSkinAuraRenderer();
+                if (skinAuraRenderer != null)
+                {
+                    skinAuraRenderer.color = auraColor;
+                    skinAuraRenderer.enabled = true;
+                }
+            }
+            else if (skinAuraRenderer != null)
+            {
+                skinAuraRenderer.enabled = false;
+            }
+        }
+
+        private void EnsureSkinAuraRenderer()
+        {
+            if (skinAuraRenderer != null) return;
+            GameObject go = new GameObject("SkinCosmeticAura");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, -0.26f, 0f);
+            go.transform.localScale = new Vector3(1.15f, 0.58f, 1f);
+            skinAuraRenderer = go.AddComponent<SpriteRenderer>();
+            skinAuraRenderer.sprite = GetOrCreateSkinAuraSprite();
+            skinAuraRenderer.sortingLayerName = SortingLayer.NameToID("Characters") != 0 ? "Characters" : "Default";
+            skinAuraRenderer.sortingOrder = -5;
+        }
+
+        private static Sprite GetOrCreateSkinAuraSprite()
+        {
+            if (cachedSkinAuraSprite != null) return cachedSkinAuraSprite;
+            int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ring = Mathf.Exp(-Mathf.Pow((r - 0.78f) / 0.14f, 2f));
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(ring)));
+                }
+            }
+            tex.Apply();
+            cachedSkinAuraSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 64f);
+            return cachedSkinAuraSprite;
         }
 
         public void SetControlEnabled(bool enabled)
@@ -862,7 +1092,10 @@ namespace TheLastSignal.Entities.Player
         {
             if ((!IsNetworkSessionActive || IsServer) && playerStamina != null && !IsMonster)
             {
-                playerStamina.TickSprint(IsSprinting, Time.deltaTime);
+                var bal = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+                float drain = bal != null ? bal.staminaDrainPerSec : 18f;
+                float regen = bal != null ? bal.staminaRegenPerSec : 14f;
+                playerStamina.TickSprint(IsSprinting, Time.deltaTime, drain, regen);
             }
 
             if (IsSpawned && !IsOwner)
@@ -940,14 +1173,15 @@ namespace TheLastSignal.Entities.Player
                 {
                     sprintNoiseTimer = SprintNoiseInterval;
                     Vector2 noisePos = rb != null ? rb.position : (Vector2)transform.position;
+                    float sprintRadius = SprintNoiseRadiusValue;
                     TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
                         noisePos,
-                        SprintNoiseRadius,
+                        sprintRadius,
                         true,
                         new Color(0.55f, 0.85f, 1.0f, 0.40f));
                     if (IsNetworkSessionActive && IsOwner && !IsMonster)
                     {
-                        RequestSprintNoiseServerRpc(noisePos, SprintNoiseRadius);
+                        RequestSprintNoiseServerRpc(noisePos, sprintRadius);
                     }
                 }
             }
@@ -1283,10 +1517,10 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            float speed = moveSpeed * speedMultiplier * GetSanityMoveSpeedMultiplier();
+            float speed = MoveSpeed * speedMultiplier * GetSanityMoveSpeedMultiplier();
             if (IsSprinting)
             {
-                speed *= SprintSpeedMultiplier;
+                speed *= SprintMultiplierValue;
             }
             if (playerHealth != null && playerHealth.IsDowned)
             {

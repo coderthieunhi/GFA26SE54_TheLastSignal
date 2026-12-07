@@ -31,7 +31,7 @@ namespace TheLastSignal.Entities.Player
         /// <summary>This player's role data from the shared RoleConfigSO. Every peer holds the same
         /// asset reference, so once Role itself replicates, Data is correct locally with nothing
         /// further to send over the network.</summary>
-        public RoleData Data => roleConfig != null ? roleConfig.GetData(Role) : null;
+        public RoleData Data => roleConfig != null ? roleConfig.GetEffectiveData(Role) : null;
 
         public override void OnNetworkSpawn()
         {

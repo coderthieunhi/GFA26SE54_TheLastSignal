@@ -96,15 +96,33 @@ namespace TheLastSignal.Entities.Player
             ApplyCapacityForCurrentRole();
         }
 
+        private static float GetNormalRegenDelay() =>
+            TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.staminaNormalRegenDelaySec
+                : NormalRegenDelay;
+
+        private static float GetExhaustedRegenDelay() =>
+            TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.staminaExhaustedRegenDelaySec
+                : ExhaustedRegenDelay;
+
+        private static float GetExhaustedRecoverRatio() =>
+            TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.staminaExhaustedRecoverRatio
+                : ExhaustedRecoverRatio;
+
         /// <summary>Server-only (and the offline-fallback writer). Resets capacity to the role's
         /// configured value (Engineer gets +40 stamina over other roles: 140 vs 100) and refills current to full.</summary>
         private void ApplyCapacityForCurrentRole()
         {
+            float baseFallback = TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.survivorBaseStamina
+                : DefaultBaseStamina;
             float capacity = playerRole.Data != null
                 ? playerRole.Data.staminaCapacity
                 : (playerRole.Role == TheLastSignal.Core.SurvivorRole.Engineer
-                    ? DefaultBaseStamina + EngineerBonusStamina
-                    : DefaultBaseStamina);
+                    ? baseFallback + EngineerBonusStamina
+                    : baseFallback);
 
             regenDelayTimer = 0f;
 
@@ -150,11 +168,11 @@ namespace TheLastSignal.Entities.Player
                     {
                         cur = 0f;
                         exhausted = true;
-                        regenDelayTimer = ExhaustedRegenDelay;
+                        regenDelayTimer = GetExhaustedRegenDelay();
                     }
                     else
                     {
-                        regenDelayTimer = NormalRegenDelay;
+                        regenDelayTimer = GetNormalRegenDelay();
                     }
                 }
                 else
@@ -166,7 +184,7 @@ namespace TheLastSignal.Entities.Player
                     else if (cur < maxVal)
                     {
                         cur = Mathf.Min(maxVal, cur + (regenPerSec * deltaTime));
-                        if (exhausted && cur >= maxVal * ExhaustedRecoverRatio)
+                        if (exhausted && cur >= maxVal * GetExhaustedRecoverRatio())
                         {
                             exhausted = false;
                         }
@@ -195,11 +213,11 @@ namespace TheLastSignal.Entities.Player
                     {
                         offlineCurrent = 0f;
                         offlineExhausted = true;
-                        regenDelayTimer = ExhaustedRegenDelay;
+                        regenDelayTimer = GetExhaustedRegenDelay();
                     }
                     else
                     {
-                        regenDelayTimer = NormalRegenDelay;
+                        regenDelayTimer = GetNormalRegenDelay();
                     }
                 }
                 else
@@ -211,7 +229,7 @@ namespace TheLastSignal.Entities.Player
                     else if (offlineCurrent < maxVal)
                     {
                         offlineCurrent = Mathf.Min(maxVal, offlineCurrent + (regenPerSec * deltaTime));
-                        if (offlineExhausted && offlineCurrent >= maxVal * ExhaustedRecoverRatio)
+                        if (offlineExhausted && offlineCurrent >= maxVal * GetExhaustedRecoverRatio())
                         {
                             offlineExhausted = false;
                         }

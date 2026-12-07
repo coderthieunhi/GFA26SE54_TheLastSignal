@@ -38,6 +38,11 @@ namespace TheLastSignal.Entities.Monster
         [SerializeField] private float dashDistance = 4.5f;
         [SerializeField] private float dashDuration = 0.18f;
 
+        [Header("Skill 3: Shadow Blackout Pulse [Q]")]
+        [SerializeField] private float blackoutCooldown = 20.0f;
+        [SerializeField] private float blackoutDuration = 8.0f;
+        [SerializeField] private float blackoutRadius = 11.0f;
+
         [Header("Layer Masks")]
         [SerializeField] private LayerMask obstacleLayer;
 
@@ -48,6 +53,8 @@ namespace TheLastSignal.Entities.Monster
 
         private float slashTimer = 0f;
         private float dashTimer = 0f;
+        private float blackoutTimer = 0f;
+        private float blackoutActiveRemaining = 0f;
         private float slashBufferTimer = 0f;
         private float dashBufferTimer = 0f;
         private const float InputBufferWindow = 0.15f;
@@ -57,6 +64,15 @@ namespace TheLastSignal.Entities.Monster
         private PlayerHealth nearestSurvivor = null;
         private float serverNextSlashTime = 0f;
         private float serverNextDashTime = 0f;
+        private float serverNextBlackoutTime = 0f;
+        private float downedBleedoutDrain = 30f;
+        private float darknessSpeedMult = 1.15f;
+        private float lightSlowMult = 0.72f;
+        private float strongLightSlowCap = 0.60f;
+        private static readonly System.Collections.Generic.Dictionary<UnityEngine.Rendering.Universal.Light2D, float> dimmedLightOriginalIntensities =
+            new System.Collections.Generic.Dictionary<UnityEngine.Rendering.Universal.Light2D, float>();
+        private static readonly System.Collections.Generic.Dictionary<UnityEngine.Rendering.Universal.Light2D, int> dimmedLightRefCounts =
+            new System.Collections.Generic.Dictionary<UnityEngine.Rendering.Universal.Light2D, int>();
 
         // Public accessors for HUD
         public float SlashDamage => slashDamage;
@@ -64,7 +80,11 @@ namespace TheLastSignal.Entities.Monster
         public float SlashCooldownRemaining => Mathf.Max(0f, slashTimer);
         public float DashCooldown => dashCooldown;
         public float DashCooldownRemaining => Mathf.Max(0f, dashTimer);
-        public float DashCooldownPercent => Mathf.Clamp01(dashTimer / dashCooldown);
+        public float DashCooldownPercent => dashCooldown > 0.01f ? Mathf.Clamp01(dashTimer / dashCooldown) : 0f;
+        public float BlackoutCooldown => blackoutCooldown;
+        public float BlackoutCooldownRemaining => Mathf.Max(0f, blackoutTimer);
+        public float BlackoutActiveRemaining => Mathf.Max(0f, blackoutActiveRemaining);
+        public float BlackoutRadius => blackoutRadius;
         public bool IsDashing => isDashing;
         public bool IsExposedToLight => isExposedToLight;
         public bool IsInStrongLight => isInStrongLight;
@@ -88,6 +108,9 @@ namespace TheLastSignal.Entities.Monster
             }
 
             obstacleLayer = LayerMask.GetMask("Obstacle", "Default", "Interactable");
+            ApplyBalanceConfigValues();
+            TheLastSignal.Core.Backend.GameBalanceRuntime.OnBalanceConfigApplied -= HandleBalanceConfigApplied;
+            TheLastSignal.Core.Backend.GameBalanceRuntime.OnBalanceConfigApplied += HandleBalanceConfigApplied;
 
             if (stunState != null)
             {
@@ -95,8 +118,31 @@ namespace TheLastSignal.Entities.Monster
             }
         }
 
+        private void HandleBalanceConfigApplied(TheLastSignal.Core.Backend.MatchBalanceConfig _)
+        {
+            ApplyBalanceConfigValues();
+        }
+
+        private void ApplyBalanceConfigValues()
+        {
+            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+            if (cfg == null) return;
+
+            slashDamage = cfg.shadePvpSlashDamage;
+            slashCooldown = cfg.shadePvpSlashCooldownSec;
+            slashRange = cfg.shadePvpSlashRange;
+            downedBleedoutDrain = cfg.shadePvpDownedBleedoutDamageSec;
+            dashCooldown = cfg.shadePvpDashCooldownSec;
+            dashDistance = cfg.shadePvpDashDistance;
+            dashDuration = cfg.shadePvpDashDurationSec;
+            darknessSpeedMult = cfg.shadePvpDarknessSpeedMultiplier;
+            lightSlowMult = cfg.shadePvpLightSlowMultiplier;
+            strongLightSlowCap = cfg.shadePvpStrongLightSlowMultiplier;
+        }
+
         public override void OnDestroy()
         {
+            TheLastSignal.Core.Backend.GameBalanceRuntime.OnBalanceConfigApplied -= HandleBalanceConfigApplied;
             if (stunState != null)
             {
                 stunState.OnStunStateChanged -= HandleStunStateChanged;
@@ -163,6 +209,8 @@ namespace TheLastSignal.Entities.Monster
             // Update timers
             if (slashTimer > 0f) slashTimer -= Time.deltaTime;
             if (dashTimer > 0f) dashTimer -= Time.deltaTime;
+            if (blackoutTimer > 0f) blackoutTimer -= Time.deltaTime;
+            if (blackoutActiveRemaining > 0f) blackoutActiveRemaining -= Time.deltaTime;
 
             // Update nearest target detection
             UpdateTargetDetection();
@@ -255,7 +303,7 @@ namespace TheLastSignal.Entities.Monster
 
             if (isInStrongLight)
             {
-                float strongDebuff = 1f;
+                float strongDebuff = strongLightSlowCap;
                 if (inSafeLight) strongDebuff = Mathf.Min(strongDebuff, safeDebuff);
                 if (inSubstationLight) strongDebuff = Mathf.Min(strongDebuff, substationDebuff);
                 if (inDroneUvFlash) strongDebuff = Mathf.Min(strongDebuff, droneUvDebuff);
@@ -264,12 +312,12 @@ namespace TheLastSignal.Entities.Monster
             else if (isExposedToLight)
             {
                 // 0.72x slowed under normal light (flashlight / station lamp / drone beam)
-                playerController.SpeedMultiplier = 0.72f;
+                playerController.SpeedMultiplier = lightSlowMult;
             }
             else
             {
                 // 1.15x predator speed in darkness (3.45 vs survivor walk 3.0 / sprint 3.72)
-                playerController.SpeedMultiplier = 1.15f;
+                playerController.SpeedMultiplier = darknessSpeedMult;
             }
 
             visualView?.SetLightExposureVisual(isExposedToLight, isInStrongLight);
@@ -315,6 +363,146 @@ namespace TheLastSignal.Entities.Monster
                 {
                     dashBufferTimer = 0f;
                     ExecuteShadowDash();
+                }
+            }
+
+            // 3. Shadow Blackout Pulse [Q Key]
+            if (kb != null && kb.qKey.wasPressedThisFrame && blackoutTimer <= 0f && !isDashing)
+            {
+                ExecuteShadowBlackout();
+            }
+        }
+
+        private void ExecuteShadowBlackout()
+        {
+            blackoutTimer = blackoutCooldown;
+            blackoutActiveRemaining = blackoutDuration;
+            Vector2 origin = transform.position;
+
+            if (IsNetworkSessionActive)
+            {
+                PerformShadowBlackoutServerRpc(origin);
+            }
+            else
+            {
+                ApplyShadowBlackoutLocal(origin, blackoutRadius, blackoutDuration);
+            }
+        }
+
+        [ServerRpc]
+        private void PerformShadowBlackoutServerRpc(Vector2 origin, ServerRpcParams rpcParams = default)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (playerController == null || !playerController.IsMonster || IsStunned || (playerHealth != null && !playerHealth.IsAlive))
+            {
+                return;
+            }
+            if (Time.time < serverNextBlackoutTime - 0.15f)
+            {
+                return;
+            }
+
+            serverNextBlackoutTime = Mathf.Max(Time.time, serverNextBlackoutTime) + blackoutCooldown;
+            Vector2 authOrigin = transform.position;
+            LightingController.RegisterTemporaryBlackout(authOrigin, blackoutRadius, blackoutDuration);
+            TriggerShadowBlackoutClientRpc(authOrigin, blackoutRadius, blackoutDuration);
+        }
+
+        [ClientRpc]
+        private void TriggerShadowBlackoutClientRpc(Vector2 origin, float radius, float duration)
+        {
+            ApplyShadowBlackoutLocal(origin, radius, duration);
+        }
+
+        private void ApplyShadowBlackoutLocal(Vector2 origin, float radius, float duration)
+        {
+            LightingController.RegisterTemporaryBlackout(origin, radius, duration);
+
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
+                TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
+            TheLastSignal.Core.Audio.GameAudioDirector.PlayStationInteract(false);
+            StartCoroutine(TemporaryDimLightsRoutine(origin, radius, duration));
+
+            if (PlayerController.Local != null && !PlayerController.Local.IsMonster)
+            {
+                float dist = Vector2.Distance(origin, PlayerController.Local.transform.position);
+                if (dist <= 18f)
+                {
+                    HUDManager.ShowToast(
+                        TheLastSignal.Core.GameLocalization.Text(
+                            "MẤT ĐIỆN CỤC BỘ! The Shade vừa dập đèn khu vực gần đây!",
+                            "LOCAL BLACKOUT! The Shade extinguished nearby facility lights!"),
+                        new Color(0.68f, 0.25f, 1.0f, 1f),
+                        3.5f);
+                }
+            }
+        }
+
+        private static IEnumerator TemporaryDimLightsRoutine(Vector2 origin, float radius, float duration)
+        {
+            var affected = new System.Collections.Generic.List<UnityEngine.Rendering.Universal.Light2D>();
+            float rSqr = radius * radius;
+            var allLights = FindObjectsByType<UnityEngine.Rendering.Universal.Light2D>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < allLights.Length; i++)
+            {
+                var l2d = allLights[i];
+                if (l2d == null || l2d.lightType == UnityEngine.Rendering.Universal.Light2D.LightType.Global) continue;
+                if (((Vector2)l2d.transform.position - origin).sqrMagnitude > rSqr) continue;
+                if (l2d.GetComponentInParent<PlayerController>() != null ||
+                    l2d.GetComponentInParent<DroneController>() != null ||
+                    l2d.GetComponentInParent<SafeLightJunction>() != null)
+                {
+                    continue;
+                }
+
+                string n = l2d.gameObject.name;
+                if (n.IndexOf("Airlock", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Bedroom", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    continue;
+                }
+
+                if (!dimmedLightOriginalIntensities.ContainsKey(l2d))
+                {
+                    dimmedLightOriginalIntensities[l2d] = l2d.intensity;
+                    dimmedLightRefCounts[l2d] = 0;
+                }
+                dimmedLightRefCounts[l2d] = dimmedLightRefCounts[l2d] + 1;
+                l2d.intensity = dimmedLightOriginalIntensities[l2d] * 0.08f;
+                affected.Add(l2d);
+            }
+
+            yield return new WaitForSeconds(duration);
+
+            for (int i = 0; i < affected.Count; i++)
+            {
+                var l2d = affected[i];
+                if (l2d == null)
+                {
+                    dimmedLightOriginalIntensities.Remove(l2d);
+                    dimmedLightRefCounts.Remove(l2d);
+                    continue;
+                }
+                if (dimmedLightRefCounts.TryGetValue(l2d, out int count))
+                {
+                    count--;
+                    if (count <= 0)
+                    {
+                        if (dimmedLightOriginalIntensities.TryGetValue(l2d, out float orig))
+                        {
+                            l2d.intensity = orig;
+                        }
+                        dimmedLightOriginalIntensities.Remove(l2d);
+                        dimmedLightRefCounts.Remove(l2d);
+                    }
+                    else
+                    {
+                        dimmedLightRefCounts[l2d] = count;
+                    }
                 }
             }
         }
@@ -490,9 +678,9 @@ namespace TheLastSignal.Entities.Monster
                     }
                     else if (targetHealth.IsDowned)
                     {
-                        targetHealth.DamageDowned(30f);
+                        targetHealth.DamageDowned(downedBleedoutDrain);
                         hitAnySurvivor = true;
-                        Debug.Log($"<color=red>[The Shade]</color> Claw Slash EXECUTE HIT on Downed {targetHealth.name}! (Drained 30s bleedout, {targetHealth.BleedoutRemaining:0.0}s remaining)");
+                        Debug.Log($"<color=red>[The Shade]</color> Claw Slash EXECUTE HIT on Downed {targetHealth.name}! (Drained {downedBleedoutDrain:0}s bleedout, {targetHealth.BleedoutRemaining:0.0}s remaining)");
 
                         // Apply small jolt to downed player
                         if (targetHealth.TryGetComponent(out PlayerController targetPc))

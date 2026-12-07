@@ -76,6 +76,11 @@ namespace TheLastSignal.Core
             stunRange = 4f
         };
 
+        [NonSerialized] private string cachedEffectiveVersion;
+        [NonSerialized] private RoleData cachedEffectiveEngineer;
+        [NonSerialized] private RoleData cachedEffectiveDrone;
+        [NonSerialized] private RoleData cachedEffectiveLogistics;
+
         public RoleData GetData(SurvivorRole role)
         {
             return role switch
@@ -83,6 +88,76 @@ namespace TheLastSignal.Core
                 SurvivorRole.Engineer => engineer,
                 SurvivorRole.Logistics => logistics,
                 _ => mechanic
+            };
+        }
+
+        /// <summary>
+        /// Returns effective per-role tunables merged with <see cref="Backend.GameBalanceRuntime.Active"/>
+        /// without mutating the underlying ScriptableObject asset on disk.
+        /// </summary>
+        public RoleData GetEffectiveData(SurvivorRole role)
+        {
+            Backend.MatchBalanceConfig cfg = Backend.GameBalanceRuntime.Active;
+            if (cfg == null)
+            {
+                return GetData(role);
+            }
+
+            string ver = cfg.versionCode ?? string.Empty;
+            if (!string.Equals(cachedEffectiveVersion, ver, StringComparison.Ordinal) ||
+                cachedEffectiveEngineer == null || cachedEffectiveDrone == null || cachedEffectiveLogistics == null)
+            {
+                cachedEffectiveVersion = ver;
+                cachedEffectiveEngineer = CloneRoleData(engineer);
+                cachedEffectiveEngineer.staminaCapacity = cfg.engineerStaminaCapacity;
+                cachedEffectiveEngineer.repairSpeedMultiplier = cfg.engineerRepairSpeedMultiplier;
+
+                cachedEffectiveDrone = CloneRoleData(mechanic);
+                cachedEffectiveDrone.staminaCapacity = cfg.droneOperatorStaminaCapacity;
+                cachedEffectiveDrone.droneMoveSpeed = cfg.droneFlightSpeed;
+                cachedEffectiveDrone.droneBatteryCapacity = cfg.droneMaxBattery;
+                cachedEffectiveDrone.droneBatteryDrainRate = cfg.droneBatteryDrainPerSec;
+                cachedEffectiveDrone.droneBatteryRechargeRate = cfg.droneBatteryRechargePerSec;
+                cachedEffectiveDrone.droneSpotlightRange = cfg.droneSpotlightRange;
+                cachedEffectiveDrone.droneSpotlightAngle = cfg.droneSpotlightAngle;
+                cachedEffectiveDrone.droneRadarRadius = cfg.droneRadarRadius;
+                cachedEffectiveDrone.droneRadarPingInterval = cfg.droneRadarPingIntervalSec;
+
+                cachedEffectiveLogistics = CloneRoleData(logistics);
+                cachedEffectiveLogistics.staminaCapacity = cfg.logisticsStaminaCapacity;
+                cachedEffectiveLogistics.stunDuration = cfg.logisticsStunDurationSec;
+                cachedEffectiveLogistics.stunCooldown = cfg.logisticsStunCooldownSec;
+                cachedEffectiveLogistics.stunRange = cfg.logisticsStunRange;
+            }
+
+            return role switch
+            {
+                SurvivorRole.Engineer => cachedEffectiveEngineer,
+                SurvivorRole.Logistics => cachedEffectiveLogistics,
+                _ => cachedEffectiveDrone
+            };
+        }
+
+        private static RoleData CloneRoleData(RoleData src)
+        {
+            if (src == null) return new RoleData();
+            return new RoleData
+            {
+                role = src.role,
+                displayName = src.displayName,
+                staminaCapacity = src.staminaCapacity,
+                repairSpeedMultiplier = src.repairSpeedMultiplier,
+                droneBatteryCapacity = src.droneBatteryCapacity,
+                droneBatteryDrainRate = src.droneBatteryDrainRate,
+                droneBatteryRechargeRate = src.droneBatteryRechargeRate,
+                droneMoveSpeed = src.droneMoveSpeed,
+                droneSpotlightRange = src.droneSpotlightRange,
+                droneSpotlightAngle = src.droneSpotlightAngle,
+                droneRadarRadius = src.droneRadarRadius,
+                droneRadarPingInterval = src.droneRadarPingInterval,
+                stunDuration = src.stunDuration,
+                stunCooldown = src.stunCooldown,
+                stunRange = src.stunRange
             };
         }
 

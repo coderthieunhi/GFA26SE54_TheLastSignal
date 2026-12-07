@@ -91,10 +91,15 @@ namespace TheLastSignal.Core
         private int replicatedRepairedMachines = 0;
         private int replicatedRequiredRepairs = 6;
         private int activeRequiredRepairs = -1;
+        private SanityConfigSO runtimeSanityConfig;
         private readonly HashSet<StationRepair> repairedStations = new HashSet<StationRepair>();
         private readonly HashSet<ulong> escapedSurvivorClientIds = new HashSet<ulong>();
         private readonly Dictionary<ulong, (string Role, string FinalStatus, bool Incapacitated)> disconnectedPlayerStatuses =
             new Dictionary<ulong, (string, string, bool)>();
+        private readonly Dictionary<ulong, int> machinesRepairedByClient = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, int> teammatesRevivedByClient = new Dictionary<ulong, int>();
+        private readonly List<MatchChatLogEntry> matchChatLogs = new List<MatchChatLogEntry>();
+        private string lastEndedReason = string.Empty;
         private bool hadSurvivorInMatch;
         private float matchActiveElapsedSeconds;
         private bool reactorActivatedThisMatch;
@@ -140,7 +145,7 @@ namespace TheLastSignal.Core
             ? Mathf.Max(1, activeRequiredRepairs > 0 ? activeRequiredRepairs : requiredRepairs)
             : Mathf.Max(1, replicatedRequiredRepairs);
         public bool AreEmergencyExitsUnlocked => IsEvacuating;
-        public SanityConfigSO SanityConfig => sanityConfig;
+        public SanityConfigSO SanityConfig => runtimeSanityConfig != null ? runtimeSanityConfig : sanityConfig;
 
         public int EscapedSurvivorCount => escapedSurvivorClientIds.Count;
         public bool HadSurvivorInMatch => hadSurvivorInMatch;
@@ -160,6 +165,39 @@ namespace TheLastSignal.Core
             disconnectedPlayerStatuses[clientId] = (role, finalStatus, incapacitated);
         }
 
+        public void RecordMachineRepaired(ulong clientId)
+        {
+            if (clientId == ulong.MaxValue) return;
+            machinesRepairedByClient.TryGetValue(clientId, out int count);
+            machinesRepairedByClient[clientId] = count + 1;
+        }
+
+        public void RecordTeammateRevived(ulong rescuerClientId)
+        {
+            if (rescuerClientId == ulong.MaxValue) return;
+            teammatesRevivedByClient.TryGetValue(rescuerClientId, out int count);
+            teammatesRevivedByClient[rescuerClientId] = count + 1;
+        }
+
+        public void RecordMatchChatLog(string channel, string sender, string characterRole, string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            if (matchChatLogs.Count >= 200) return;
+
+            int totalSeconds = Mathf.Max(0, Mathf.FloorToInt(matchActiveElapsedSeconds));
+            int mins = totalSeconds / 60;
+            int secs = totalSeconds % 60;
+            matchChatLogs.Add(new MatchChatLogEntry
+            {
+                Id = $"msg-{matchChatLogs.Count + 1}",
+                Timestamp = $"{mins:00}:{secs:00}",
+                Channel = string.IsNullOrWhiteSpace(channel) ? "TEAM" : channel.Trim().ToUpperInvariant(),
+                Sender = string.IsNullOrWhiteSpace(sender) ? "Survivor" : sender.Trim(),
+                CharacterRole = string.IsNullOrWhiteSpace(characterRole) ? "Survivor" : characterRole.Trim(),
+                Message = message.Trim()
+            });
+        }
+
         public ObjectiveData CurrentObjective =>
             objectiveSystem != null ? objectiveSystem.CurrentObjective : replicatedObjective;
 
@@ -172,6 +210,9 @@ namespace TheLastSignal.Core
             }
 
             Instance = this;
+            GameBalanceRuntime.OnBalanceConfigApplied -= HandleBalanceConfigApplied;
+            GameBalanceRuntime.OnBalanceConfigApplied += HandleBalanceConfigApplied;
+            ApplyActiveBalanceConfig();
 
             if (playerSpawner == null)
             {
@@ -181,6 +222,12 @@ namespace TheLastSignal.Core
 
         private void OnDestroy()
         {
+            GameBalanceRuntime.OnBalanceConfigApplied -= HandleBalanceConfigApplied;
+            if (runtimeSanityConfig != null)
+            {
+                Destroy(runtimeSanityConfig);
+                runtimeSanityConfig = null;
+            }
             if (serverConnectionApproval != null)
             {
                 serverConnectionApproval.Detach();
@@ -213,6 +260,9 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            ApplyActiveBalanceConfig();
+            _ = FetchPublicBalanceConfigSafeAsync();
+
             // Story 3.1: kicked off without awaiting so the Epic 1 single-player session start is not
             // delayed behind a network round-trip. Relay calls gate on IsSignedIn instead.
             _ = InitializeUnityServicesAsync();
@@ -221,6 +271,41 @@ namespace TheLastSignal.Core
             {
                 StartSession();
             }
+        }
+
+        private async Task FetchPublicBalanceConfigSafeAsync()
+        {
+            string baseUrl = !string.IsNullOrEmpty(GameBootstrap.Config.BackendUrl)
+                ? GameBootstrap.Config.BackendUrl
+                : (RoomManager.Instance != null && !string.IsNullOrEmpty(RoomManager.Instance.BackendUrl)
+                    ? RoomManager.Instance.BackendUrl
+                    : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080"));
+            await GameBalanceRuntime.FetchActivePublicConfigAsync(baseUrl, 3);
+        }
+
+        private void HandleBalanceConfigApplied(MatchBalanceConfig _)
+        {
+            ApplyActiveBalanceConfig();
+        }
+
+        private void ApplyActiveBalanceConfig()
+        {
+            MatchBalanceConfig cfg = GameBalanceRuntime.Active;
+            if (cfg == null) return;
+
+            requiredRepairs = cfg.requiredRepairs;
+            evacuationDuration = cfg.evacuationDurationSec;
+            enableSoloAIShade = cfg.enableSoloAiShade;
+            objectiveSystem?.SetEvacuationDuration(evacuationDuration);
+
+            if (runtimeSanityConfig == null)
+            {
+                runtimeSanityConfig = sanityConfig != null
+                    ? Instantiate(sanityConfig)
+                    : ScriptableObject.CreateInstance<SanityConfigSO>();
+                runtimeSanityConfig.name = "RuntimeSanityConfig";
+            }
+            runtimeSanityConfig.ApplyBalanceOverrides(cfg);
         }
 
         /// <summary>
@@ -234,6 +319,11 @@ namespace TheLastSignal.Core
         /// </summary>
         private void StartDedicatedServer()
         {
+            _ = StartDedicatedServerAsync();
+        }
+
+        private async Task StartDedicatedServerAsync()
+        {
             const int DedicatedServerTargetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = DedicatedServerTargetFrameRate;
@@ -246,14 +336,19 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            // TLS-E03-S02: wire join-token connection approval BEFORE the server starts listening —
-            // NetworkConfig.ConnectionApproval/ConnectionApprovalCallback must be set before StartServer()
-            // so no connection slips through unapproved. Empty BackendUrl selects the local stub (no
-            // backend dependency, matching the spike's goal); a real BackendUrl selects the HTTP client
-            // per docs/pivot/02_BACKEND_CONTRACT.md. ServerSecret is never logged (see ServerBootstrap).
             currentBackendClient = string.IsNullOrEmpty(GameBootstrap.Config.BackendUrl)
                 ? new StubBackendClient(GameBootstrap.Config.TestJoinToken, GameBootstrap.Config.StubAcceptAnyToken)
                 : new HttpBackendClient(GameBootstrap.Config.BackendUrl, GameBootstrap.Config.MatchId, GameBootstrap.Config.ServerSecret);
+
+            if (!(currentBackendClient is StubBackendClient))
+            {
+                MatchBalanceConfig fetchedConfig = await currentBackendClient.FetchMatchConfigAsync();
+                if (fetchedConfig != null)
+                {
+                    GameBalanceRuntime.Apply(fetchedConfig, fromBackend: true);
+                }
+            }
+            ApplyActiveBalanceConfig();
 
             Debug.Log($"[GameManager] DedicatedServer using {currentBackendClient.GetType().Name} for join-token validation.");
             bool allowSharedToken = currentBackendClient is StubBackendClient;
@@ -264,14 +359,16 @@ namespace TheLastSignal.Core
                 allowSharedToken);
             serverConnectionApproval.Attach();
 
-            // TLS-E03-S03: heartbeat (backend unreachable must never crash/end the match — see
-            // ServerHeartbeatLoop) and the empty-server/match-timeout abort watchdog. Both are ticked
-            // from Update() below, DedicatedServer mode only.
             serverHeartbeatLoop = new ServerHeartbeatLoop(currentBackendClient);
             serverHeartbeatLoop.ShutdownRequested += HandleBackendShutdownRequested;
 
-            serverMatchLifecycle = new ServerMatchLifecycle(
-                NetworkManager.Singleton, GameBootstrap.Config.EmptyTimeoutSeconds, GameBootstrap.Config.MatchTimeoutSeconds);
+            float emptyTimeout = GameBalanceRuntime.IsLoadedFromBackend
+                ? GameBalanceRuntime.Active.emptyServerTimeoutSec
+                : GameBootstrap.Config.EmptyTimeoutSeconds;
+            float matchTimeout = GameBalanceRuntime.IsLoadedFromBackend
+                ? GameBalanceRuntime.Active.maxMatchDurationSec
+                : GameBootstrap.Config.MatchTimeoutSeconds;
+            serverMatchLifecycle = new ServerMatchLifecycle(NetworkManager.Singleton, emptyTimeout, matchTimeout);
             serverMatchLifecycle.Aborted += HandleMatchAborted;
 
             bool listening = networkManagerExt.StartServerDirect(GameBootstrap.Config.BindAddress, GameBootstrap.Config.Port);
@@ -430,6 +527,10 @@ namespace TheLastSignal.Core
             activeRequiredRepairs = -1;
             repairedMachinesCount = 0;
             repairedStations.Clear();
+            machinesRepairedByClient.Clear();
+            teammatesRevivedByClient.Clear();
+            matchChatLogs.Clear();
+            lastEndedReason = string.Empty;
             matchActiveElapsedSeconds = 0f;
             reactorActivatedThisMatch = false;
             SetState(GameSessionState.GameStart);
@@ -931,7 +1032,7 @@ namespace TheLastSignal.Core
             // Epic 5: lightingController must Tick (and so refresh its source cache) before sanitySystem
             // reads IsLit each step — array order below is load-bearing, see LightingController.Tick.
             lightingController = new LightingController(lightingConfig);
-            sanitySystem = new SanitySystem(sanityConfig, lightingController, PublishSanityThresholdCrossed);
+            sanitySystem = new SanitySystem(SanityConfig, lightingController, PublishSanityThresholdCrossed);
             lightingController.Initialize();
             sanitySystem.Initialize();
 
@@ -1156,6 +1257,7 @@ namespace TheLastSignal.Core
             else
             {
                 Debug.Log("[GameManager] Evacuation countdown reached 0! Reactor meltdown.");
+                lastEndedReason = "ReactorMeltdown";
                 objectiveSystem?.FailCurrentObjective();
                 NotifyPlayerDied("Reactor Meltdown");
             }
@@ -1186,6 +1288,7 @@ namespace TheLastSignal.Core
 
         private void HandleWin()
         {
+            lastEndedReason = "AllSurvivorsEscaped";
             SetState(GameSessionState.Win);
             playerSpawner?.SetControlEnabled(false);
             if (IsNetworkSessionActive)
@@ -1203,13 +1306,17 @@ namespace TheLastSignal.Core
 
         private void HandleLose()
         {
+            bool isMeltdown = objectiveSystem != null
+                && objectiveSystem.CurrentObjective.Id == ObjectiveData.EvacuateObjectiveId
+                && objectiveSystem.CurrentObjective.Status == ObjectiveStatus.Failed;
+            if (string.IsNullOrEmpty(lastEndedReason))
+            {
+                lastEndedReason = isMeltdown ? "ReactorMeltdown" : "AllSurvivorsEliminated";
+            }
             SetState(GameSessionState.Lose);
             playerSpawner?.SetControlEnabled(false);
             if (IsNetworkSessionActive)
             {
-                bool isMeltdown = objectiveSystem != null
-                    && objectiveSystem.CurrentObjective.Id == ObjectiveData.EvacuateObjectiveId
-                    && objectiveSystem.CurrentObjective.Status == ObjectiveStatus.Failed;
                 NetworkGameState.Instance?.ServerSetMatchDuration(matchActiveElapsedSeconds);
                 NetworkGameState.Instance?.ServerBroadcastEndMatchRoster(BuildSerializedEndMatchRoster(false, isMeltdown));
             }
@@ -1303,6 +1410,7 @@ namespace TheLastSignal.Core
         private void HandleBackendShutdownRequested()
         {
             Debug.Log("[GameManager] Backend requested shutdown via heartbeat directive.");
+            lastEndedReason = "BackendShutdown";
             ReportResultAndShutdown(MatchOutcome.Aborted);
         }
 
@@ -1310,6 +1418,7 @@ namespace TheLastSignal.Core
         private void HandleMatchAborted(ServerMatchLifecycle.AbortCause cause)
         {
             Debug.Log($"[GameManager] Match aborted: {cause}.");
+            lastEndedReason = cause.ToString();
             ReportResultAndShutdown(MatchOutcome.Aborted);
         }
 
@@ -1331,8 +1440,11 @@ namespace TheLastSignal.Core
             MatchResult result = new MatchResult
             {
                 Outcome = outcome,
-                DurationSeconds = serverMatchLifecycle != null ? serverMatchLifecycle.MatchElapsedSeconds : 0f,
-                Players = BuildPlayerResults(outcome)
+                DurationSeconds = serverMatchLifecycle != null ? serverMatchLifecycle.MatchElapsedSeconds : matchActiveElapsedSeconds,
+                MapName = "Sector-7 Research Facility",
+                EndedReason = string.IsNullOrEmpty(lastEndedReason) ? outcome.ToString() : lastEndedReason,
+                Players = BuildPlayerResults(outcome),
+                ChatLogs = matchChatLogs.ToArray()
             };
 
             _ = PostResultThenQuitAsync(result);
@@ -1413,12 +1525,16 @@ namespace TheLastSignal.Core
                     finalStatus = "Escaped";
                 }
 
+                machinesRepairedByClient.TryGetValue(player.ClientId, out int repairedCount);
+                teammatesRevivedByClient.TryGetValue(player.ClientId, out int revivedCount);
                 players[i++] = new MatchPlayerResult
                 {
                     AccountId = player.AccountId,
                     Role = resolvedRole,
                     Incapacitated = incapacitated,
-                    FinalStatus = finalStatus
+                    FinalStatus = finalStatus,
+                    MachinesRepaired = repairedCount,
+                    TeammatesRevived = revivedCount
                 };
             }
 

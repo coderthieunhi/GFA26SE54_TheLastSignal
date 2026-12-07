@@ -89,6 +89,23 @@ namespace TheLastSignal.Entities.Environment
 
                 if (TryGetComponent(out StationRepair repair))
                 {
+                    if (PlayerController.Local != null && PlayerController.Local.IsMonster)
+                    {
+                        if (repair.CanMonsterSabotage(out float sabCd))
+                        {
+                            return TheLastSignal.Core.GameLocalization.Text(
+                                $"[E] Phá hoại {localizedName} (-1 bước)",
+                                $"[E] Sabotage {localizedName} (-1 step)");
+                        }
+                        if (repair.CompletedSteps > 0 && sabCd > 0.05f)
+                        {
+                            return TheLastSignal.Core.GameLocalization.Text(
+                                $"{localizedName} (Hồi phá hoại {sabCd:0}s)",
+                                $"{localizedName} (Sabotage CD {sabCd:0}s)");
+                        }
+                        return string.Empty;
+                    }
+
                     if (repair.IsLocked)
                     {
                         return TheLastSignal.Core.GameLocalization.Text($"{localizedName} (Đang có người sửa)", $"{localizedName} (In Use)");
@@ -112,8 +129,12 @@ namespace TheLastSignal.Entities.Environment
         {
             if (!hasStationRepair || !isActiveForMatch || isCompleted || player == null) return false;
 
-            // Block The Shade (Monster) and Downed/Dead Survivors from repairing machines (F-06 / DS-02b)
-            if (player.IsMonster) return false;
+            if (player.IsMonster)
+            {
+                if (player.TryGetComponent(out PlayerHealth monsterHealth) && !monsterHealth.IsAlive) return false;
+                return TryGetComponent(out StationRepair sabRepair) && sabRepair.CanMonsterSabotage(out _);
+            }
+
             if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive) return false;
             if (TryGetComponent(out StationRepair repair))
             {
@@ -449,6 +470,15 @@ namespace TheLastSignal.Entities.Environment
             }
 
             if (!CanInteract(player)) return;
+
+            if (player.IsMonster)
+            {
+                if (TryGetComponent(out StationRepair sabRepair))
+                {
+                    sabRepair.RequestMonsterSabotage(player);
+                }
+                return;
+            }
 
             Debug.Log($"<color=yellow>[TaskLocation]</color> Player interacted with {stationDisplayName} ({stationId} - {stationType})!");
 

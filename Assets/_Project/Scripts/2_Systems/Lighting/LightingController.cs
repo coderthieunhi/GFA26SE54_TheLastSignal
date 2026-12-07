@@ -22,10 +22,82 @@ namespace TheLastSignal.Systems.Lighting
         /// static-singleton convention.</summary>
         public static LightingController Current { get; private set; }
 
+        private struct TemporaryBlackoutZone
+        {
+            public Vector2 Center;
+            public float RadiusSqr;
+            public float ExpireTime;
+        }
+
         private readonly LightingConfigSO config;
         private readonly int wallAndInteractableMask;
         private static int cachedInteractableMask;
         private static int cachedSceneWallMask;
+        private static readonly List<TemporaryBlackoutZone> activeBlackouts = new List<TemporaryBlackoutZone>();
+
+        public static void RegisterTemporaryBlackout(Vector2 center, float radius, float durationSeconds, float? currentTimeOverride = null)
+        {
+            if (radius <= 0f || durationSeconds <= 0f) return;
+            float now = currentTimeOverride ?? Time.time;
+            PruneExpiredBlackouts(now);
+            activeBlackouts.Add(new TemporaryBlackoutZone
+            {
+                Center = center,
+                RadiusSqr = radius * radius,
+                ExpireTime = now + durationSeconds
+            });
+        }
+
+        public static bool IsPointInTemporaryBlackout(Vector2 position, float? currentTimeOverride = null)
+        {
+            if (activeBlackouts.Count == 0) return false;
+            float now = currentTimeOverride ?? Time.time;
+            PruneExpiredBlackouts(now);
+            for (int i = 0; i < activeBlackouts.Count; i++)
+            {
+                if ((activeBlackouts[i].Center - position).sqrMagnitude <= activeBlackouts[i].RadiusSqr)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static void ClearTemporaryBlackouts()
+        {
+            activeBlackouts.Clear();
+        }
+
+        private static void PruneExpiredBlackouts(float now)
+        {
+            for (int i = activeBlackouts.Count - 1; i >= 0; i--)
+            {
+                if (activeBlackouts[i].ExpireTime <= now)
+                {
+                    activeBlackouts.RemoveAt(i);
+                }
+            }
+        }
+
+        private static bool IsSuppressedByBlackout(GameplayLightSource source, Vector2 queryPosition)
+        {
+            if (source == null || source.Type == GameplayLightType.Cone) return false;
+            if (!IsPointInTemporaryBlackout(queryPosition)) return false;
+
+            string name = source.gameObject.name;
+            if (name.IndexOf("Airlock", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("Bedroom", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("SafeLight", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+            if (source.GetComponentInParent<TheLastSignal.Entities.Environment.Interactables.SafeLightJunction>() != null)
+            {
+                return false;
+            }
+
+            return true;
+        }
 
         public ShadeLightExposure ShadeExposure { get; }
 
@@ -55,6 +127,7 @@ namespace TheLastSignal.Systems.Lighting
         /// <inheritdoc />
         public void Shutdown()
         {
+            ClearTemporaryBlackouts();
             if (Current == this)
             {
                 Current = null;
@@ -86,6 +159,11 @@ namespace TheLastSignal.Systems.Lighting
 
                 if (source.Type == GameplayLightType.Cone && !string.IsNullOrEmpty(excludeOwnerId)
                     && source.OwnerId == excludeOwnerId)
+                {
+                    continue;
+                }
+
+                if (IsSuppressedByBlackout(source, position))
                 {
                     continue;
                 }
@@ -126,6 +204,7 @@ namespace TheLastSignal.Systems.Lighting
             {
                 GameplayLightSource source = sceneSources[i];
                 if (source == null || !source.isActiveAndEnabled || !source.IsEnabled) continue;
+                if (IsSuppressedByBlackout(source, position)) continue;
 
                 if (CoversSource(source, position, cachedSceneWallMask))
                 {

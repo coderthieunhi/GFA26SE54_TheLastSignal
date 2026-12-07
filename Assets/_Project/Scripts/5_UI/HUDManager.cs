@@ -120,6 +120,7 @@ namespace TheLastSignal.UI
                 if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) return true;
                 if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) return true;
                 if (NodeBPowerControlUI.Instance != null && NodeBPowerControlUI.Instance.IsOpen) return true;
+                if (BugReportUI.Instance != null && BugReportUI.Instance.IsOpen) return true;
 
                 RoomInspectionConsole[] unused_check = null;
                 _ = unused_check;
@@ -2586,6 +2587,7 @@ namespace TheLastSignal.UI
             if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) CrewOrientationTutorialUI.Instance.CloseTutorial();
             if (NodeBPowerControlUI.Instance != null && NodeBPowerControlUI.Instance.IsOpen) NodeBPowerControlUI.Instance.Close();
             if (DroneHUDOverlay.Instance != null && DroneHUDOverlay.Instance.IsOpen) DroneHUDOverlay.Instance.Close();
+            if (BugReportUI.Instance != null && BugReportUI.Instance.IsOpen) BugReportUI.Instance.Close();
 
             RoomInspectionConsole[] consoles = FindObjectsByType<RoomInspectionConsole>(FindObjectsInactive.Include);
             for (int i = 0; i < consoles.Length; i++)

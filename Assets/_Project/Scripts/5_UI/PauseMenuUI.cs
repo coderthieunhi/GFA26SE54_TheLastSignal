@@ -226,6 +226,16 @@ namespace TheLastSignal.UI
             GameManager.Instance?.RestartSession();
         }
 
+        private void OnReportBugClicked()
+        {
+            ClosePauseMenu(restoreControl: false);
+            string url = TheLastSignal.Core.Backend.RoomManager.Instance != null &&
+                         !string.IsNullOrWhiteSpace(TheLastSignal.Core.Backend.RoomManager.Instance.BackendUrl)
+                ? TheLastSignal.Core.Backend.RoomManager.Instance.BackendUrl
+                : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+            BugReportUI.Open(url);
+        }
+
         private void OnMainMenuClicked()
         {
             ClosePauseMenu(restoreControl: false);
@@ -332,7 +342,7 @@ namespace TheLastSignal.UI
             if (builtForMonster)
             {
                 CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  Chuột: Ngắm tấn công  |  Chuột Trái / F: Chém", "WASD: Move  |  Mouse: Aim  |  LMB / F: Claw Slash"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
-                CreateText(hintBox.transform, GameLocalization.Text("Chuột Phải / Space: Lướt Bóng  |  E: Phá cầu dao / Cửa  |  Enter: Khiêu khích", "RMB / Space: Shadow Dash  |  E: Sabotage / Break Door  |  Enter: Taunt"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                CreateText(hintBox.transform, GameLocalization.Text("Chuột Phải / Space: Lướt Bóng  |  Q: Cắt Điện  |  E: Phá trạm / Cửa  |  Enter: Khiêu khích", "RMB / Space: Shadow Dash  |  Q: Blackout  |  E: Sabotage / Break Door  |  Enter: Taunt"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
             }
             else
             {
@@ -344,6 +354,7 @@ namespace TheLastSignal.UI
             CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT", "LANGUAGE: ENGLISH"), new Color(0.11f, 0.22f, 0.36f, 1f), OnLanguageToggleClicked);
             CreateActionButton(card.transform, GameLocalization.Text("TIẾP TỤC (ESC)", "RESUME (ESC)"), new Color(0.06f, 0.56f, 0.50f, 1f), OnResumeClicked);
             restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI", "RESTART MATCH"), new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
+            CreateActionButton(card.transform, GameLocalization.Text("BÁO LỖI / PHẢN HỒI", "REPORT BUG"), new Color(0.40f, 0.24f, 0.10f, 1f), OnReportBugClicked);
             CreateActionButton(card.transform, GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"), new Color(0.28f, 0.14f, 0.17f, 1f), OnMainMenuClicked);
 
             pauseOverlay.SetActive(false);

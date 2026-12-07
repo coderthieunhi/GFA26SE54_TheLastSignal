@@ -36,6 +36,7 @@ namespace TheLastSignal.UI
         [Header("Skill Displays")]
         [SerializeField] private TextMeshProUGUI slashSkillText;
         [SerializeField] private TextMeshProUGUI dashSkillText;
+        [SerializeField] private TextMeshProUGUI blackoutSkillText;
         [SerializeField] private Image dashCooldownFill;
 
         [Header("Root")]
@@ -81,6 +82,7 @@ namespace TheLastSignal.UI
         private string cachedStatusText;
         private string cachedSlashSkillText;
         private string cachedDashSkillText;
+        private string cachedBlackoutSkillText;
         private string cachedReticlePromptText;
         private Color cachedEdgeColor = new Color(-1f, -1f, -1f, -1f);
 
@@ -110,6 +112,7 @@ namespace TheLastSignal.UI
             cachedStatusText = null;
             cachedSlashSkillText = null;
             cachedDashSkillText = null;
+            cachedBlackoutSkillText = null;
             cachedReticlePromptText = null;
             bool wasVisible = overlayRoot != null && overlayRoot.activeSelf;
             EnsureCanvasAndHierarchy();
@@ -310,6 +313,37 @@ namespace TheLastSignal.UI
             {
                 dashCooldownFill.fillAmount = combatController.DashCooldownPercent;
             }
+
+            // 5. Update Skill 3 ([Q] Shadow Blackout)
+            if (blackoutSkillText != null)
+            {
+                string nextBlackout;
+                if (combatController.IsStunned)
+                {
+                    nextBlackout = GameLocalization.IsEnglish
+                        ? $"<b>[Q] BLACKOUT</b>  <color=#00D4FF>[EMP]</color>"
+                        : $"<b>[Q] CẮT ĐIỆN</b>  <color=#00D4FF>[EMP]</color>";
+                }
+                else if (combatController.BlackoutActiveRemaining > 0.05f)
+                {
+                    nextBlackout = GameLocalization.IsEnglish
+                        ? $"<b>[Q] BLACKOUT</b>  <color=#C084FC>[ACTIVE {combatController.BlackoutActiveRemaining:0.0}s]</color>"
+                        : $"<b>[Q] CẮT ĐIỆN</b>  <color=#C084FC>[HIỆU LỰC {combatController.BlackoutActiveRemaining:0.0}s]</color>";
+                }
+                else if (combatController.BlackoutCooldownRemaining > 0.05f)
+                {
+                    nextBlackout = GameLocalization.IsEnglish
+                        ? $"<b>[Q] BLACKOUT</b>  <color=#FFAA00>[{combatController.BlackoutCooldownRemaining:0.0}s]</color>"
+                        : $"<b>[Q] CẮT ĐIỆN</b>  <color=#FFAA00>[{combatController.BlackoutCooldownRemaining:0.0}s]</color>";
+                }
+                else
+                {
+                    nextBlackout = GameLocalization.IsEnglish
+                        ? "<b>[Q] BLACKOUT</b>  <color=#C084FC>[READY]</color>"
+                        : "<b>[Q] CẮT ĐIỆN</b>  <color=#C084FC>[SẴN SÀNG]</color>";
+                }
+                SetTmpIfChanged(blackoutSkillText, ref cachedBlackoutSkillText, nextBlackout);
+            }
         }
 
         private void UpdateCenterReticleAndEdgeVignette(bool inStrikeRange)
@@ -453,6 +487,11 @@ namespace TheLastSignal.UI
                     Transform t = overlayRoot.transform.Find("BottomBar/DashSkillText");
                     if (t != null) dashSkillText = t.GetComponent<TextMeshProUGUI>();
                 }
+                if (blackoutSkillText == null)
+                {
+                    Transform t = overlayRoot.transform.Find("BottomBar/BlackoutSkillText");
+                    if (t != null) blackoutSkillText = t.GetComponent<TextMeshProUGUI>();
+                }
 
                 Canvas.ForceUpdateCanvases();
                 VietnameseUiFontUtility.EnsureValidFonts(gameObject);
@@ -470,6 +509,7 @@ namespace TheLastSignal.UI
             shadeHpText = null;
             slashSkillText = null;
             dashSkillText = null;
+            blackoutSkillText = null;
             dashCooldownFill = null;
             faultMarkerContainer = null;
             faultWidgets.Clear();
@@ -646,10 +686,26 @@ namespace TheLastSignal.UI
             statRt.anchorMin = new Vector2(0f, 0.5f);
             statRt.anchorMax = new Vector2(0f, 0.5f);
             statRt.pivot = new Vector2(0f, 0.5f);
-            statRt.anchoredPosition = new Vector2(35f, 0f);
-            statRt.sizeDelta = new Vector2(460f, 30f);
+            statRt.anchoredPosition = new Vector2(28f, 0f);
+            statRt.sizeDelta = new Vector2(400f, 30f);
 
-            // Right: The 2 Combat Skills
+            // Right: Combat Skills ([Q] Blackout, [M1] Slash, [M2] Dash)
+            GameObject blackoutGo = new GameObject("BlackoutSkillText", typeof(RectTransform), typeof(TextMeshProUGUI));
+            blackoutGo.transform.SetParent(bottomBar.transform, false);
+            blackoutSkillText = blackoutGo.GetComponent<TextMeshProUGUI>();
+            blackoutSkillText.text = TheLastSignal.Core.GameLocalization.Text(
+                "<b>[Q] CẮT ĐIỆN</b>  <color=#C084FC>[SẴN SÀNG]</color>",
+                "<b>[Q] BLACKOUT</b>  <color=#C084FC>[READY]</color>");
+            blackoutSkillText.fontSize = 12;
+            blackoutSkillText.alignment = TextAlignmentOptions.Left;
+            blackoutSkillText.color = Color.white;
+            RectTransform blackoutRt = blackoutGo.GetComponent<RectTransform>();
+            blackoutRt.anchorMin = new Vector2(1f, 0.5f);
+            blackoutRt.anchorMax = new Vector2(1f, 0.5f);
+            blackoutRt.pivot = new Vector2(1f, 0.5f);
+            blackoutRt.anchoredPosition = new Vector2(-555f, 0f);
+            blackoutRt.sizeDelta = new Vector2(215f, 30f);
+
             Sprite slashIconSprite = Resources.Load<Sprite>("Monster/Icon_Skill_ClawSlash");
             Sprite dashIconSprite = Resources.Load<Sprite>("Monster/Icon_Skill_ShadowDash");
 
@@ -660,7 +716,7 @@ namespace TheLastSignal.UI
             siRt.anchorMin = new Vector2(1f, 0.5f);
             siRt.anchorMax = new Vector2(1f, 0.5f);
             siRt.pivot = new Vector2(1f, 0.5f);
-            siRt.anchoredPosition = new Vector2(-535f, 0f);
+            siRt.anchoredPosition = new Vector2(-505f, 0f);
             siRt.sizeDelta = new Vector2(36f, 36f);
             Image siImg = slashIconGo.GetComponent<Image>();
             siImg.sprite = slashIconSprite;
@@ -678,8 +734,8 @@ namespace TheLastSignal.UI
             slashRt.anchorMin = new Vector2(1f, 0.5f);
             slashRt.anchorMax = new Vector2(1f, 0.5f);
             slashRt.pivot = new Vector2(1f, 0.5f);
-            slashRt.anchoredPosition = new Vector2(-285f, 0f);
-            slashRt.sizeDelta = new Vector2(245f, 30f);
+            slashRt.anchoredPosition = new Vector2(-272f, 0f);
+            slashRt.sizeDelta = new Vector2(228f, 30f);
 
             // Skill 2: Shadow Dash
             GameObject dashIconGo = new GameObject("DashIcon", typeof(RectTransform), typeof(Image));
@@ -688,7 +744,7 @@ namespace TheLastSignal.UI
             diRt.anchorMin = new Vector2(1f, 0.5f);
             diRt.anchorMax = new Vector2(1f, 0.5f);
             diRt.pivot = new Vector2(1f, 0.5f);
-            diRt.anchoredPosition = new Vector2(-235f, 0f);
+            diRt.anchoredPosition = new Vector2(-224f, 0f);
             diRt.sizeDelta = new Vector2(36f, 36f);
             Image diImg = dashIconGo.GetComponent<Image>();
             diImg.sprite = dashIconSprite;

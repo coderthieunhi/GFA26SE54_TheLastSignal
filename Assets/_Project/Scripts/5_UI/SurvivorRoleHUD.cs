@@ -68,6 +68,8 @@ namespace TheLastSignal.UI
         private float nextEmpRangeCheckTime;
         private bool cachedEmpInRange;
         private float cachedEmpDist;
+        private float nextTacticalCheckTime;
+        private string cachedTacticalSuffix = string.Empty;
 
         private int lastRepairedCount = -1;
         private int lastRequiredRepairs = -1;
@@ -797,6 +799,7 @@ namespace TheLastSignal.UI
                         ? $"<color=#CBD5E1>Range: {range:0.0}m  |  Stun: {duration:0.0}s  |  +25% Revive</color>"
                         : $"<color=#CBD5E1>Tầm: {range:0.0}m  |  Choáng: {duration:0.0}s  |  +25% Tốc độ cứu</color>";
                 }
+                nextDetail += GetTacticalStatusSuffix();
                 SetTmpTextIfChanged(statusDetailText, ref cachedStatusDetailText, nextDetail);
             }
         }
@@ -821,6 +824,7 @@ namespace TheLastSignal.UI
                 string next = GameLocalization.IsEnglish
                     ? $"<color=#CBD5E1>Repair: +{bonusPct}%  |  [Shift] Stamina: {curInt}/{maxInt}</color>"
                     : $"<color=#CBD5E1>Sửa: +{bonusPct}%  |  [Shift] Thể lực: {curInt}/{maxInt}</color>";
+                next += GetTacticalStatusSuffix();
                 SetTmpTextIfChanged(statusDetailText, ref cachedStatusDetailText, next);
             }
             if (cooldownBarTrack != null && !cooldownBarTrack.gameObject.activeSelf) cooldownBarTrack.gameObject.SetActive(true);
@@ -859,6 +863,7 @@ namespace TheLastSignal.UI
                         next = GameLocalization.IsEnglish ? $"<color=#F59E0B>RECHARGING // {pctInt}%</color>" : $"<color=#F59E0B>ĐANG SẠC // {pctInt}%</color>";
                     else
                         next = GameLocalization.IsEnglish ? "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>" : "<color=#CBD5E1>Trạm Khoang Khí Áp [E]: Lái Drone</color>";
+                    next += GetTacticalStatusSuffix();
                     SetTmpTextIfChanged(statusDetailText, ref cachedStatusDetailText, next);
                 }
 
@@ -877,9 +882,66 @@ namespace TheLastSignal.UI
             else
             {
                 SetTmpTextIfChanged(statusDetailText, ref cachedStatusDetailText,
-                    GameLocalization.IsEnglish ? "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>" : "<color=#CBD5E1>Trạm Khoang Khí Áp [E]: Lái Drone</color>");
+                    (GameLocalization.IsEnglish ? "<color=#CBD5E1>Airlock Console [E]: Deploy Drone</color>" : "<color=#CBD5E1>Trạm Khoang Khí Áp [E]: Lái Drone</color>") + GetTacticalStatusSuffix());
                 if (cooldownBarTrack != null && cooldownBarTrack.gameObject.activeSelf) cooldownBarTrack.gameObject.SetActive(false);
             }
+        }
+
+        private string GetTacticalStatusSuffix()
+        {
+            if (localPlayer == null || localPlayer.IsMonster) return string.Empty;
+            if (Time.unscaledTime < nextTacticalCheckTime) return cachedTacticalSuffix;
+
+            nextTacticalCheckTime = Time.unscaledTime + 0.25f;
+            var sanityCfg = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            float radius = sanityCfg != null ? sanityCfg.TeammateRadius : 4f;
+            float distThresholdSqr = radius * radius;
+            bool nearEngineer = false;
+
+            var states = PlayerHealth.ActivePlayers;
+            Vector2 selfPos = localPlayer.transform.position;
+            for (int i = 0; i < states.Count; i++)
+            {
+                PlayerHealth ph = states[i];
+                if (ph == null || !ph.IsAlive || ph.gameObject == localPlayer.gameObject) continue;
+                if (!ph.TryGetComponent(out PlayerController pc) || pc.IsMonster) continue;
+                if (((Vector2)pc.transform.position - selfPos).sqrMagnitude <= distThresholdSqr &&
+                    pc.TryGetComponent(out PlayerRole pr) &&
+                    pr.Role == SurvivorRole.Engineer)
+                {
+                    nearEngineer = true;
+                    break;
+                }
+            }
+
+            string suffix = string.Empty;
+            if (nearEngineer)
+            {
+                suffix += GameLocalization.IsEnglish
+                    ? "  <color=#38BDF8>★ Eng Aura</color>"
+                    : "  <color=#38BDF8>★ Aura Kỹ Sư</color>";
+            }
+
+            if (localPlayer.TryGetComponent(out PlayerSanityState sanityState))
+            {
+                float breakTh = sanityCfg != null ? sanityCfg.BreakingThreshold : 15f;
+                float distTh = sanityCfg != null ? sanityCfg.DistressedThreshold : 40f;
+                if (sanityState.Sanity <= breakTh)
+                {
+                    suffix += GameLocalization.IsEnglish
+                        ? "  <color=#EF4444>⚠ Breaking (+1 step)</color>"
+                        : "  <color=#EF4444>⚠ Sụp Đổ (+1 bước)</color>";
+                }
+                else if (sanityState.Sanity <= distTh)
+                {
+                    suffix += GameLocalization.IsEnglish
+                        ? "  <color=#F59E0B>⚠ Distressed (+1 step)</color>"
+                        : "  <color=#F59E0B>⚠ Hoảng Loạn (+1 bước)</color>";
+                }
+            }
+
+            cachedTacticalSuffix = suffix;
+            return suffix;
         }
 
         // =====================================================================

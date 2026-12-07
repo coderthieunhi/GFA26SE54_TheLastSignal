@@ -187,21 +187,38 @@ namespace TheLastSignal.Entities.Monster
 
         public void ApplySoloDifficulty(SoloDifficulty difficulty)
         {
+            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+            if (cfg != null)
+            {
+                lurkSpeed = cfg.shadeAiLurkSpeed;
+                stalkSpeed = cfg.shadeAiStalkSpeed;
+                lightDebuffMultiplier = cfg.shadeAiLightSlowMultiplier;
+                safeZoneDebuffMultiplier = cfg.shadeAiSafeZoneSlowMultiplier;
+                safeZoneRepelDuration = cfg.shadeAiSafeZoneRepelDurationSec;
+                sightRange = cfg.shadeAiSightRange;
+                hearingMovingRange = cfg.shadeAiHearingMovingRange;
+                slashDamage = cfg.shadeAiSlashDamage;
+                slashCooldown = cfg.shadeAiSlashCooldownSec;
+                dashCooldown = cfg.shadeAiDashCooldownSec;
+                dashDistance = cfg.shadeAiDashDistance;
+                doorBreachDuration = cfg.shadeAiDoorBreachDurationSec;
+            }
+
             switch (difficulty)
             {
                 case SoloDifficulty.Easy:
                     lurkSpeed *= 0.85f;
                     stalkSpeed *= 0.86f;
-                    sightRange = 7.2f;
-                    slashDamage = 26f;
+                    sightRange *= 0.85f;
+                    slashDamage = Mathf.Max(15f, slashDamage * 0.76f);
                     slashCooldown *= 1.35f;
                     dashCooldown *= 1.30f;
                     break;
                 case SoloDifficulty.Hard:
                     lurkSpeed *= 1.12f;
                     stalkSpeed *= 1.12f;
-                    sightRange = 9.8f;
-                    slashDamage = 38f;
+                    sightRange *= 1.15f;
+                    slashDamage = Mathf.Max(25f, slashDamage * 1.12f);
                     slashCooldown *= 0.80f;
                     dashCooldown *= 0.78f;
                     break;

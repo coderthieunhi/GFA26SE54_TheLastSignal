@@ -689,6 +689,7 @@ namespace TheLastSignal.UI
                 AuthResponse response = await authApiClient.LoginAsync(username, password);
                 AuthSession.SetSession(response);
                 Debug.Log($"[RoomLobbyUI] Đăng nhập thành công: {AuthSession.Username} (id={AuthSession.PlayerId})");
+                SyncPostAuthBackendData();
                 SetAuthBusy(false);
                 ShowMenuView();
             }
@@ -730,6 +731,7 @@ namespace TheLastSignal.UI
                 AuthResponse response = await authApiClient.LoginAsync(username, password);
                 AuthSession.SetSession(response);
                 Debug.Log($"[RoomLobbyUI] Đăng nhập thành công: {AuthSession.Username} (id={AuthSession.PlayerId})");
+                SyncPostAuthBackendData();
                 SetAuthBusy(false);
                 ShowMenuView();
             }
@@ -1184,6 +1186,20 @@ namespace TheLastSignal.UI
 
         /// <summary>WF-01 F-04: opens the skin store - requires login same as Online, and kicks off a
         /// catalog refresh so the list is never stale from a previous session/purchase.</summary>
+        private void SyncPostAuthBackendData()
+        {
+            string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
+                ? roomManager.BackendUrl
+                : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+            PlayerPrefs.SetString("TLS_LastBackendUrl", url);
+            PlayerPrefs.Save();
+            _ = GameBalanceRuntime.FetchActivePublicConfigAsync(url, 3);
+            if (storeManager != null)
+            {
+                _ = storeManager.RefreshCatalogAsync(url);
+            }
+        }
+
         private void ShowStoreView()
         {
             if (!AuthSession.IsLoggedIn)
@@ -2073,6 +2089,16 @@ namespace TheLastSignal.UI
             Button openStoreButton = CreateStyledButton(onlineCard.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"),
                 new Color(0.42f, 0.18f, 0.52f, 1f), 0f, 42f, 15f);
             openStoreButton.onClick.AddListener(ShowStoreView);
+
+            Button reportBugButton = CreateStyledButton(onlineCard.transform, L("BÁO LỖI / PHẢN HỒI", "REPORT BUG"),
+                new Color(0.36f, 0.22f, 0.10f, 1f), 0f, 36f, 13.5f);
+            reportBugButton.onClick.AddListener(() =>
+            {
+                string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
+                    ? roomManager.BackendUrl
+                    : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+                BugReportUI.Open(url);
+            });
 
             // Thanh gọn hiển thị server hiện tại + nút mở cài đặt nâng cao (thu gọn mặc định)
             GameObject serverSummaryRow = new GameObject("ServerSummaryRow", typeof(RectTransform), typeof(LayoutElement));

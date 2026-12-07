@@ -64,6 +64,27 @@ namespace TheLastSignal.Entities.Monster
         private bool isStrongLightVisual = false;
         private float lightBurnSmokeTimer = 0f;
         private float currentStealthAlpha = 1f;
+        private Color skinBaseTint = Color.white;
+        private Color skinEyeColor = new Color(0.20f, 0.88f, 0.95f, 1.0f);
+
+        public void SetSkinCode(string skinCode)
+        {
+            if (string.Equals(skinCode, "SKIN_SHADE_VOID_WRAITH", System.StringComparison.OrdinalIgnoreCase))
+            {
+                skinBaseTint = new Color(0.76f, 0.56f, 1.0f, 1f);
+                skinEyeColor = new Color(0.84f, 0.24f, 1.0f, 1f);
+            }
+            else
+            {
+                skinBaseTint = Color.white;
+                skinEyeColor = new Color(0.20f, 0.88f, 0.95f, 1.0f);
+            }
+
+            if (predatorEyeLight != null)
+            {
+                predatorEyeLight.color = skinEyeColor;
+            }
+        }
 
         private static bool IsDedicatedHeadless =>
             SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
@@ -275,7 +296,7 @@ namespace TheLastSignal.Entities.Monster
                 {
                     predatorEyeLight = redEyesObject.AddComponent<Light2D>();
                     predatorEyeLight.lightType = Light2D.LightType.Point;
-                    predatorEyeLight.color = new Color(0.20f, 0.88f, 0.95f, 1.0f);
+                    predatorEyeLight.color = skinEyeColor;
                     predatorEyeLight.intensity = 0.80f;
                     predatorEyeLight.pointLightInnerRadius = 0.2f;
                     predatorEyeLight.pointLightOuterRadius = 1.8f;
@@ -283,7 +304,7 @@ namespace TheLastSignal.Entities.Monster
                 }
                 else
                 {
-                    predatorEyeLight.color = new Color(0.20f, 0.88f, 0.95f, 1.0f);
+                    predatorEyeLight.color = skinEyeColor;
                 }
             }
             else
@@ -300,7 +321,7 @@ namespace TheLastSignal.Entities.Monster
                 // Add 2D Point Light for predator eye glow cutting through darkness (Cyan bioluminescence)
                 predatorEyeLight = redEyesObject.AddComponent<Light2D>();
                 predatorEyeLight.lightType = Light2D.LightType.Point;
-                predatorEyeLight.color = new Color(0.20f, 0.88f, 0.95f, 1.0f);
+                predatorEyeLight.color = skinEyeColor;
                 predatorEyeLight.intensity = 0.80f;
                 predatorEyeLight.pointLightInnerRadius = 0.2f;
                 predatorEyeLight.pointLightOuterRadius = 1.8f;
@@ -598,14 +619,14 @@ namespace TheLastSignal.Entities.Monster
                 }
                 else
                 {
-                    bodyRenderer.color = new Color(0.92f, 0.88f, 0.82f, currentStealthAlpha);
+                    bodyRenderer.color = new Color(0.92f * skinBaseTint.r, 0.88f * skinBaseTint.g, 0.82f * skinBaseTint.b, currentStealthAlpha);
                     if (predatorEyeLight != null) predatorEyeLight.intensity = 0.58f;
                 }
             }
             else
             {
-                Color c = activeBodyColor;
-                c.a = Mathf.Min(c.a, currentStealthAlpha);
+                Color c = activeBodyColor * skinBaseTint;
+                c.a = Mathf.Min(activeBodyColor.a, currentStealthAlpha);
                 bodyRenderer.color = c;
                 if (predatorEyeLight != null)
                 {

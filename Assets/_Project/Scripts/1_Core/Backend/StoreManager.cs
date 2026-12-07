@@ -31,6 +31,9 @@ namespace TheLastSignal.Core.Backend
         public event Action<string> OnEquipped; // skinId
         public event Action<string> OnError;
 
+        private const string EquippedSkinPrefPrefix = "TLS_EquippedSkin_";
+        private static readonly string[] CanonicalSkinRoles = { "Engineer", "DroneOperator", "Logistics", "Shade" };
+
         private StoreApiClient apiClient;
         private Coroutine pollCoroutine;
         private string backendUrl = "http://localhost:8080";
@@ -90,6 +93,7 @@ namespace TheLastSignal.Core.Backend
             {
                 List<SkinDto> catalog = await ResolveApiClient(backendUrlOverride).GetCatalogAsync();
                 Catalog = catalog ?? new List<SkinDto>();
+                SyncEquippedSkinCache(Catalog);
                 OnCatalogUpdated?.Invoke(Catalog);
                 return true;
             }
@@ -154,6 +158,7 @@ namespace TheLastSignal.Core.Backend
             try
             {
                 await ResolveApiClient(null).EquipAsync(skinId);
+                CacheEquippedFromLocalCatalog(skinId);
                 OnEquipped?.Invoke(skinId);
                 await RefreshCatalogAsync();
                 return true;
@@ -249,6 +254,98 @@ namespace TheLastSignal.Core.Backend
             OnPurchaseFailed?.Invoke(GameLocalization.Text(
                 "Hết thời gian chờ xác nhận thanh toán. Vui lòng kiểm tra lại giao dịch sau.",
                 "Timed out waiting for payment confirmation. Please check your transaction later."));
+        }
+
+        public static string NormalizeSkinRole(string rawRole)
+        {
+            if (string.IsNullOrWhiteSpace(rawRole)) return string.Empty;
+            string trimmed = rawRole.Trim();
+            if (string.Equals(trimmed, "Monster", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "Shade", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Shade";
+            }
+            if (string.Equals(trimmed, "LeadEngineer", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "Engineer", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Engineer";
+            }
+            if (string.Equals(trimmed, "Mechanic", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "Logistics", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Logistics";
+            }
+            if (string.Equals(trimmed, "DroneOperator", StringComparison.OrdinalIgnoreCase))
+            {
+                return "DroneOperator";
+            }
+            return trimmed;
+        }
+
+        public static string GetEquippedSkinCode(string roleName)
+        {
+            string canonical = NormalizeSkinRole(roleName);
+            if (string.IsNullOrEmpty(canonical)) return string.Empty;
+
+            if (Instance != null && Instance.Catalog != null)
+            {
+                for (int i = 0; i < Instance.Catalog.Count; i++)
+                {
+                    SkinDto skin = Instance.Catalog[i];
+                    if (skin != null && skin.equipped &&
+                        string.Equals(NormalizeSkinRole(skin.characterRole), canonical, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return skin.code ?? string.Empty;
+                    }
+                }
+            }
+
+            return PlayerPrefs.GetString(EquippedSkinPrefPrefix + canonical, string.Empty);
+        }
+
+        private static void SyncEquippedSkinCache(List<SkinDto> catalog)
+        {
+            for (int r = 0; r < CanonicalSkinRoles.Length; r++)
+            {
+                PlayerPrefs.DeleteKey(EquippedSkinPrefPrefix + CanonicalSkinRoles[r]);
+            }
+
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Count; i++)
+                {
+                    SkinDto skin = catalog[i];
+                    if (skin != null && skin.equipped && !string.IsNullOrEmpty(skin.code))
+                    {
+                        string role = NormalizeSkinRole(skin.characterRole);
+                        if (!string.IsNullOrEmpty(role))
+                        {
+                            PlayerPrefs.SetString(EquippedSkinPrefPrefix + role, skin.code);
+                        }
+                    }
+                }
+            }
+
+            PlayerPrefs.Save();
+        }
+
+        private void CacheEquippedFromLocalCatalog(string skinId)
+        {
+            if (Catalog == null || string.IsNullOrEmpty(skinId)) return;
+            for (int i = 0; i < Catalog.Count; i++)
+            {
+                SkinDto s = Catalog[i];
+                if (s != null && string.Equals(s.skinId, skinId, StringComparison.OrdinalIgnoreCase))
+                {
+                    string role = NormalizeSkinRole(s.characterRole);
+                    if (!string.IsNullOrEmpty(role) && !string.IsNullOrEmpty(s.code))
+                    {
+                        PlayerPrefs.SetString(EquippedSkinPrefPrefix + role, s.code);
+                        PlayerPrefs.Save();
+                    }
+                    break;
+                }
+            }
         }
     }
 }

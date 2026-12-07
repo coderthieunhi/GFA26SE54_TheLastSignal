@@ -58,6 +58,19 @@ namespace TheLastSignal.Core.Backend
             public string role;
             public bool incapacitated;
             public string finalStatus;
+            public int machinesRepaired;
+            public int teammatesRevived;
+        }
+
+        [Serializable]
+        private class MatchChatLogDto
+        {
+            public string id;
+            public string timestamp;
+            public string channel;
+            public string sender;
+            public string characterRole;
+            public string message;
         }
 
         [Serializable]
@@ -65,7 +78,10 @@ namespace TheLastSignal.Core.Backend
         {
             public string outcome;
             public float durationSeconds;
+            public string mapName;
+            public string endedReason;
             public MatchPlayerResultDto[] players;
+            public MatchChatLogDto[] chatLogs;
         }
 
         [Serializable]
@@ -86,6 +102,27 @@ namespace TheLastSignal.Core.Backend
             this.matchId = matchId ?? string.Empty;
             this.serverSecret = serverSecret ?? string.Empty;
             this.timeoutSeconds = Mathf.Max(1, timeoutSeconds);
+        }
+
+        public async Task<MatchBalanceConfig> FetchMatchConfigAsync()
+        {
+            string url = $"{backendUrl}/api/v1/matches/{matchId}/config";
+            try
+            {
+                (UnityWebRequest.Result outcome, string body, long statusCode) = await GetJsonAsync(url);
+                if (outcome != UnityWebRequest.Result.Success || statusCode < 200 || statusCode >= 300 || string.IsNullOrWhiteSpace(body))
+                {
+                    Debug.LogWarning($"[HttpBackendClient] FetchMatchConfigAsync failed ({outcome}, HTTP {statusCode}); falling back to defaults.");
+                    return null;
+                }
+
+                return GameBalanceRuntime.ParseJson(body);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[HttpBackendClient] FetchMatchConfigAsync threw ({ex.GetType().Name}); falling back to defaults.");
+                return null;
+            }
         }
 
         public async Task<JoinTokenValidationResult> ValidateTokenAsync(string joinToken, ulong clientTransportId)
@@ -206,30 +243,58 @@ namespace TheLastSignal.Core.Backend
         /// (malformed payload) is treated as non-transient and not retried, since retrying the same bad
         /// payload can't help. Called at most once per match by GameManager regardless of outcome.
         /// </summary>
-        public async Task<bool> PostResultAsync(MatchResult result)
+        public static string SerializeMatchResultForContract(MatchResult result)
         {
-            string url = $"{backendUrl}/api/v1/matches/{matchId}/result";
-            string idempotencyKey = $"{matchId}-result";
-
-            MatchPlayerResultDto[] playerDtos = new MatchPlayerResultDto[result.Players.Length];
-            for (int i = 0; i < result.Players.Length; i++)
+            MatchResult safeResult = result ?? new MatchResult();
+            MatchPlayerResult[] srcPlayers = safeResult.Players ?? Array.Empty<MatchPlayerResult>();
+            MatchPlayerResultDto[] playerDtos = new MatchPlayerResultDto[srcPlayers.Length];
+            for (int i = 0; i < srcPlayers.Length; i++)
             {
-                MatchPlayerResult p = result.Players[i];
+                MatchPlayerResult p = srcPlayers[i];
                 playerDtos[i] = new MatchPlayerResultDto
                 {
                     accountId = p.AccountId,
                     role = p.Role,
                     incapacitated = p.Incapacitated,
-                    finalStatus = p.FinalStatus
+                    finalStatus = p.FinalStatus,
+                    machinesRepaired = p.MachinesRepaired,
+                    teammatesRevived = p.TeammatesRevived
                 };
             }
 
-            string jsonBody = JsonUtility.ToJson(new MatchResultRequestDto
+            MatchChatLogEntry[] srcLogs = safeResult.ChatLogs ?? Array.Empty<MatchChatLogEntry>();
+            MatchChatLogDto[] chatDtos = new MatchChatLogDto[srcLogs.Length];
+            for (int i = 0; i < srcLogs.Length; i++)
             {
-                outcome = result.Outcome.ToString(),
-                durationSeconds = result.DurationSeconds,
-                players = playerDtos
+                MatchChatLogEntry c = srcLogs[i];
+                chatDtos[i] = new MatchChatLogDto
+                {
+                    id = c.Id,
+                    timestamp = c.Timestamp,
+                    channel = c.Channel,
+                    sender = c.Sender,
+                    characterRole = c.CharacterRole,
+                    message = c.Message
+                };
+            }
+
+            return JsonUtility.ToJson(new MatchResultRequestDto
+            {
+                outcome = safeResult.Outcome.ToString(),
+                durationSeconds = safeResult.DurationSeconds,
+                mapName = safeResult.MapName,
+                endedReason = safeResult.EndedReason,
+                players = playerDtos,
+                chatLogs = chatDtos
             });
+        }
+
+        public async Task<bool> PostResultAsync(MatchResult result)
+        {
+            string url = $"{backendUrl}/api/v1/matches/{matchId}/result";
+            string idempotencyKey = $"{matchId}-result";
+
+            string jsonBody = SerializeMatchResultForContract(result);
 
             const float maxTotalWaitSeconds = 60f;
             float waited = 0f;
@@ -276,6 +341,21 @@ namespace TheLastSignal.Core.Backend
                 waited += delay;
                 backoffSeconds = Mathf.Min(backoffSeconds * 2f, 16f);
             }
+        }
+
+        private async Task<(UnityWebRequest.Result outcome, string body, long statusCode)> GetJsonAsync(string url)
+        {
+            using UnityWebRequest request = UnityWebRequest.Get(url);
+            request.SetRequestHeader("Authorization", $"Bearer {serverSecret}");
+            request.timeout = timeoutSeconds;
+
+            UnityWebRequestAsyncOperation operation = request.SendWebRequest();
+            while (!operation.isDone)
+            {
+                await Task.Yield();
+            }
+
+            return (request.result, request.downloadHandler != null ? request.downloadHandler.text : string.Empty, request.responseCode);
         }
 
         private async Task<(UnityWebRequest.Result outcome, string body, long statusCode)> PostJsonAsync(string url, string jsonBody, string idempotencyKey = null)

@@ -340,7 +340,7 @@ MonoBehaviour:
   maxHealth: 100
   reviveHealthPercent: 0.35
   downedCrawlSpeedMultiplier: 0.35
-  enableBleedout: 0
+  enableBleedout: 1
   bleedoutDuration: 60
   reviveChannelDuration: 4
   enableDebugKeys: 0

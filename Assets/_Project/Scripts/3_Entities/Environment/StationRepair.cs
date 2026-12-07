@@ -40,6 +40,11 @@ namespace TheLastSignal.Entities.Environment
         private readonly NetworkVariable<int> playlistSeed = new NetworkVariable<int>(
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<float> sabotageCooldownRemaining = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private const float MonsterSabotageCooldownSeconds = 18f;
+
         private TaskLocation taskLocation;
         private float offlineProgress;
         private bool offlineCompleted;
@@ -48,6 +53,8 @@ namespace TheLastSignal.Entities.Environment
         private bool offlineActiveForMatch = true;
         private int offlinePlaylistSeed = 0;
         private int engineerSessionStartSteps = -1;
+        private float offlineSabotageCooldown = 0f;
+        private float serverSabotageNetSyncTimer = 0f;
 
         private readonly Dictionary<ulong, int> serverSessionStartSteps = new Dictionary<ulong, int>();
         private bool hasNotifiedCompletion = false;
@@ -63,6 +70,7 @@ namespace TheLastSignal.Entities.Environment
         public bool IsLocked => ActiveRepairerClientId != ulong.MaxValue;
         public bool IsActiveForMatch => IsSpawned ? isActiveForMatch.Value : offlineActiveForMatch;
         public int PlaylistSeed => IsSpawned ? playlistSeed.Value : offlinePlaylistSeed;
+        public float SabotageCooldownRemaining => IsSpawned ? Mathf.Max(0f, sabotageCooldownRemaining.Value) : Mathf.Max(0f, offlineSabotageCooldown);
 
         private void Awake()
         {
@@ -71,6 +79,24 @@ namespace TheLastSignal.Entities.Environment
 
         private void Update()
         {
+            if (IsSpawned && IsServer)
+            {
+                if (sabotageCooldownRemaining.Value > 0f)
+                {
+                    serverSabotageNetSyncTimer += Time.deltaTime;
+                    float nextCd = Mathf.Max(0f, sabotageCooldownRemaining.Value - Time.deltaTime);
+                    if (nextCd <= 0f || serverSabotageNetSyncTimer >= 0.25f)
+                    {
+                        serverSabotageNetSyncTimer = 0f;
+                        sabotageCooldownRemaining.Value = nextCd;
+                    }
+                }
+            }
+            else if (!IsSpawned && offlineSabotageCooldown > 0f)
+            {
+                offlineSabotageCooldown = Mathf.Max(0f, offlineSabotageCooldown - Time.deltaTime);
+            }
+
             // Server watchdog: automatically release lock if the currently repairing player gets Downed, Dead, or disconnected
             if (IsSpawned && IsServer && activeRepairerClientId.Value != ulong.MaxValue)
             {
@@ -268,17 +294,123 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public int GetTargetStepsForPlayer(PlayerController player)
         {
-            int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
+            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+            int engBase = cfg != null ? cfg.engineerStationSubtasks : 3;
+            int logBase = cfg != null ? cfg.logisticsStationSubtasks : 5;
+            int droneBase = cfg != null ? cfg.droneOperatorStationSubtasks : 5;
+            int nonEngBase = (player != null && player.TryGetComponent(out PlayerRole prRole) && prRole.Role == SurvivorRole.Logistics)
+                ? logBase
+                : droneBase;
+            int extraStepAmount = cfg != null ? Mathf.Max(0, cfg.sanityDistressedExtraSubtasks) : 1;
+            int sanityExtraStep = HasSevereSanityPenalty(player) ? extraStepAmount : 0;
+
             if (player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true))
             {
                 int current = CompletedSteps;
-                if (current >= 3 && current < 5 + sanityExtraStep)
+                if (current >= engBase && current < nonEngBase + sanityExtraStep)
                 {
                     return current + 1;
                 }
-                return 3 + sanityExtraStep;
+                return engBase + sanityExtraStep;
             }
-            return 5 + sanityExtraStep;
+            return nonEngBase + sanityExtraStep;
+        }
+
+        public bool CanMonsterSabotage(out float cooldownLeft)
+        {
+            cooldownLeft = SabotageCooldownRemaining;
+            if (!IsActiveForMatch || IsCompleted || IsLocked) return false;
+            if (CompletedSteps <= 0) return false;
+            return cooldownLeft <= 0.05f;
+        }
+
+        public void RequestMonsterSabotage(PlayerController monster)
+        {
+            if (monster == null || !monster.IsMonster) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (!CanMonsterSabotage(out _)) return;
+
+            if (IsSpawned)
+            {
+                if (IsServer)
+                {
+                    ServerExecuteSabotage();
+                }
+                else
+                {
+                    SabotageStationServerRpc();
+                }
+            }
+            else
+            {
+                offlineCompletedSteps = Mathf.Max(0, offlineCompletedSteps - 1);
+                offlineProgress = Mathf.Clamp01(offlineCompletedSteps / 5f);
+                offlineSabotageCooldown = MonsterSabotageCooldownSeconds;
+                PlaySabotageFeedbackLocal(taskLocation != null ? taskLocation.StationDisplayName : gameObject.name, offlineCompletedSteps);
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void SabotageStationServerRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if ((GameManager.Instance != null && !GameManager.Instance.IsPlaying) || !IsActiveForMatch || IsCompleted || IsLocked)
+            {
+                return;
+            }
+            if (completedSteps.Value <= 0 || sabotageCooldownRemaining.Value > 0.05f)
+            {
+                return;
+            }
+            if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(sender, out NetworkClient client) || client.PlayerObject == null)
+            {
+                return;
+            }
+            PlayerController requester = client.PlayerObject.GetComponent<PlayerController>();
+            if (requester == null || !requester.IsMonster)
+            {
+                return;
+            }
+            if (requester.TryGetComponent(out PlayerHealth mh) && !mh.IsAlive)
+            {
+                return;
+            }
+            if (!IsSenderInRange(requester))
+            {
+                return;
+            }
+
+            ServerExecuteSabotage();
+        }
+
+        private void ServerExecuteSabotage()
+        {
+            if (IsCompleted || IsLocked || completedSteps.Value <= 0) return;
+
+            int next = Mathf.Max(0, completedSteps.Value - 1);
+            completedSteps.Value = next;
+            progress.Value = Mathf.Clamp01(next / 5f);
+            sabotageCooldownRemaining.Value = MonsterSabotageCooldownSeconds;
+            string stationLabel = taskLocation != null ? taskLocation.StationDisplayName : gameObject.name;
+            NotifyStationSabotagedClientRpc(stationLabel ?? string.Empty, next);
+        }
+
+        [ClientRpc]
+        private void NotifyStationSabotagedClientRpc(string stationLabel, int remainingSteps)
+        {
+            PlaySabotageFeedbackLocal(stationLabel, remainingSteps);
+        }
+
+        private void PlaySabotageFeedbackLocal(string stationLabel, int remainingSteps)
+        {
+            string localizedName = GameLocalization.LocalizeStationName(stationLabel);
+            TheLastSignal.Core.Audio.GameAudioDirector.PlayStationInteract(false);
+            TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(transform.position, 9f, true, new Color(1f, 0.25f, 0.22f, 0.65f), 1.4f);
+
+            string msg = GameLocalization.Text(
+                $"BÁO ĐỘNG: The Shade vừa phá hoại {localizedName} (còn {remainingSteps} bước)!",
+                $"ALERT: The Shade sabotaged {localizedName} ({remainingSteps} step(s) left)!");
+            TheLastSignal.UI.HUDManager.ShowToast(msg, new Color(1f, 0.28f, 0.24f, 1f), 3.6f);
         }
 
         /// <summary>
@@ -314,7 +446,7 @@ namespace TheLastSignal.Entities.Environment
                 {
                     int startSteps = serverSessionStartSteps.TryGetValue(GetClientId(player), out int s) ? s : current;
                     bool serverFinished = EvaluateFinishedForPlayer(player, next, startSteps);
-                    ServerApplyStep(next, serverFinished);
+                    ServerApplyStep(next, serverFinished, GetClientId(player));
                     isStationCompleted = serverFinished;
                 }
                 else
@@ -403,18 +535,27 @@ namespace TheLastSignal.Entities.Environment
 
         private static bool EvaluateFinishedForPlayer(PlayerController player, int nextStepCount, int sessionStartSteps)
         {
-            int sanityExtraStep = HasSevereSanityPenalty(player) ? 1 : 0;
+            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+            int engBase = cfg != null ? cfg.engineerStationSubtasks : 3;
+            int logBase = cfg != null ? cfg.logisticsStationSubtasks : 5;
+            int droneBase = cfg != null ? cfg.droneOperatorStationSubtasks : 5;
+            int nonEngBase = (player != null && player.TryGetComponent(out PlayerRole prRole) && prRole.Role == SurvivorRole.Logistics)
+                ? logBase
+                : droneBase;
+            int extraStepAmount = cfg != null ? Mathf.Max(0, cfg.sanityDistressedExtraSubtasks) : 1;
+            int sanityExtraStep = HasSevereSanityPenalty(player) ? extraStepAmount : 0;
+
             bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true);
             if (isEngineer)
             {
-                if (sessionStartSteps >= 3 && sessionStartSteps < 5 + sanityExtraStep)
+                if (sessionStartSteps >= engBase && sessionStartSteps < nonEngBase + sanityExtraStep)
                 {
                     return nextStepCount > sessionStartSteps;
                 }
-                return nextStepCount >= 3 + sanityExtraStep;
+                return nextStepCount >= engBase + sanityExtraStep;
             }
 
-            return nextStepCount >= 5 + sanityExtraStep;
+            return nextStepCount >= nonEngBase + sanityExtraStep;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -512,7 +653,7 @@ namespace TheLastSignal.Entities.Environment
             int startSteps = serverSessionStartSteps.TryGetValue(sender, out int s) ? s : current;
             bool finished = EvaluateFinishedForPlayer(requester, next, startSteps);
 
-            ServerApplyStep(next, finished);
+            ServerApplyStep(next, finished, sender);
             SendStepOutcome(sender, true, completedSteps.Value, IsCompleted);
         }
 
@@ -533,7 +674,7 @@ namespace TheLastSignal.Entities.Environment
             cb?.Invoke(accepted, confirmedSteps, stationCompleted);
         }
 
-        private void ServerApplyStep(int nextSteps, bool finished)
+        private void ServerApplyStep(int nextSteps, bool finished, ulong completingClientId = ulong.MaxValue)
         {
             completedSteps.Value = nextSteps;
             if (finished || nextSteps >= 6)
@@ -544,6 +685,10 @@ namespace TheLastSignal.Entities.Environment
                 serverSessionStartSteps.Clear();
                 lightZone?.ServerSetLit(true);
                 NotifyStationCompletedOnce();
+                if (completingClientId != ulong.MaxValue)
+                {
+                    GameManager.Instance?.RecordMachineRepaired(completingClientId);
+                }
             }
             else
             {
@@ -883,7 +1028,9 @@ namespace TheLastSignal.Entities.Environment
                 completed.Value = false;
                 completedSteps.Value = 0;
                 activeRepairerClientId.Value = ulong.MaxValue;
+                sabotageCooldownRemaining.Value = 0f;
             }
+            offlineSabotageCooldown = 0f;
 
             ApplyCompletionVisual(false);
             lightZone?.ServerSetLit(false);

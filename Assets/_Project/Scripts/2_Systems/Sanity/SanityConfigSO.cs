@@ -23,6 +23,7 @@ namespace TheLastSignal.Systems.Sanity
         [SerializeField] private float lightRecoveryPerSecond = 1.0f;
         [SerializeField] private float teammateRecoveryPerSecond = 0.5f;
         [SerializeField] private float teammateRadius = 4f;
+        [SerializeField] private float engineerAuraBonusPerSecond = 0.75f;
 
         [Header("Thresholds (crossing either direction raises an event)")]
         [SerializeField] private float uneasyThreshold = 70f;
@@ -47,6 +48,7 @@ namespace TheLastSignal.Systems.Sanity
         public float LightRecoveryPerSecond => lightRecoveryPerSecond;
         public float TeammateRecoveryPerSecond => teammateRecoveryPerSecond;
         public float TeammateRadius => teammateRadius;
+        public float EngineerAuraBonusPerSecond => engineerAuraBonusPerSecond;
         public float UneasyThreshold => uneasyThreshold;
         public float DistressedThreshold => distressedThreshold;
         public float BreakingThreshold => breakingThreshold;
@@ -54,6 +56,26 @@ namespace TheLastSignal.Systems.Sanity
         public float BreakingMoveSpeedMultiplier => breakingMoveSpeedMultiplier;
         public float DistressedActionSpeedMultiplier => distressedActionSpeedMultiplier;
         public float BreakingActionSpeedMultiplier => breakingActionSpeedMultiplier;
+
+        public void ApplyBalanceOverrides(TheLastSignal.Core.Backend.MatchBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            maxSanity = cfg.maxSanity;
+            startingSanity = cfg.maxSanity;
+            darknessDrainPerSecond = cfg.sanityDarknessDrainPerSec;
+            flashlightDrainMultiplier = cfg.sanityFlashlightDrainMultiplier;
+            lightRecoveryPerSecond = cfg.sanityLightRecoveryPerSec;
+            teammateRadius = cfg.sanityTeammateRadius;
+            teammateRecoveryPerSecond = cfg.sanityTeammateRecoveryPerSec;
+            engineerAuraBonusPerSecond = cfg.engineerSanityAuraBonusPerSec;
+            uneasyThreshold = cfg.sanityUneasyThreshold;
+            distressedThreshold = cfg.sanityDistressedThreshold;
+            breakingThreshold = cfg.sanityBreakingThreshold;
+            distressedMoveSpeedMultiplier = cfg.sanityDistressedMoveMultiplier;
+            breakingMoveSpeedMultiplier = cfg.sanityBreakingMoveMultiplier;
+            distressedActionSpeedMultiplier = cfg.sanityDistressedActionMultiplier;
+            breakingActionSpeedMultiplier = cfg.sanityBreakingActionMultiplier;
+        }
 
         public float GetMoveSpeedMultiplier(float sanityValue)
         {

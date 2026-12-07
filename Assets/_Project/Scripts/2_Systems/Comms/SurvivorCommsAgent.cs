@@ -325,7 +325,11 @@ namespace TheLastSignal.Systems.Comms
             }
 
             string senderTag = GetCanonicalSenderTag();
+            string roleStr = playerController != null && playerController.TryGetComponent(out PlayerRole pr)
+                ? pr.Role.ToString()
+                : "Survivor";
             int slot = playerController != null ? playerController.SlotIndex : 0;
+            GameManager.Instance?.RecordMatchChatLog("TEAM", senderTag, roleStr, cleanMsg);
 
             // Hidden Information (Rule 5): Filter recipients so The Shade client NEVER receives human radio comms
             List<ulong> survivorClientIds = GetSurvivorClientIds();
@@ -434,6 +438,12 @@ namespace TheLastSignal.Systems.Comms
 
             lastServerTauntTime = Time.unscaledTime;
             int slot = playerController != null ? playerController.SlotIndex : 0;
+            string senderTag = GetCanonicalSenderTag();
+            string roleStr = IsMonster
+                ? "Shade"
+                : (playerController != null && playerController.TryGetComponent(out PlayerRole pr) ? pr.Role.ToString() : "Survivor");
+            string tauntMsg = GetLocalizedTauntPhrase(IsMonster, tauntIndex);
+            GameManager.Instance?.RecordMatchChatLog("GLOBAL", senderTag, roleStr, tauntMsg);
             ReceiveTauntClientRpc(IsMonster, slot, tauntIndex);
         }
 

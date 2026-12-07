@@ -261,7 +261,33 @@ namespace TheLastSignal.Entities.Drone
             };
 
             dockAnchorPosition = transform.position;
+            ApplyDynamicBalanceConfig();
             ConfigureSpotlightSource();
+        }
+
+        private void ApplyDynamicBalanceConfig()
+        {
+            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+            if (cfg == null) return;
+
+            flightSpeed = cfg.droneFlightSpeed;
+            maxBattery = cfg.droneMaxBattery;
+            batteryDrainRate = cfg.droneBatteryDrainPerSec;
+            batteryRechargeRate = cfg.droneBatteryRechargePerSec;
+            spotlightRange = cfg.droneSpotlightRange;
+            spotlightAngle = cfg.droneSpotlightAngle;
+            radarRadius = cfg.droneRadarRadius;
+            radarPingInterval = cfg.droneRadarPingIntervalSec;
+            flashBurstCost = cfg.droneUvBurstCost;
+            flashBurstCooldown = cfg.droneUvBurstCooldownSec;
+            flashBurstDuration = cfg.droneUvBurstDurationSec;
+            flashBurstRange = cfg.droneUvBurstRange;
+            flashBurstSlowMultiplier = cfg.droneUvBurstSlowMultiplier;
+            doorOverrideCost = cfg.droneDoorOverrideCost;
+            doorOverrideCooldown = cfg.droneDoorOverrideCooldownSec;
+            doorOverrideRange = cfg.droneDoorOverrideRange;
+            shadeJamDuration = cfg.droneShadeJamDurationSec;
+            currentBattery = Mathf.Min(currentBattery, maxBattery);
         }
 
         private void ConfigureSpotlightSource()
@@ -528,6 +554,20 @@ namespace TheLastSignal.Entities.Drone
             if (data.droneSpotlightAngle > 0f) spotlightAngle = data.droneSpotlightAngle;
             if (data.droneRadarRadius > 0f) radarRadius = data.droneRadarRadius;
             if (data.droneRadarPingInterval > 0f) radarPingInterval = data.droneRadarPingInterval;
+
+            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
+            if (cfg != null)
+            {
+                flashBurstCost = cfg.droneUvBurstCost;
+                flashBurstCooldown = cfg.droneUvBurstCooldownSec;
+                flashBurstDuration = cfg.droneUvBurstDurationSec;
+                flashBurstRange = cfg.droneUvBurstRange;
+                flashBurstSlowMultiplier = cfg.droneUvBurstSlowMultiplier;
+                doorOverrideCost = cfg.droneDoorOverrideCost;
+                doorOverrideCooldown = cfg.droneDoorOverrideCooldownSec;
+                doorOverrideRange = cfg.droneDoorOverrideRange;
+                shadeJamDuration = cfg.droneShadeJamDurationSec;
+            }
 
             if (gameplayLightSource != null)
             {
