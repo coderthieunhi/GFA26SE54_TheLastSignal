@@ -2,7 +2,6 @@ using System.Threading.Tasks;
 
 namespace TheLastSignal.Core.Backend
 {
-    /// <summary>Why a join token was rejected. Mirrors docs/pivot/02_BACKEND_CONTRACT.md §3.1.</summary>
     public enum JoinTokenRejectReason
     {
         None,
@@ -15,7 +14,6 @@ namespace TheLastSignal.Core.Backend
         BackendUnreachable
     }
 
-    /// <summary>Result of validating one client's join token (docs/pivot/02_BACKEND_CONTRACT.md §3.1).</summary>
     public readonly struct JoinTokenValidationResult
     {
         public readonly bool Approved;
@@ -48,7 +46,6 @@ namespace TheLastSignal.Core.Backend
         Shutdown
     }
 
-    /// <summary>Result of one heartbeat call (docs/pivot/02_BACKEND_CONTRACT.md §3.2). Wired in TLS-E03-S03.</summary>
     public readonly struct HeartbeatResult
     {
         public readonly bool Acknowledged;
@@ -68,7 +65,6 @@ namespace TheLastSignal.Core.Backend
         Aborted
     }
 
-    /// <summary>One player's row in a match result report (docs/pivot/02_BACKEND_CONTRACT.md §3.3).</summary>
     [System.Serializable]
     public struct MatchPlayerResult
     {
@@ -76,32 +72,27 @@ namespace TheLastSignal.Core.Backend
         public string Role;
         public bool Incapacitated;
         public string FinalStatus;
+        public int MachinesRepaired;
+        public int TeammatesRevived;
     }
 
-    /// <summary>Wired in TLS-E03-S03.</summary>
     [System.Serializable]
     public class MatchResult
     {
         public MatchOutcome Outcome;
         public float DurationSeconds;
+        public string EndedReason;
         public MatchPlayerResult[] Players = System.Array.Empty<MatchPlayerResult>();
     }
 
-    /// <summary>
-    /// TLS-E03-S02: the dedicated server's only path to the Java/Spring Boot backend
-    /// (ARCHITECTURE_RULES.md Rule 6 — the backend is the source of truth; gameplay code never talks
-    /// HTTP directly). <see cref="StubBackendClient"/> lets the server run a full match with zero
-    /// backend dependency; <see cref="HttpBackendClient"/> implements the real calls once a backend
-    /// exists, per docs/pivot/02_BACKEND_CONTRACT.md.
-    /// </summary>
     public interface IBackendClient
     {
+        Task<GameBalanceConfig> FetchMatchConfigAsync();
+
         Task<JoinTokenValidationResult> ValidateTokenAsync(string joinToken, ulong clientTransportId);
 
-        /// <summary>Wired in TLS-E03-S03.</summary>
         Task<HeartbeatResult> SendHeartbeatAsync(int connectedPlayerCount, string sessionState, float uptimeSeconds);
 
-        /// <summary>Wired in TLS-E03-S03.</summary>
         Task<bool> PostResultAsync(MatchResult result);
     }
 }

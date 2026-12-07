@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
@@ -27,6 +28,23 @@ namespace TheLastSignal.Entities.Environment
         public Bounds sectorBounds;
         public GameObject roomRoot;
         public List<Light2D> roomLights = new List<Light2D>();
+
+        public string GetLocalizedDisplayName()
+        {
+            switch (sector)
+            {
+                case RoomSector.North_CrewQuarters:
+                    return TheLastSignal.Core.GameLocalization.Text("Khu Thủy Thủ (Crew Quarters)", "Crew Quarters (North)");
+                case RoomSector.West_MedBay:
+                    return TheLastSignal.Core.GameLocalization.Text("Phòng Y Tế (Med Bay)", "Med Bay (West)");
+                case RoomSector.East_ConsoleAlpha:
+                    return TheLastSignal.Core.GameLocalization.Text("Phòng Điều Khiển (Console Alpha)", "Console Alpha (East)");
+                case RoomSector.South_Airlock:
+                    return TheLastSignal.Core.GameLocalization.Text("Khoang Khí Áp (Airlock)", "Airlock (South)");
+                default:
+                    return displayName;
+            }
+        }
     }
 
     /// <summary>
@@ -52,6 +70,8 @@ namespace TheLastSignal.Entities.Environment
         private PlayerController activePlayer;
         private RoomSector currentSector = RoomSector.North_CrewQuarters;
         private bool isTerminalOpen = false;
+        private int openedFrame = -1;
+        private bool ownsRenderTexture = false;
         private Dictionary<Light2D, float> defaultLightIntensities = new Dictionary<Light2D, float>();
 
         public bool IsTerminalOpen => isTerminalOpen;
@@ -69,9 +89,16 @@ namespace TheLastSignal.Entities.Environment
                 consolePointLight = GetComponentInChildren<Light2D>();
             }
 
-            promptMessage = "[E] Bảng Điều Khiển Lưới Điện & Giám Sát";
+            promptMessage = "[E] Power Grid & Surveillance Console";
 
             InitializeSectors();
+        }
+
+        public override string GetInteractionPrompt()
+        {
+            return TheLastSignal.Core.GameLocalization.Text(
+                "[E] Bảng Điều Khiển Lưới Điện & Giám Sát",
+                "[E] Power Grid & Surveillance Console");
         }
 
         private void Start()
@@ -81,28 +108,43 @@ namespace TheLastSignal.Entities.Environment
 
         private void Update()
         {
-            if (!isTerminalOpen) return;
+            if (!isTerminalOpen || TheLastSignal.UI.SurvivorChatUI.IsTyping || TheLastSignal.UI.PauseMenuUI.IsPaused) return;
+            if (Time.frameCount <= openedFrame) return;
 
-            // Handle keyboard shortcuts while terminal is open
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha1) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad1))
+            Keyboard kb = Keyboard.current;
+            if (kb == null) return;
+
+            // Handle keyboard shortcuts while terminal is open (Input System)
+            if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame)
             {
                 InspectSector(RoomSector.North_CrewQuarters);
             }
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha2) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad2))
+            else if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame)
             {
                 InspectSector(RoomSector.West_MedBay);
             }
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha3) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad3))
+            else if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame)
             {
                 InspectSector(RoomSector.East_ConsoleAlpha);
             }
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.Alpha4) || UnityEngine.Input.GetKeyDown(KeyCode.Keypad4))
+            else if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame)
             {
                 InspectSector(RoomSector.South_Airlock);
             }
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.Escape) || UnityEngine.Input.GetKeyDown(KeyCode.E))
+            else if (kb.escapeKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame)
             {
                 CloseTerminal();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (ownsRenderTexture && renderTexture != null)
+            {
+                renderTexture.Release();
+                Destroy(renderTexture);
+                renderTexture = null;
+                ownsRenderTexture = false;
             }
         }
 
@@ -185,6 +227,7 @@ namespace TheLastSignal.Entities.Environment
                 renderTexture.name = "RT_Surveillance_Terminal";
                 renderTexture.filterMode = FilterMode.Point;
                 renderTexture.Create();
+                ownsRenderTexture = true;
             }
 
             if (surveillanceCamera == null)
@@ -232,6 +275,7 @@ namespace TheLastSignal.Entities.Environment
             EnsureSurveillanceSystem();
 
             isTerminalOpen = true;
+            openedFrame = Time.frameCount;
 
             // Freeze player controls while operating terminal
             if (activePlayer != null)

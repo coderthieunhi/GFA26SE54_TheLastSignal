@@ -1,16 +1,20 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core;
+using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Environment
 {
-    public enum NodeBPowerRoute
+    public enum NodeBPowerRoute : byte
     {
         North_Airlock = 0,
         South_CargoHold = 1,
@@ -24,13 +28,11 @@ namespace TheLastSignal.Entities.Environment
     /// Hardcore Survival Horror Mechanic:
     /// - Strictly ONLY 1 Cardinal Route can be powered at a time.
     /// - Powering one route forces the other 3 routes to lose power (corridor lights out, blast doors slam locked).
-    /// - Requires holding [E] for 2.5s (freezing survivor in place, vulnerable to attack).
-    /// - Switching emits mechanical grinding & high-voltage arc flashes that alert nearby monsters.
-    /// - Limited fuse durability (3 switches max): Overload triggers a 15s facility Blackout!
+    /// - Limited fuse durability (3 switches max): Overload triggers a facility Blackout!
     /// - The Monster can smash the matrix in 1.0s to trigger instant blackout and isolate survivors.
     /// </summary>
     [RequireComponent(typeof(Collider2D), typeof(AudioSource))]
-    public class NodeBJunctionTerminal : InteractableBase
+    public class NodeBJunctionTerminal : NetworkInteractableBase
     {
         [Header("Zero-Sum State")]
         [SerializeField] private NodeBPowerRoute activeRoute = NodeBPowerRoute.North_Airlock;
@@ -39,6 +41,18 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private float survivorChannelDuration = 2.5f;
         [SerializeField] private float monsterChannelDuration = 1.0f;
         [SerializeField] private float emergencyResetDuration = 5.0f;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            maxFuseSwitches = Mathf.Max(1, cfg.nodeBMaxFuseSwitches);
+            remainingFuseSwitches = maxFuseSwitches;
+            emergencyResetDuration = Mathf.Max(0.5f, cfg.nodeBEmergencyResetSec);
+            if (IsSpawned && IsServer)
+            {
+                netRemainingFuses.Value = maxFuseSwitches;
+            }
+        }
 
         [Header("Door References")]
         [SerializeField] private DoorController doorNorth;
@@ -63,11 +77,24 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private AudioClip alarmClip;
         [SerializeField] private AudioClip humClip;
 
+        // Network-authoritative replicated state
+        private readonly NetworkVariable<NodeBPowerRoute> netActiveRoute = new NetworkVariable<NodeBPowerRoute>(
+            NodeBPowerRoute.North_Airlock, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> netRemainingFuses = new NetworkVariable<int>(
+            3, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> netOpenActiveDoor = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public event Action OnHubStateChanged;
+
         // Channeling Runtime State
+        private NodeBPowerRoute initialRoute;
         private PlayerController activeChanneler = null;
         private float channelProgress = 0f;
         private bool isChannelingAsMonster = false;
         private bool isChannelingReset = false;
+        private Coroutine alarmCoroutine;
+        private Coroutine sparksCoroutine;
 
         // In-world Progress Bar UI
         private GameObject progressCanvasGo;
@@ -76,33 +103,86 @@ namespace TheLastSignal.Entities.Environment
         private TextMeshProUGUI progressText;
 
         public NodeBPowerRoute ActiveRoute => activeRoute;
+        public int MaxFuseSwitches => maxFuseSwitches;
         public int RemainingFuseSwitches => remainingFuseSwitches;
         public bool IsBlackout => activeRoute == NodeBPowerRoute.Blackout_Overload;
         public bool IsChanneling => activeChanneler != null;
 
         private void Awake()
         {
-            if (audioSource == null)
-            {
-                audioSource = GetComponent<AudioSource>();
-            }
-
+            initialRoute = activeRoute;
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
             if (audioSource != null)
             {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0.6f;
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(audioSource, 2.5f, 18.0f);
+                audioSource.volume = 0.65f;
             }
 
             ResolveReferences();
             CreateProceduralAudioClips();
             EnsureProgressBarUI();
-            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false);
+            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            base.OnNetworkSpawn();
+            netActiveRoute.OnValueChanged += HandleNetHubChanged;
+            netRemainingFuses.OnValueChanged += HandleNetFusesChanged;
+            netOpenActiveDoor.OnValueChanged += HandleNetDoorFlagChanged;
+
+            if (IsServer)
+            {
+                netActiveRoute.Value = activeRoute;
+                netRemainingFuses.Value = remainingFuseSwitches;
+                netOpenActiveDoor.Value = false;
+            }
+            else
+            {
+                activeRoute = netActiveRoute.Value;
+                remainingFuseSwitches = netRemainingFuses.Value;
+                ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: netOpenActiveDoor.Value);
+                OnHubStateChanged?.Invoke();
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            netActiveRoute.OnValueChanged -= HandleNetHubChanged;
+            netRemainingFuses.OnValueChanged -= HandleNetFusesChanged;
+            netOpenActiveDoor.OnValueChanged -= HandleNetDoorFlagChanged;
+            base.OnNetworkDespawn();
+        }
+
+        private void HandleNetHubChanged(NodeBPowerRoute prev, NodeBPowerRoute curr)
+        {
+            if (IsServer) return;
+            activeRoute = curr;
+            remainingFuseSwitches = netRemainingFuses.Value;
+            ApplyPowerRoute(curr, playAudio: false, alertMonster: false, openActiveDoor: netOpenActiveDoor.Value);
+            OnHubStateChanged?.Invoke();
+        }
+
+        private void HandleNetFusesChanged(int prev, int curr)
+        {
+            if (IsServer) return;
+            remainingFuseSwitches = curr;
+            OnHubStateChanged?.Invoke();
+        }
+
+        private void HandleNetDoorFlagChanged(bool prev, bool curr)
+        {
+            if (IsServer) return;
+            ApplyPowerRoute(netActiveRoute.Value, playAudio: false, alertMonster: false, openActiveDoor: curr);
         }
 
         private void Start()
         {
             ResolveReferences();
-            ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false);
+            if (!IsNetworkSessionActive || IsServer)
+            {
+                ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
+            }
         }
 
         private void Update()
@@ -112,20 +192,28 @@ namespace TheLastSignal.Entities.Environment
 
         public override string GetInteractionPrompt()
         {
-            if (IsBlackout)
+            bool isMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
+            if (isMonster)
             {
-                return "[E] Giữ 5.0s: QUAY TAY KHỞI ĐỘNG LẠI CẦU CHÌ KHẨN CẤP";
+                return IsBlackout
+                    ? TheLastSignal.Core.GameLocalization.Text("Trạm Điện Node B (Đã bị phá hủy)", "Node B Power Hub (Sabotaged)")
+                    : TheLastSignal.Core.GameLocalization.Text("[E] Giữ 1.0s: Phá Hủy Trạm Điện Node B", "[E] Hold 1.0s: Sabotage Node B Power");
             }
 
-            NodeBPowerRoute nextRoute = GetNextRoute(activeRoute);
-            string nextName = GetRouteDisplayName(nextRoute);
+            if (IsBlackout)
+            {
+                return TheLastSignal.Core.GameLocalization.Text("[E] Khởi Động Lại Cầu Chì Node B (MẤT ĐIỆN)", "[E] Restart Node B Breakers (BLACKOUT)");
+            }
 
-            return $"[E] Giữ 2.5s: Chuyển Nguồn -> {nextName} [Cầu chì: {remainingFuseSwitches}/{maxFuseSwitches}] | Quái vật [E]: Phá Hủy";
+            return TheLastSignal.Core.GameLocalization.Text(
+                $"[E] Bảng Điều Khiển Điện Node B [{GetRouteDisplayName(activeRoute)} | Cầu chì: {remainingFuseSwitches}/{maxFuseSwitches}]",
+                $"[E] Node B Power Control [{GetRouteDisplayName(activeRoute)} | Fuses: {remainingFuseSwitches}/{maxFuseSwitches}]");
         }
 
         public override bool CanInteract(PlayerController player)
         {
             if (player == null) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
             if (activeChanneler != null && activeChanneler != player) return false;
 
             bool isMonster = player.IsMonster;
@@ -150,12 +238,16 @@ namespace TheLastSignal.Entities.Environment
 
         protected override void ProcessInteraction(PlayerController player)
         {
+            if (player == null) return;
+
+            if (!player.IsMonster)
+            {
+                NodeBPowerControlUI.GetOrCreate().Open(this, player);
+                return;
+            }
+
             if (activeChanneler != null) return;
-
-            bool isMonster = player.IsMonster;
-            bool isReset = IsBlackout;
-
-            StartChanneling(player, isMonster, isReset);
+            StartChanneling(player, true, IsBlackout);
         }
 
         private void StartChanneling(PlayerController player, bool asMonster, bool isReset)
@@ -179,18 +271,24 @@ namespace TheLastSignal.Entities.Environment
                 {
                     if (asMonster)
                     {
-                        progressText.text = "ĐANG PHÁ HỦY CẦU DAO (0%)...";
+                        progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                            "ĐANG PHÁ HỦY CẦU DAO (0%)...",
+                            "SABOTAGING BREAKER (0%)...");
                         progressText.color = new Color(1f, 0.25f, 0.15f);
                     }
                     else if (isReset)
                     {
-                        progressText.text = "ĐANG QUAY TAY KHỞI ĐỘNG LẠI (0%)...";
+                        progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                            "ĐANG KHỞI ĐỘNG LẠI THỦ CÔNG (0%)...",
+                            "CRANKING MANUAL RESET (0%)...");
                         progressText.color = new Color(1f, 0.85f, 0.2f);
                     }
                     else
                     {
                         NodeBPowerRoute next = GetNextRoute(activeRoute);
-                        progressText.text = $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} (0%)...";
+                        progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                            $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} (0%)...",
+                            $"SWITCHING FUSE -> {GetRouteDisplayName(next)} (0%)...");
                         progressText.color = new Color(0.25f, 0.9f, 1f);
                     }
                 }
@@ -221,7 +319,18 @@ namespace TheLastSignal.Entities.Environment
                 return;
             }
 
-            // 2. Key hold check (must hold [E])
+            // 2. Key hold & pause/alive guard
+            if (PauseMenuUI.IsPaused || SurvivorChatUI.IsTyping)
+            {
+                CancelChanneling();
+                return;
+            }
+            if (activeChanneler.TryGetComponent(out PlayerHealth chHealth) && !chHealth.IsAlive)
+            {
+                CancelChanneling();
+                return;
+            }
+
             bool isHoldingE = false;
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed)
@@ -229,7 +338,6 @@ namespace TheLastSignal.Entities.Environment
                 isHoldingE = true;
             }
 #endif
-            if (Input.GetKey(KeyCode.E)) isHoldingE = true;
 
             if (!isHoldingE)
             {
@@ -247,12 +355,16 @@ namespace TheLastSignal.Entities.Environment
             if (progressText != null)
             {
                 int p = Mathf.RoundToInt(pct * 100f);
-                if (isChannelingAsMonster) progressText.text = $"ĐANG PHÁ HỦY CẦU DAO ({p}%)...";
-                else if (isChannelingReset) progressText.text = $"ĐANG QUAY TAY KHỞI ĐỘNG LẠI ({p}%)...";
+                if (isChannelingAsMonster)
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG PHÁ HỦY CẦU DAO ({p}%)...", $"SABOTAGING BREAKER ({p}%)...");
+                else if (isChannelingReset)
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG KHỞI ĐỘNG LẠI THỦ CÔNG ({p}%)...", $"CRANKING MANUAL RESET ({p}%)...");
                 else
                 {
                     NodeBPowerRoute next = GetNextRoute(activeRoute);
-                    progressText.text = $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} ({p}%)...";
+                    progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"ĐANG GẠT CẦU CHÌ -> {GetRouteDisplayName(next)} ({p}%)...",
+                        $"SWITCHING FUSE -> {GetRouteDisplayName(next)} ({p}%)...");
                 }
             }
 
@@ -266,23 +378,21 @@ namespace TheLastSignal.Entities.Environment
         {
             if (progressCanvasGo != null) progressCanvasGo.SetActive(false);
 
-            if (isChannelingAsMonster)
-            {
-                // Monster destroys the matrix
-                TriggerBlackout(isSabotage: true);
-            }
-            else if (isChannelingReset)
-            {
-                // Survivor restores emergency reserve
-                ResetFromBlackout();
-            }
-            else
-            {
-                // Survivor switches route
-                SwitchToNextRoute();
-            }
-
+            bool asMonster = isChannelingAsMonster;
+            bool isReset = isChannelingReset;
             activeChanneler = null;
+
+            if (!IsNetworkSessionActive || IsServer)
+            {
+                if (asMonster) TriggerBlackout(isSabotage: true);
+                else if (isReset) ResetFromBlackout();
+                else SwitchToNextRoute();
+            }
+            else if (IsSpawned)
+            {
+                if (asMonster) RequestSmashHubServerRpc();
+                else if (isReset) RequestResetBlackoutServerRpc();
+            }
         }
 
         private void CancelChanneling()
@@ -295,17 +405,32 @@ namespace TheLastSignal.Entities.Environment
 
         private void SwitchToNextRoute()
         {
-            remainingFuseSwitches--;
-
             if (remainingFuseSwitches <= 0)
             {
-                // Fuse overload blowout!
                 TriggerBlackout(isSabotage: false);
                 return;
             }
 
+            remainingFuseSwitches--;
             NodeBPowerRoute nextRoute = GetNextRoute(activeRoute);
-            ApplyPowerRoute(nextRoute, playAudio: true, alertMonster: true);
+            ServerCommitRoute(nextRoute, openActiveDoor: true, playAudio: true, alertMonster: true);
+        }
+
+        private void ServerCommitRoute(NodeBPowerRoute nextRoute, bool openActiveDoor, bool playAudio, bool alertMonster)
+        {
+            activeRoute = nextRoute;
+            if (IsNetworkSessionActive && IsSpawned && IsServer)
+            {
+                netRemainingFuses.Value = remainingFuseSwitches;
+                netOpenActiveDoor.Value = openActiveDoor;
+                netActiveRoute.Value = activeRoute;
+                if (playAudio)
+                {
+                    PlayHubAudioEventClientRpc(0);
+                }
+            }
+            ApplyPowerRoute(activeRoute, playAudio: !IsNetworkSessionActive && playAudio, alertMonster: alertMonster, openActiveDoor: openActiveDoor);
+            OnHubStateChanged?.Invoke();
         }
 
         private void TriggerBlackout(bool isSabotage)
@@ -313,33 +438,171 @@ namespace TheLastSignal.Entities.Environment
             activeRoute = NodeBPowerRoute.Blackout_Overload;
             remainingFuseSwitches = 0;
 
-            if (isSabotage)
+            if (IsNetworkSessionActive && IsSpawned && IsServer)
             {
-                PlaySound(smashClip);
-                Debug.Log("<color=red>[NodeBJunctionTerminal] MONSTER SABOTAGE! Breaker smashed, facility blackout!</color>");
+                netRemainingFuses.Value = 0;
+                netOpenActiveDoor.Value = false;
+                netActiveRoute.Value = NodeBPowerRoute.Blackout_Overload;
+                PlayHubAudioEventClientRpc(isSabotage ? (byte)2 : (byte)3);
             }
             else
             {
-                PlaySound(arcFlashClip);
-                Debug.Log("<color=red>[NodeBJunctionTerminal] FUSE OVERLOAD BLOWOUT! Matrix tripped, total blackout!</color>");
+                PlayBlackoutLocalFx(isSabotage);
             }
 
-            StartCoroutine(AlarmRoutine());
-            StartCoroutine(ArcFlashSparksRoutine());
+            Debug.Log(isSabotage
+                ? "<color=red>[NodeBJunctionTerminal] MONSTER SABOTAGE! Breaker smashed, facility blackout!</color>"
+                : "<color=red>[NodeBJunctionTerminal] FUSE OVERLOAD BLOWOUT! Matrix tripped, total blackout!</color>");
+
             ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: true);
+            OnHubStateChanged?.Invoke();
         }
 
         private void ResetFromBlackout()
         {
-            remainingFuseSwitches = 2; // Limited emergency reserve
-            activeRoute = NodeBPowerRoute.North_Airlock; // Default lifeline back north
+            remainingFuseSwitches = maxFuseSwitches > 0 ? maxFuseSwitches : 3;
+            NodeBPowerRoute target = NodeBPowerRoute.North_Airlock;
 
-            PlaySound(clankClip);
-            ApplyPowerRoute(activeRoute, playAudio: true, alertMonster: false);
+            if (IsNetworkSessionActive && IsSpawned && IsServer)
+            {
+                netRemainingFuses.Value = remainingFuseSwitches;
+                netOpenActiveDoor.Value = true;
+                netActiveRoute.Value = target;
+                PlayHubAudioEventClientRpc(1);
+            }
+            else
+            {
+                PlaySound(clankClip);
+            }
+
+            ApplyPowerRoute(target, playAudio: !IsNetworkSessionActive, alertMonster: false, openActiveDoor: true);
+            OnHubStateChanged?.Invoke();
             Debug.Log("<color=green>[NodeBJunctionTerminal] Emergency power hand-cranked. Reserve route active: NORTH.</color>");
         }
 
-        public void ApplyPowerRoute(NodeBPowerRoute route, bool playAudio, bool alertMonster)
+        public void PlayClickAudio()
+        {
+            PlaySound(clankClip);
+        }
+
+        public void SelectRouteFromUI(NodeBPowerRoute targetRoute)
+        {
+            if (IsNetworkSessionActive && IsSpawned && !IsServer)
+            {
+                RequestSelectRouteServerRpc(targetRoute);
+                return;
+            }
+
+            if (remainingFuseSwitches <= 0)
+            {
+                TriggerBlackout(isSabotage: false);
+                return;
+            }
+
+            remainingFuseSwitches--;
+            ServerCommitRoute(targetRoute, openActiveDoor: true, playAudio: true, alertMonster: true);
+        }
+
+        public void ResetFromBlackoutFromUI()
+        {
+            if (IsNetworkSessionActive && IsSpawned && !IsServer)
+            {
+                RequestResetBlackoutServerRpc();
+                return;
+            }
+
+            ResetFromBlackout();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestSelectRouteServerRpc(NodeBPowerRoute targetRoute, RpcParams rpcParams = default)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (IsBlackout) return;
+            if (!Enum.IsDefined(typeof(NodeBPowerRoute), targetRoute) || targetRoute == NodeBPowerRoute.Blackout_Overload) return;
+            if (targetRoute == activeRoute) return;
+            if (!TryGetPlayerByClientId(rpcParams.Receive.SenderClientId, out PlayerController player)) return;
+            if (player.IsMonster) return;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
+            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 1.2f, 3.4f))) return;
+
+            if (remainingFuseSwitches <= 0)
+            {
+                TriggerBlackout(isSabotage: false);
+                return;
+            }
+
+            remainingFuseSwitches--;
+            ServerCommitRoute(targetRoute, openActiveDoor: true, playAudio: true, alertMonster: true);
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestResetBlackoutServerRpc(RpcParams rpcParams = default)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (!IsBlackout) return;
+            if (!TryGetPlayerByClientId(rpcParams.Receive.SenderClientId, out PlayerController player)) return;
+            if (player.IsMonster) return;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
+            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 1.2f, 3.4f))) return;
+
+            ResetFromBlackout();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestSmashHubServerRpc(RpcParams rpcParams = default)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (IsBlackout) return;
+            if (!TryGetPlayerByClientId(rpcParams.Receive.SenderClientId, out PlayerController player)) return;
+            if (!player.IsMonster) return;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
+            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 0.8f, 2.5f))) return;
+
+            TriggerBlackout(isSabotage: true);
+        }
+
+        [ClientRpc]
+        private void PlayHubAudioEventClientRpc(byte eventType)
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+
+            switch (eventType)
+            {
+                case 0: // Switch route
+                    PlaySound(arcFlashClip);
+                    PlaySound(humClip);
+                    break;
+                case 1: // Blackout reset
+                    PlaySound(clankClip);
+                    PlaySound(arcFlashClip);
+                    PlaySound(humClip);
+                    break;
+                case 2: // Monster sabotage
+                    PlayBlackoutLocalFx(isSabotage: true);
+                    break;
+                case 3: // Fuse overload
+                    PlayBlackoutLocalFx(isSabotage: false);
+                    break;
+            }
+        }
+
+        private void PlayBlackoutLocalFx(bool isSabotage)
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            PlaySound(isSabotage ? smashClip : arcFlashClip);
+            StopLocalFxCoroutines();
+            alarmCoroutine = StartCoroutine(AlarmRoutine());
+            sparksCoroutine = StartCoroutine(ArcFlashSparksRoutine());
+        }
+
+        private void StopLocalFxCoroutines()
+        {
+            if (alarmCoroutine != null) { StopCoroutine(alarmCoroutine); alarmCoroutine = null; }
+            if (sparksCoroutine != null) { StopCoroutine(sparksCoroutine); sparksCoroutine = null; }
+        }
+
+        public void ApplyPowerRoute(NodeBPowerRoute route, bool playAudio, bool alertMonster, bool openActiveDoor = true)
         {
             activeRoute = route;
 
@@ -348,11 +611,14 @@ namespace TheLastSignal.Entities.Environment
                 ResolveReferences();
             }
 
-            // 1. Resolve Door States (Only active route door is OPEN; other 3 are SEALED CLOSED)
-            if (doorNorth != null) doorNorth.SetState(route == NodeBPowerRoute.North_Airlock ? DoorState.Open : DoorState.Closed);
-            if (doorSouth != null) doorSouth.SetState(route == NodeBPowerRoute.South_CargoHold ? DoorState.Open : DoorState.Closed);
-            if (doorWest != null) doorWest.SetState(route == NodeBPowerRoute.West_MessHall ? DoorState.Open : DoorState.Closed);
-            if (doorEast != null) doorEast.SetState(route == NodeBPowerRoute.East_VentShaft ? DoorState.Open : DoorState.Closed);
+            // 1. Resolve Door States only on authoritative Host/Server (DoorController replicates to clients).
+            if (!IsNetworkSessionActive || IsServer)
+            {
+                if (doorNorth != null) doorNorth.SetState(openActiveDoor && route == NodeBPowerRoute.North_Airlock ? DoorState.Open : DoorState.Closed);
+                if (doorSouth != null) doorSouth.SetState(openActiveDoor && route == NodeBPowerRoute.South_CargoHold ? DoorState.Open : DoorState.Closed);
+                if (doorWest != null) doorWest.SetState(openActiveDoor && route == NodeBPowerRoute.West_MessHall ? DoorState.Open : DoorState.Closed);
+                if (doorEast != null) doorEast.SetState(openActiveDoor && route == NodeBPowerRoute.East_VentShaft ? DoorState.Open : DoorState.Closed);
+            }
 
             // 2. Resolve Corridor Lights (Only active route is illuminated; other 3 are PITCH-BLACK)
             SetLightsActive(northCorridorLights, route == NodeBPowerRoute.North_Airlock);
@@ -403,8 +669,14 @@ namespace TheLastSignal.Entities.Environment
             // 4. Audio Feedback
             if (playAudio)
             {
-                PlaySound(arcFlashClip);
-                if (humClip != null && audioSource != null) audioSource.PlayOneShot(humClip, 0.5f);
+                if (arcFlashClip != null)
+                {
+                    TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayWorldOneShot(arcFlashClip, transform.position, 0.56f, 1f, 2.5f, 18.0f);
+                }
+                if (humClip != null)
+                {
+                    TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayWorldOneShot(humClip, transform.position, 0.35f, 1f, 2.5f, 18.0f);
+                }
             }
 
             // 5. Monster Alert (Noise detection)
@@ -421,14 +693,46 @@ namespace TheLastSignal.Entities.Environment
             if (lights == null) return;
             foreach (var l in lights)
             {
-                if (l != null) l.enabled = active;
+                if (l == null) continue;
+                l.enabled = active;
+                if (l.TryGetComponent(out TheLastSignal.Systems.Lighting.GameplayLightSource gameplayLight))
+                {
+                    gameplayLight.ServerSetEnabled(active);
+                }
             }
         }
 
         private void AlertNearbyMonsters()
         {
             // Loud arc flash & mechanical noise informs nearby monsters of survivor activity
+            float noiseRad = TheLastSignal.Core.Backend.GameBalanceConfig.Active.nodeBBreakerNoiseRadius;
+            TheLastSignal.Entities.Monster.ShadeAIController.NotifyNoise(transform.position, noiseRad);
             Debug.LogWarning("[NodeBJunctionTerminal] Breaker arc flash & noise emitted at Node B!");
+        }
+
+        /// <summary>Restores Node B power matrix and fuse charges on session restart.</summary>
+        public void ResetTerminal()
+        {
+            if (NodeBPowerControlUI.Instance != null && NodeBPowerControlUI.Instance.IsOpen)
+            {
+                NodeBPowerControlUI.Instance.Close();
+            }
+
+            if (activeChanneler != null)
+            {
+                CancelChanneling();
+            }
+
+            StopLocalFxCoroutines();
+            remainingFuseSwitches = maxFuseSwitches;
+            if (IsNetworkSessionActive && IsSpawned && IsServer)
+            {
+                netRemainingFuses.Value = remainingFuseSwitches;
+                netOpenActiveDoor.Value = false;
+                netActiveRoute.Value = initialRoute;
+            }
+            ApplyPowerRoute(initialRoute, playAudio: false, alertMonster: false, openActiveDoor: false);
+            OnHubStateChanged?.Invoke();
         }
 
         private IEnumerator AlarmRoutine()
@@ -469,11 +773,11 @@ namespace TheLastSignal.Entities.Environment
         {
             switch (route)
             {
-                case NodeBPowerRoute.North_Airlock: return "BẮC (Airlock)";
-                case NodeBPowerRoute.South_CargoHold: return "NAM (Cargo Hold)";
-                case NodeBPowerRoute.West_MessHall: return "TÂY (Mess Hall)";
-                case NodeBPowerRoute.East_VentShaft: return "ĐÔNG (Vent Shaft)";
-                case NodeBPowerRoute.Blackout_Overload: return "MẤT ĐIỆN TOÀN KHU";
+                case NodeBPowerRoute.North_Airlock: return TheLastSignal.Core.GameLocalization.Text("BẮC (Khí Áp)", "NORTH (Airlock)");
+                case NodeBPowerRoute.South_CargoHold: return TheLastSignal.Core.GameLocalization.Text("NAM (Kho Hàng)", "SOUTH (Cargo Hold)");
+                case NodeBPowerRoute.West_MessHall: return TheLastSignal.Core.GameLocalization.Text("TÂY (Nhà Ăn)", "WEST (Mess Hall)");
+                case NodeBPowerRoute.East_VentShaft: return TheLastSignal.Core.GameLocalization.Text("ĐÔNG (Hành Lang Gió)", "EAST (Vent Shaft)");
+                case NodeBPowerRoute.Blackout_Overload: return TheLastSignal.Core.GameLocalization.Text("MẤT ĐIỆN TOÀN KHU", "SECTOR BLACKOUT");
                 default: return route.ToString();
             }
         }
@@ -598,7 +902,11 @@ namespace TheLastSignal.Entities.Environment
             rtText.anchoredPosition = new Vector2(0, 16);
 
             progressText = textGo.AddComponent<TextMeshProUGUI>();
-            progressText.text = "ĐANG GẠT CẦU CHÌ CHUYỂN MẠCH...";
+            var sharedFont = TheLastSignal.UI.VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) progressText.font = sharedFont;
+            progressText.text = TheLastSignal.Core.GameLocalization.Text(
+                "ĐANG GẠT CẦU CHÌ CHUYỂN MẠCH...",
+                "SWITCHING POWER FUSE...");
             progressText.fontSize = 14;
             progressText.fontStyle = FontStyles.Bold;
             progressText.alignment = TextAlignmentOptions.Center;
@@ -621,181 +929,22 @@ namespace TheLastSignal.Entities.Environment
             int sampleRate = 44100;
             int samples = (int)(sampleRate * length);
             float[] data = new float[samples];
+            float lp = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float envelope = isPercussive ? Mathf.Exp(-t * 8f) : 1f;
+                float envelope = isPercussive ? Mathf.Exp(-t * 8f) : Mathf.Sin(Mathf.Min(1f, (t / length) * 6f) * Mathf.PI * 0.5f);
                 float wave = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.7f + Mathf.Sin(4f * Mathf.PI * freq * t) * 0.3f;
-                if (isPercussive) wave += (UnityEngine.Random.value * 2f - 1f) * 0.25f;
+                if (isPercussive)
+                {
+                    lp = lp * 0.68f + TheLastSignal.Core.Audio.ProceduralAudioUtility.HashNoise(i, 913u) * 0.32f;
+                    wave += lp * 0.25f;
+                }
                 data[i] = wave * envelope * 0.4f;
             }
 
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
-        }
-    }
-
-    /// <summary>
-    /// NW Tactical Command lore console at Node B.
-    /// Provides station surveillance status and audio-visual incident logs.
-    /// </summary>
-    [RequireComponent(typeof(Collider2D))]
-    public class NodeBCommandLoreTerminal : InteractableBase
-    {
-        [Header("Lore Logs")]
-        [TextArea(2, 5)]
-        [SerializeField] private string[] logs = new string[]
-        {
-            "NHẬT KÝ CA TRỰC #042: Cảnh báo áp suất đường ống làm mát Vent Shaft phía Đông sụt giảm bất thường. Đã phát hiện vết cào xé kim loại tại ngã tư Node B...",
-            "CẢNH BÁO KHẨN: Cửa khoang Cargo Hold phía Bắc đã bị cạy phá từ bên trong. Mọi nhân viên sơ tán về phía Airlock ngay lập tức...",
-            "TRUYỀN TIN CUỐI: 'Hệ thống radar phát hiện chuyển động trong đường ống kỹ thuật. Đừng lại gần cửa thông gió khi đèn báo chuyển đỏ!'"
-        };
-
-        private int currentLogIndex = 0;
-
-        [Header("Visual Feedback")]
-        [SerializeField] private Light2D screenGlow;
-
-        private void Awake()
-        {
-            if (screenGlow == null)
-            {
-                var glowGo = GameObject.Find("Light_NodeB_Command_CRT_Glow");
-                if (glowGo != null) screenGlow = glowGo.GetComponent<Light2D>();
-            }
-
-            UpdatePrompt();
-        }
-
-        public override string GetInteractionPrompt()
-        {
-            return promptMessage;
-        }
-
-        protected override void ProcessInteraction(PlayerController player)
-        {
-            if (logs != null && logs.Length > 0)
-            {
-                string log = logs[currentLogIndex];
-                Debug.Log($"<color=yellow>[Terminal Lệnh Node B]</color> (Mục {currentLogIndex + 1}/{logs.Length}):\n\"{log}\"");
-                currentLogIndex = (currentLogIndex + 1) % logs.Length;
-                UpdatePrompt();
-
-                if (screenGlow != null)
-                {
-                    screenGlow.intensity = 0.95f;
-                }
-            }
-        }
-
-        protected override void OnInteractionFailed(PlayerController player)
-        {
-            Debug.LogWarning($"[NodeBCommandLoreTerminal] {player.name} không thể đọc nhật ký lệnh.");
-        }
-
-        private void UpdatePrompt()
-        {
-            int total = logs != null ? logs.Length : 0;
-            promptMessage = $"[E] Nhật Ký Chỉ Huy Trạm ({currentLogIndex + 1}/{total})";
-        }
-    }
-
-    /// <summary>
-    /// Searchable South Storage Locker container at Node B.
-    /// Provides emergency scrap, filters, and field supplies on inspection.
-    /// </summary>
-    [RequireComponent(typeof(Collider2D))]
-    public class NodeBLockerContainer : InteractableBase
-    {
-        [Header("Locker Settings")]
-        [SerializeField] private string lockerTitle = "Tủ Vật Tư Kỹ Thuật";
-        [SerializeField] private string lootFoundDescription = "Tìm thấy: Pin Năng Lượng Dự Phòng & Băng Gạc Vô Trùng.";
-        [SerializeField] private bool isSearched = false;
-
-        public bool IsSearched => isSearched;
-
-        private void Awake()
-        {
-            UpdatePrompt();
-        }
-
-        public override string GetInteractionPrompt()
-        {
-            return promptMessage;
-        }
-
-        protected override void ProcessInteraction(PlayerController player)
-        {
-            if (!isSearched)
-            {
-                isSearched = true;
-                Debug.Log($"<color=green>[Locker]</color> {player.name} mở {lockerTitle}: {lootFoundDescription}");
-            }
-            else
-            {
-                Debug.Log($"[Locker] {lockerTitle} đã được lục soát trước đó, không còn vật phẩm hữu dụng.");
-            }
-
-            UpdatePrompt();
-        }
-
-        protected override void OnInteractionFailed(PlayerController player)
-        {
-            Debug.LogWarning($"[NodeBLockerContainer] {player.name} không thể mở {lockerTitle}.");
-        }
-
-        public void ConfigureLocker(string title, string lootDesc)
-        {
-            lockerTitle = title;
-            lootFoundDescription = lootDesc;
-            UpdatePrompt();
-        }
-
-        private void UpdatePrompt()
-        {
-            if (!isSearched)
-            {
-                promptMessage = $"[E] Lục Soát {lockerTitle}";
-            }
-            else
-            {
-                promptMessage = $"[E] {lockerTitle} (Đã Lục Soát - Trống)";
-            }
-        }
-    }
-
-    /// <summary>
-    /// Interactive dropped technician datapad with glowing cracked screen.
-    /// Environmental storytelling lore carrier dropped in blood trail.
-    /// </summary>
-    [RequireComponent(typeof(Collider2D))]
-    public class NodeBTechDatapad : InteractableBase
-    {
-        [Header("Datapad Lore")]
-        [TextArea(2, 4)]
-        [SerializeField] private string transmission = "GHI CHÚ CHƯA GỬI: '...Nó không phải là hỏng hóc kỹ thuật thông thường. Nó đang săn chúng tôi. Tôi đã ngắt mạch trạm Junction để làm chậm bước chân của nó... Chúa phù hộ chúng ta.'";
-
-        private void Awake()
-        {
-            promptMessage = "[E] Kiểm Tra Datapad Rơi";
-        }
-
-        public override string GetInteractionPrompt()
-        {
-            return promptMessage;
-        }
-
-        protected override void ProcessInteraction(PlayerController player)
-        {
-            Debug.Log($"<color=red>[Datapad Kỹ Thuật Viên]</color> {player.name} kiểm tra màn hình vỡ:\n\"{transmission}\"");
-            promptMessage = "[E] Datapad Rơi (Đã Đọc)";
-        }
-
-        protected override void OnInteractionFailed(PlayerController player)
-        {
-            Debug.LogWarning($"[NodeBTechDatapad] {player.name} không thể với tới datapad.");
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.005f, 0.025f, 0.78f);
         }
     }
 }

@@ -25,11 +25,27 @@ namespace TheLastSignal.Entities.Drone
         [SerializeField] private AudioSource motorAudioSource;
         [SerializeField] private AudioSource sfxAudioSource;
 
+        [Header("Tactical Sprites")]
+        [SerializeField] private Sprite chassisSprite;
+        [SerializeField] private Sprite rotorBlurSprite;
+        [SerializeField] private Sprite shadowSprite;
+
+        [Header("Ground Shadow")]
+        [SerializeField] private Transform shadowRoot;
+        [SerializeField] private SpriteRenderer shadowRenderer;
+        [SerializeField] private Vector3 shadowOffset = new Vector3(0f, -0.32f, 0f);
+
         [Header("Animation Settings")]
         [SerializeField] private float hoverFrequency = 3.5f;
         [SerializeField] private float hoverAmplitude = 0.06f;
         [SerializeField] private float maxBankAngle = 8.0f;
         [SerializeField] private float rotorSpinSpeed = 1440f;
+
+        [Header("World-Space Battery Bar")]
+        [SerializeField] private Transform batteryBarRoot;
+        [SerializeField] private SpriteRenderer batteryBgRenderer;
+        [SerializeField] private SpriteRenderer batteryFillRenderer;
+        private static Sprite cachedSolidPixel;
 
         private DroneController controller;
         private Transform[] rotorProps;
@@ -37,6 +53,8 @@ namespace TheLastSignal.Entities.Drone
         private float lastPingTime;
         private float lastLowBatteryWarnTime;
         private Sprite proceduralDroneSprite;
+        private bool hasInitializedFlightAudio;
+        private bool lastFlightAudioActive;
 
         private void Awake()
         {
@@ -52,8 +70,51 @@ namespace TheLastSignal.Entities.Drone
             }
 
             EnsureVisualHierarchy();
+            EnsureShadowHierarchy();
             EnsureAudioSources();
             EnsureChassisSprite();
+            EnsureBatteryBarHierarchy();
+        }
+
+        private void EnsureShadowHierarchy()
+        {
+            if (shadowRoot == null)
+            {
+                Transform found = transform.Find("ShadowRoot");
+                if (found != null)
+                {
+                    shadowRoot = found;
+                }
+                else
+                {
+                    GameObject sGo = new GameObject("ShadowRoot");
+                    sGo.transform.SetParent(transform, false);
+                    shadowRoot = sGo.transform;
+                }
+            }
+
+            shadowRoot.localPosition = shadowOffset;
+
+            if (shadowRenderer == null)
+            {
+                shadowRenderer = shadowRoot.GetComponent<SpriteRenderer>();
+                if (shadowRenderer == null)
+                {
+                    shadowRenderer = shadowRoot.gameObject.AddComponent<SpriteRenderer>();
+                    shadowRenderer.sortingLayerName = "Characters";
+                    shadowRenderer.sortingOrder = 3; // Below dock and drone
+                }
+            }
+
+            if (shadowSprite == null)
+            {
+                shadowSprite = Resources.Load<Sprite>("Drone/ReconDrone_Shadow");
+            }
+
+            if (shadowRenderer.sprite == null && shadowSprite != null)
+            {
+                shadowRenderer.sprite = shadowSprite;
+            }
         }
 
         private void EnsureVisualHierarchy()
@@ -93,8 +154,20 @@ namespace TheLastSignal.Entities.Drone
         {
             if (chassisRenderer != null && chassisRenderer.sprite == null)
             {
-                proceduralDroneSprite = CreateTactileDroneSprite();
-                chassisRenderer.sprite = proceduralDroneSprite;
+                if (chassisSprite == null)
+                {
+                    chassisSprite = Resources.Load<Sprite>("Drone/ReconDrone_Chassis");
+                }
+
+                if (chassisSprite != null)
+                {
+                    chassisRenderer.sprite = chassisSprite;
+                }
+                else
+                {
+                    proceduralDroneSprite = CreateTactileDroneSprite();
+                    chassisRenderer.sprite = proceduralDroneSprite;
+                }
             }
         }
 
@@ -103,13 +176,18 @@ namespace TheLastSignal.Entities.Drone
             rotorProps = new Transform[4];
             Vector2[] rotorOffsets = new Vector2[]
             {
-                new Vector2(-0.35f, 0.32f),  // Top Left
-                new Vector2(0.35f, 0.32f),   // Top Right
-                new Vector2(-0.35f, -0.32f), // Bottom Left
-                new Vector2(0.35f, -0.32f)   // Bottom Right
+                new Vector2(-0.25f, 0.25f),  // Front Left (aligned with ducted fan shroud)
+                new Vector2(0.25f, 0.25f),   // Front Right (aligned with ducted fan shroud)
+                new Vector2(-0.25f, -0.22f), // Rear Left (aligned with ducted fan shroud)
+                new Vector2(0.25f, -0.22f)   // Rear Right (aligned with ducted fan shroud)
             };
 
-            Sprite bladeSprite = CreateRotorBladeSprite();
+            if (rotorBlurSprite == null)
+            {
+                rotorBlurSprite = Resources.Load<Sprite>("Drone/ReconDrone_RotorBlur");
+            }
+
+            Sprite bladeSprite = rotorBlurSprite != null ? rotorBlurSprite : CreateRotorBladeSprite();
 
             for (int i = 0; i < 4; i++)
             {
@@ -128,7 +206,7 @@ namespace TheLastSignal.Entities.Drone
                     sr.sprite = bladeSprite;
                     sr.sortingLayerName = "Characters";
                     sr.sortingOrder = 11;
-                    sr.color = new Color(0.7f, 0.85f, 1f, 0.85f);
+                    sr.color = new Color(1f, 1f, 1f, 0.90f);
                     rotorProps[i] = propGo.transform;
                 }
             }
@@ -159,11 +237,15 @@ namespace TheLastSignal.Entities.Drone
                     spotlightLight2D.pointLightOuterRadius = 8.5f;
                     spotlightLight2D.color = new Color(0.85f, 0.95f, 1.0f, 1.0f);
                     spotlightLight2D.intensity = 1.6f;
+                    spotlightLight2D.shadowsEnabled = true;
+                    spotlightLight2D.shadowIntensity = 0.85f;
                 }
             }
 
             if (spotlightLight2D != null)
             {
+                spotlightLight2D.shadowsEnabled = true;
+                spotlightLight2D.shadowIntensity = 0.85f;
                 spotlightLight2D.enabled = false;
             }
         }
@@ -175,23 +257,20 @@ namespace TheLastSignal.Entities.Drone
                 GameObject motorGo = new GameObject("Audio_MotorHum");
                 motorGo.transform.SetParent(transform, false);
                 motorAudioSource = motorGo.AddComponent<AudioSource>();
-                motorAudioSource.loop = true;
-                motorAudioSource.playOnAwake = false;
-                motorAudioSource.spatialBlend = 0.35f;
-                motorAudioSource.volume = 0.35f;
-                motorAudioSource.clip = DroneAudioSynthesizer.GetMotorHumClip();
             }
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(motorAudioSource, 2.0f, 16.0f);
+            motorAudioSource.loop = true;
+            motorAudioSource.volume = 0.28f;
+            if (motorAudioSource.clip == null) motorAudioSource.clip = DroneAudioSynthesizer.GetMotorHumClip();
 
             if (sfxAudioSource == null)
             {
                 GameObject sfxGo = new GameObject("Audio_SFX");
                 sfxGo.transform.SetParent(transform, false);
                 sfxAudioSource = sfxGo.AddComponent<AudioSource>();
-                sfxAudioSource.loop = false;
-                sfxAudioSource.playOnAwake = false;
-                sfxAudioSource.spatialBlend = 0.2f;
-                sfxAudioSource.volume = 0.5f;
             }
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(sfxAudioSource, 2.0f, 18.0f);
+            sfxAudioSource.volume = 0.55f;
         }
 
         private void OnEnable()
@@ -234,10 +313,23 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
+            if (shadowRoot != null)
+            {
+                shadowRoot.localScale = Vector3.one;
+                if (shadowRenderer != null)
+                {
+                    shadowRenderer.color = new Color(1f, 1f, 1f, active ? 0.70f : 0.35f);
+                }
+            }
+
             if (spotlightLight2D != null)
             {
                 spotlightLight2D.enabled = active;
             }
+
+            bool playTransitionSfx = hasInitializedFlightAudio && lastFlightAudioActive != active;
+            hasInitializedFlightAudio = true;
+            lastFlightAudioActive = active;
 
             if (active)
             {
@@ -246,9 +338,9 @@ namespace TheLastSignal.Entities.Drone
                     motorAudioSource.Play();
                 }
 
-                if (sfxAudioSource != null)
+                if (playTransitionSfx && sfxAudioSource != null)
                 {
-                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalEngageClip(), 0.6f);
+                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalEngageClip(), 0.55f);
                 }
             }
             else
@@ -258,9 +350,9 @@ namespace TheLastSignal.Entities.Drone
                     motorAudioSource.Stop();
                 }
 
-                if (sfxAudioSource != null)
+                if (playTransitionSfx && sfxAudioSource != null)
                 {
-                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalDisengageClip(), 0.5f);
+                    sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetTerminalDisengageClip(), 0.48f);
                 }
             }
         }
@@ -300,15 +392,191 @@ namespace TheLastSignal.Entities.Drone
             }
         }
 
+        public void PlayCollisionBumpSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetCollisionBumpClip(), 0.55f);
+            }
+        }
+
+        public void PlayFlashBurstSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetFlashBurstClip(), 0.72f);
+            }
+        }
+
+        public void PlayDoorOverrideSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetDoorOverrideClip(), 0.62f);
+            }
+        }
+
+        public void PlayJamGlitchSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetJamGlitchClip(), 0.78f);
+            }
+        }
+
+        public void PlayAccessDeniedSFX()
+        {
+            if (sfxAudioSource != null)
+            {
+                sfxAudioSource.PlayOneShot(DroneAudioSynthesizer.GetAccessDeniedClip(), 0.52f);
+            }
+        }
+
+        private static Sprite GetWhitePixelSprite()
+        {
+            if (cachedSolidPixel == null)
+            {
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.filterMode = FilterMode.Point;
+                tex.SetPixel(0, 0, Color.white);
+                tex.SetPixel(0, 1, Color.white);
+                tex.SetPixel(1, 0, Color.white);
+                tex.SetPixel(1, 1, Color.white);
+                tex.Apply();
+                cachedSolidPixel = Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f), 1f);
+            }
+            return cachedSolidPixel;
+        }
+
+        private void EnsureBatteryBarHierarchy()
+        {
+            if (batteryBarRoot == null)
+            {
+                Transform found = transform.Find("WorldBatteryBar");
+                if (found != null)
+                {
+                    batteryBarRoot = found;
+                }
+                else
+                {
+                    GameObject barGo = new GameObject("WorldBatteryBar");
+                    barGo.transform.SetParent(transform, false);
+                    barGo.transform.localPosition = new Vector3(0f, 0.52f, 0f);
+                    batteryBarRoot = barGo.transform;
+                }
+            }
+
+            Sprite whiteSprite = GetWhitePixelSprite();
+            Shader unlitShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default") ?? Shader.Find("Sprites/Default");
+            Material unlitMat = unlitShader != null ? new Material(unlitShader) : null;
+
+            if (batteryBgRenderer == null)
+            {
+                Transform bg = batteryBarRoot.Find("BatteryBg");
+                if (bg == null)
+                {
+                    GameObject bgGo = new GameObject("BatteryBg");
+                    bgGo.transform.SetParent(batteryBarRoot, false);
+                    batteryBgRenderer = bgGo.AddComponent<SpriteRenderer>();
+                }
+                else
+                {
+                    batteryBgRenderer = bg.GetComponent<SpriteRenderer>();
+                }
+                batteryBgRenderer.sprite = whiteSprite;
+                if (unlitMat != null) batteryBgRenderer.sharedMaterial = unlitMat;
+                batteryBgRenderer.color = new Color(0.06f, 0.10f, 0.14f, 0.90f);
+                batteryBgRenderer.sortingLayerName = "Characters";
+                batteryBgRenderer.sortingOrder = 500;
+                batteryBgRenderer.transform.localScale = new Vector3(0.65f, 0.08f, 1f);
+                batteryBgRenderer.transform.localPosition = Vector3.zero;
+            }
+
+            if (batteryFillRenderer == null)
+            {
+                Transform fill = batteryBarRoot.Find("BatteryFill");
+                if (fill == null)
+                {
+                    GameObject fillGo = new GameObject("BatteryFill");
+                    fillGo.transform.SetParent(batteryBarRoot, false);
+                    batteryFillRenderer = fillGo.AddComponent<SpriteRenderer>();
+                }
+                else
+                {
+                    batteryFillRenderer = fill.GetComponent<SpriteRenderer>();
+                }
+                batteryFillRenderer.sprite = whiteSprite;
+                if (unlitMat != null) batteryFillRenderer.sharedMaterial = unlitMat;
+                batteryFillRenderer.color = new Color(0.0f, 0.95f, 0.85f, 1f);
+                batteryFillRenderer.sortingLayerName = "Characters";
+                batteryFillRenderer.sortingOrder = 501;
+            }
+        }
+
+        private void UpdateBatteryBarVisuals()
+        {
+            if (batteryBarRoot == null || controller == null) return;
+
+            float batteryPct = controller.BatteryPercent;
+            bool isReturning = controller.IsReturningToDock;
+            bool isFlight = controller.IsFlightActive;
+
+            // Bar is visible whenever deployed or not fully charged
+            bool shouldShow = isFlight || isReturning || batteryPct < 0.99f;
+            batteryBarRoot.gameObject.SetActive(shouldShow);
+
+            if (!shouldShow || batteryFillRenderer == null) return;
+
+            // Keep battery bar facing straight up regardless of drone bank / tilt
+            batteryBarRoot.rotation = Quaternion.identity;
+
+            float totalWidth = 0.61f;
+            float fillWidth = totalWidth * Mathf.Clamp01(batteryPct);
+            batteryFillRenderer.transform.localScale = new Vector3(fillWidth, 0.055f, 1f);
+            batteryFillRenderer.transform.localPosition = new Vector3((-totalWidth * 0.5f) + (fillWidth * 0.5f), 0f, -0.01f);
+
+            // Recharging at dock
+            if (controller.IsAtDockStation && !isFlight && !isReturning)
+            {
+                float chargePulse = (Mathf.Sin(Time.time * 4f) + 1f) * 0.5f;
+                batteryFillRenderer.color = Color.Lerp(new Color(0f, 0.8f, 0.6f, 1f), new Color(0.3f, 1f, 0.9f, 1f), chargePulse);
+                return;
+            }
+
+            // In-flight or returning color-coding
+            if (batteryPct > 0.40f)
+            {
+                batteryFillRenderer.color = new Color(0.0f, 0.95f, 0.85f, 1f); // Vibrant Cyan
+            }
+            else if (batteryPct > 0.20f)
+            {
+                batteryFillRenderer.color = new Color(1.0f, 0.72f, 0.12f, 1f); // Warning Amber
+            }
+            else
+            {
+                // Critical low battery: Rapid pulsing red flash (12Hz)
+                float flash = (Mathf.Sin(Time.time * 12f) + 1f) * 0.5f;
+                Color redLow = new Color(1.0f, 0.15f, 0.15f, 1f);
+                Color redHigh = new Color(1.0f, 0.7f, 0.7f, 1f);
+                batteryFillRenderer.color = Color.Lerp(redLow, redHigh, flash);
+            }
+        }
+
         private void Update()
         {
-            if (controller == null || !controller.IsFlightActive) return;
+            if (controller == null) return;
 
-            // 1. Sinusoidal hover float
+            // Update world-space battery bar at all times (flying, returning, or recharging at dock)
+            UpdateBatteryBarVisuals();
+            UpdateTacticalStatusVisuals();
+
+            if (!controller.IsFlightActive) return;
+
+            // 1. Sinusoidal hover float (with slight takeoff altitude boost)
             float hoverOffset = Mathf.Sin(Time.time * hoverFrequency) * hoverAmplitude;
             if (visualRoot != null)
             {
-                visualRoot.localPosition = baseVisualLocalPos + new Vector3(0f, hoverOffset, 0f);
+                visualRoot.localPosition = baseVisualLocalPos + new Vector3(0f, hoverOffset + 0.15f, 0f);
 
                 // 2. Flight banking tilt based on velocity X
                 Rigidbody2D rb = GetComponent<Rigidbody2D>();
@@ -327,6 +595,14 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
+            // 3. Dynamic ground drop shadow response to flight altitude
+            if (shadowRoot != null && shadowRenderer != null)
+            {
+                float shadowScale = 1.0f - (hoverOffset * 0.35f);
+                shadowRoot.localScale = new Vector3(shadowScale, shadowScale, 1f);
+                shadowRenderer.color = new Color(1f, 1f, 1f, Mathf.Clamp01(0.70f - (hoverOffset * 0.8f)));
+            }
+
             // 4. Spin rotor blades
             float rotorDelta = rotorSpinSpeed * Time.deltaTime;
             if (rotorProps != null)
@@ -337,6 +613,54 @@ namespace TheLastSignal.Entities.Drone
                     {
                         rotorProps[i].Rotate(0f, 0f, (i % 2 == 0 ? 1f : -1f) * rotorDelta);
                     }
+                }
+            }
+        }
+
+        private void UpdateTacticalStatusVisuals()
+        {
+            if (controller == null) return;
+
+            bool jammed = controller.IsJammed;
+            bool uvBurst = controller.IsFlashBurstActive;
+            bool flight = controller.IsFlightActive;
+
+            if (spotlightLight2D != null)
+            {
+                spotlightLight2D.enabled = flight && !jammed;
+                if (uvBurst)
+                {
+                    float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 28f);
+                    spotlightLight2D.intensity = 3.25f * pulse;
+                    spotlightLight2D.pointLightOuterRadius = 11.2f;
+                    spotlightLight2D.pointLightOuterAngle = 76f;
+                    spotlightLight2D.pointLightInnerAngle = 40f;
+                    spotlightLight2D.color = new Color(0.55f, 0.94f, 1.0f, 1f);
+                }
+                else
+                {
+                    spotlightLight2D.intensity = 1.6f;
+                    spotlightLight2D.pointLightOuterRadius = 8.5f;
+                    spotlightLight2D.pointLightOuterAngle = 48f;
+                    spotlightLight2D.pointLightInnerAngle = 20f;
+                    spotlightLight2D.color = new Color(0.85f, 0.95f, 1.0f, 1f);
+                }
+            }
+
+            if (chassisRenderer != null)
+            {
+                if (jammed)
+                {
+                    float spark = (Mathf.Sin(Time.time * 36f) + 1f) * 0.5f;
+                    chassisRenderer.color = Color.Lerp(new Color(1f, 0.25f, 0.25f, 1f), new Color(1f, 0.85f, 0.4f, 1f), spark);
+                }
+                else if (uvBurst)
+                {
+                    chassisRenderer.color = new Color(0.80f, 0.98f, 1.0f, 1f);
+                }
+                else
+                {
+                    chassisRenderer.color = Color.white;
                 }
             }
         }

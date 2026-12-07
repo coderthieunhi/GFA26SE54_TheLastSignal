@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Environment;
 
 namespace TheLastSignal.UI
@@ -34,6 +35,8 @@ namespace TheLastSignal.UI
 
         private RoomInspectionConsole console;
         private Coroutine blinkCoroutine;
+        private RenderTexture cachedRenderTexture;
+        private TheLastSignal.Core.GameLanguage? builtLanguage = null;
 
         public bool IsVisible => terminalPanel != null && terminalPanel.activeSelf;
 
@@ -45,6 +48,7 @@ namespace TheLastSignal.UI
         public void Initialize(RoomInspectionConsole consoleRef, RenderTexture rt)
         {
             console = consoleRef;
+            cachedRenderTexture = rt;
 
             EnsureUIHierarchy();
 
@@ -54,19 +58,42 @@ namespace TheLastSignal.UI
             }
 
             // Hook up buttons
-            if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => console.InspectSector(RoomSector.North_CrewQuarters)); }
-            if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => console.InspectSector(RoomSector.West_MedBay)); }
-            if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => console.InspectSector(RoomSector.East_ConsoleAlpha)); }
-            if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => console.InspectSector(RoomSector.South_Airlock)); }
+            if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.North_CrewQuarters); }); }
+            if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.West_MedBay); }); }
+            if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.East_ConsoleAlpha); }); }
+            if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.South_Airlock); }); }
             if (btnClose != null) { btnClose.onClick.RemoveAllListeners(); btnClose.onClick.AddListener(() => console.CloseTerminal()); }
         }
 
+        private bool wasMonsterDetected = false;
+
         public void Show()
         {
+            if (terminalPanel != null && (!builtLanguage.HasValue || builtLanguage.Value != TheLastSignal.Core.GameLocalization.CurrentLanguage))
+            {
+                terminalPanel.SetActive(false);
+                Destroy(terminalPanel);
+                terminalPanel = null;
+                EnsureUIHierarchy();
+                if (console != null)
+                {
+                    if (btnNorth != null) { btnNorth.onClick.RemoveAllListeners(); btnNorth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.North_CrewQuarters); }); }
+                    if (btnWest != null) { btnWest.onClick.RemoveAllListeners(); btnWest.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.West_MedBay); }); }
+                    if (btnEast != null) { btnEast.onClick.RemoveAllListeners(); btnEast.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.East_ConsoleAlpha); }); }
+                    if (btnSouth != null) { btnSouth.onClick.RemoveAllListeners(); btnSouth.onClick.AddListener(() => { GameAudioDirector.PlayTerminalSwitch(); console.InspectSector(RoomSector.South_Airlock); }); }
+                    if (btnClose != null) { btnClose.onClick.RemoveAllListeners(); btnClose.onClick.AddListener(() => console.CloseTerminal()); }
+                    if (cameraFeedImage != null && cachedRenderTexture != null) cameraFeedImage.texture = cachedRenderTexture;
+                }
+            }
+            wasMonsterDetected = false;
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(true);
+                terminalPanel.transform.SetAsLastSibling();
+                VietnameseUiFontUtility.EnsureValidFonts(terminalPanel);
             }
+
+            GameAudioDirector.PlayTerminalOpen();
 
             if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
             blinkCoroutine = StartCoroutine(BlinkLiveIndicator());
@@ -74,9 +101,15 @@ namespace TheLastSignal.UI
 
         public void Hide()
         {
+            bool wasVisible = IsVisible;
+            wasMonsterDetected = false;
             if (terminalPanel != null)
             {
                 terminalPanel.SetActive(false);
+            }
+            if (wasVisible)
+            {
+                GameAudioDirector.PlayTerminalClose();
             }
 
             if (blinkCoroutine != null)
@@ -86,27 +119,47 @@ namespace TheLastSignal.UI
             }
         }
 
+        private static string LocalizeSectorCode(string sectorCode)
+        {
+            if (string.IsNullOrEmpty(sectorCode)) return string.Empty;
+            return sectorCode
+                .Replace("SECTOR", "KHU")
+                .Replace("NORTH", "BẮC")
+                .Replace("WEST", "TÂY")
+                .Replace("EAST", "ĐÔNG")
+                .Replace("SOUTH", "NAM");
+        }
+
         public void UpdateFeed(SectorData sectorData, bool monsterDetected, string monsterInfo, int crewCount)
         {
             if (camIdText != null)
             {
-                camIdText.text = $"LIVE CAM: {sectorData.sectorCode}";
+                camIdText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"CAM TRỰC TIẾP: {LocalizeSectorCode(sectorData.sectorCode)}",
+                    $"LIVE CAM: {sectorData.sectorCode}");
             }
 
             if (sectorInfoText != null)
             {
-                sectorInfoText.text = $"KHU VỰC: <color=#66DDFF>{sectorData.displayName.ToUpper()}</color> | CẤP ĐIỆN: <color=#FFDD44>AUX OVERRIDE [100%]</color>";
+                string sectorTitle = sectorData.GetLocalizedDisplayName().ToUpper();
+                sectorInfoText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"KHU VỰC: <color=#66DDFF>{sectorTitle}</color> | CẤP ĐIỆN: <color=#FFDD44>NGUỒN PHỤ [100%]</color>",
+                    $"SECTOR: <color=#66DDFF>{sectorTitle}</color> | POWER: <color=#FFDD44>AUX OVERRIDE [100%]</color>");
             }
 
             if (personnelText != null)
             {
                 if (crewCount > 0)
                 {
-                    personnelText.text = $"NHÂN SỰ PHÁT HIỆN: <color=#55FF88>{crewCount} THÀNH VIÊN ĐANG Ở TRONG PHÒNG</color>";
+                    personnelText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"NHÂN SỰ PHÁT HIỆN: <color=#55FF88>{crewCount} THÀNH VIÊN ĐANG Ở TRONG PHÒNG</color>",
+                        $"PERSONNEL DETECTED: <color=#55FF88>{crewCount} CREW INSIDE SECTOR</color>");
                 }
                 else
                 {
-                    personnelText.text = "NHÂN SỰ PHÁT HIỆN: <color=#AAAAAA>0 (PHÒNG TRỐNG)</color>";
+                    personnelText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "NHÂN SỰ PHÁT HIỆN: <color=#AAAAAA>0 (PHÒNG TRỐNG)</color>",
+                        "PERSONNEL DETECTED: <color=#AAAAAA>0 (SECTOR CLEAR)</color>");
                 }
             }
 
@@ -114,13 +167,23 @@ namespace TheLastSignal.UI
             {
                 if (monsterDetected)
                 {
-                    threatStatusText.text = $"<color=#FF2222>⚠️ CẢNH BÁO NGUY HIỂM: PHÁT HIỆN THỰC THỂ LẠ ({monsterInfo.ToUpper()})!</color>";
+                    threatStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"<color=#FF2222>[!] CẢNH BÁO NGUY HIỂM: PHÁT HIỆN THỰC THỂ LẠ ({monsterInfo.ToUpper()})!</color>",
+                        $"<color=#FF2222>[!] DANGER ALERT: HOSTILE ENTITY DETECTED ({monsterInfo.ToUpper()})!</color>");
                 }
                 else
                 {
-                    threatStatusText.text = "<color=#22FF66>● TÌNH TRẠNG: AN TOÀN - KHÔNG PHÁT HIỆN MỐI ĐE DỌA</color>";
+                    threatStatusText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<color=#22FF66>[*] TÌNH TRẠNG: AN TOÀN - KHÔNG PHÁT HIỆN MỐI ĐE DỌA</color>",
+                        "<color=#22FF66>[*] STATUS: SAFE - NO HOSTILE THREATS DETECTED</color>");
                 }
             }
+
+            if (monsterDetected && !wasMonsterDetected)
+            {
+                GameAudioDirector.PlayTerminalThreatAlert();
+            }
+            wasMonsterDetected = monsterDetected;
 
             UpdateButtonVisuals(sectorData.sector);
         }
@@ -155,12 +218,16 @@ namespace TheLastSignal.UI
             {
                 if (liveIndicatorText != null)
                 {
-                    liveIndicatorText.text = "<color=#22FF44>● LIVE FEED</color> 24FPS";
+                    liveIndicatorText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<color=#22FF44>[*] ĐANG PHÁT</color> 24FPS",
+                        "<color=#22FF44>[*] LIVE FEED</color> 24FPS");
                 }
                 yield return new WaitForSeconds(0.6f);
                 if (liveIndicatorText != null)
                 {
-                    liveIndicatorText.text = "<color=#116622>○ LIVE FEED</color> 24FPS";
+                    liveIndicatorText.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<color=#116622>[ ] ĐANG PHÁT</color> 24FPS",
+                        "<color=#116622>[ ] LIVE FEED</color> 24FPS");
                 }
                 yield return new WaitForSeconds(0.6f);
             }
@@ -168,15 +235,37 @@ namespace TheLastSignal.UI
 
         public void EnsureUIHierarchy()
         {
-            if (terminalPanel != null) return;
-
-            // Search if already created
-            Transform existing = transform.Find("Terminal_Panel");
-            if (existing != null)
+            if (terminalPanel == null)
             {
-                terminalPanel = existing.gameObject;
-                BindExistingComponents();
-                return;
+                // Search under own transform or parent canvas
+                Transform existing = transform.Find("Terminal_Panel");
+                if (existing == null)
+                {
+                    Canvas parentCanvas = GetComponentInParent<Canvas>() ?? FindAnyObjectByType<Canvas>();
+                    if (parentCanvas != null)
+                    {
+                        existing = parentCanvas.transform.Find("Terminal_Panel");
+                    }
+                }
+                if (existing != null)
+                {
+                    terminalPanel = existing.gameObject;
+                }
+            }
+
+            if (terminalPanel != null)
+            {
+                if (!builtLanguage.HasValue || builtLanguage.Value != TheLastSignal.Core.GameLocalization.CurrentLanguage)
+                {
+                    terminalPanel.SetActive(false);
+                    Destroy(terminalPanel);
+                    terminalPanel = null;
+                }
+                else
+                {
+                    BindExistingComponents();
+                    return;
+                }
             }
 
             // Build dynamic retro UI hierarchy
@@ -220,10 +309,11 @@ namespace TheLastSignal.UI
 
             if (parentCanvas == null) return;
 
-            // 1. Root Panel
+            // 1. Root Panel (must live inside Canvas so UI renders cleanly even if this component is standalone)
+            builtLanguage = TheLastSignal.Core.GameLocalization.CurrentLanguage;
             GameObject panelGo = new GameObject("Terminal_Panel");
             panelGo.layer = 5;
-            panelGo.transform.SetParent(transform, false);
+            panelGo.transform.SetParent(parentCanvas.transform, false);
             terminalPanel = panelGo;
 
             RectTransform rtPanel = panelGo.AddComponent<RectTransform>();
@@ -237,7 +327,9 @@ namespace TheLastSignal.UI
 
             // 2. Header Bar
             GameObject headerGo = CreateTextObject(panelGo.transform, "Text_Header", 
-                "[ BẢNG ĐIỀU KHIỂN LƯỚI ĐIỆN & HỆ THỐNG GIÁM SÁT NODE A ]", 
+                TheLastSignal.Core.GameLocalization.Text(
+                    "[ BẢNG ĐIỀU KHIỂN LƯỚI ĐIỆN & HỆ THỐNG GIÁM SÁT NODE A ]",
+                    "[ NODE A POWER GRID & SURVEILLANCE CONSOLE ]"), 
                 new Vector2(0, 350), new Vector2(1280, 50), 22, FontStyles.Bold, new Color(0.3f, 0.9f, 1f, 1f));
             headerText = headerGo.GetComponent<TextMeshProUGUI>();
 
@@ -251,19 +343,23 @@ namespace TheLastSignal.UI
             rtLeft.anchoredPosition = new Vector2(-420, -10);
             rtLeft.sizeDelta = new Vector2(440, 660);
 
-            CreateTextObject(leftPanelGo.transform, "Title_Left", "CHỌN KHU VỰC CẤP ĐIỆN & SOI SÁNG:",
+            CreateTextObject(leftPanelGo.transform, "Title_Left", TheLastSignal.Core.GameLocalization.Text(
+                    "CHỌN KHU VỰC CẤP ĐIỆN & CAMERA:",
+                    "SELECT SECTOR FOR POWER & CAMERA FEED:"),
                 new Vector2(0, 270), new Vector2(420, 40), 16, FontStyles.Bold, new Color(0.9f, 0.85f, 0.4f, 1f));
 
-            btnNorth = CreateButton(leftPanelGo.transform, "Btn_North", "[1] BẮC: CREW QUARTERS", new Vector2(0, 180), new Vector2(400, 65));
-            btnWest = CreateButton(leftPanelGo.transform, "Btn_West", "[2] TÂY: MED BAY", new Vector2(0, 95), new Vector2(400, 65));
-            btnEast = CreateButton(leftPanelGo.transform, "Btn_East", "[3] ĐÔNG: CONSOLE ALPHA", new Vector2(0, 10), new Vector2(400, 65));
-            btnSouth = CreateButton(leftPanelGo.transform, "Btn_South", "[4] NAM: AIR LOCK", new Vector2(0, -75), new Vector2(400, 65));
+            btnNorth = CreateButton(leftPanelGo.transform, "Btn_North", TheLastSignal.Core.GameLocalization.Text("[1] BẮC: KHU THỦY THỦ", "[1] NORTH: CREW QUARTERS"), new Vector2(0, 180), new Vector2(400, 65));
+            btnWest = CreateButton(leftPanelGo.transform, "Btn_West", TheLastSignal.Core.GameLocalization.Text("[2] TÂY: PHÒNG Y TẾ", "[2] WEST: MED BAY"), new Vector2(0, 95), new Vector2(400, 65));
+            btnEast = CreateButton(leftPanelGo.transform, "Btn_East", TheLastSignal.Core.GameLocalization.Text("[3] ĐÔNG: TRẠM ĐIỀU KHIỂN ALPHA", "[3] EAST: CONSOLE ALPHA"), new Vector2(0, 10), new Vector2(400, 65));
+            btnSouth = CreateButton(leftPanelGo.transform, "Btn_South", TheLastSignal.Core.GameLocalization.Text("[4] NAM: KHOANG KHÍ ÁP", "[4] SOUTH: AIR LOCK"), new Vector2(0, -75), new Vector2(400, 65));
 
             CreateTextObject(leftPanelGo.transform, "Text_Shortcuts", 
-                "• Phím tắt: [1] [2] [3] [4] để chọn phòng\n• Bấm [ESC] hoặc [E] để thoát về nhân vật", 
+                TheLastSignal.Core.GameLocalization.Text(
+                    "- Phím tắt: [1] [2] [3] [4] để chọn phòng\n- Bấm [ESC] hoặc [E] để thoát về nhân vật",
+                    "- Hotkeys: [1] [2] [3] [4] to inspect room\n- Press [ESC] or [E] to exit terminal"), 
                 new Vector2(0, -165), new Vector2(400, 55), 14, FontStyles.Italic, new Color(0.7f, 0.75f, 0.8f, 1f));
 
-            btnClose = CreateButton(leftPanelGo.transform, "Btn_Close", "[ESC] ĐÓNG BẢNG ĐIỀU KHIỂN", new Vector2(0, -250), new Vector2(400, 65), new Color(0.45f, 0.15f, 0.15f, 1f));
+            btnClose = CreateButton(leftPanelGo.transform, "Btn_Close", TheLastSignal.Core.GameLocalization.Text("[ESC] ĐÓNG BẢNG ĐIỀU KHIỂN", "[ESC] CLOSE CONSOLE"), new Vector2(0, -250), new Vector2(400, 65), new Color(0.45f, 0.15f, 0.15f, 1f));
 
             // 4. Right Panel (Monitor Feed & Diagnostics)
             GameObject rightPanelGo = new GameObject("Right_Monitor");
@@ -294,11 +390,13 @@ namespace TheLastSignal.UI
             cameraFeedImage.color = Color.white;
 
             // Overlays on Monitor
-            GameObject liveGo = CreateTextObject(frameGo.transform, "Text_LiveIndicator", "● LIVE FEED 24FPS",
+            GameObject liveGo = CreateTextObject(frameGo.transform, "Text_LiveIndicator",
+                TheLastSignal.Core.GameLocalization.Text("[*] ĐANG PHÁT 24FPS", "[*] LIVE FEED 24FPS"),
                 new Vector2(-230, 205), new Vector2(240, 30), 14, FontStyles.Bold, new Color(0.2f, 1f, 0.4f, 1f));
             liveIndicatorText = liveGo.GetComponent<TextMeshProUGUI>();
 
-            GameObject camIdGo = CreateTextObject(frameGo.transform, "Text_CamId", "LIVE CAM: SECTOR 01 - NORTH",
+            GameObject camIdGo = CreateTextObject(frameGo.transform, "Text_CamId",
+                TheLastSignal.Core.GameLocalization.Text("CAM TRỰC TIẾP: KHU 01 - BẮC", "LIVE CAM: SECTOR 01 - NORTH"),
                 new Vector2(200, 205), new Vector2(300, 30), 14, FontStyles.Bold, new Color(0.4f, 0.9f, 1f, 1f));
             camIdText = camIdGo.GetComponent<TextMeshProUGUI>();
 
@@ -311,15 +409,15 @@ namespace TheLastSignal.UI
             Image diagImg = diagBoxGo.AddComponent<Image>();
             diagImg.color = new Color(0.04f, 0.07f, 0.1f, 0.9f);
 
-            GameObject infoGo = CreateTextObject(diagBoxGo.transform, "Text_SectorInfo", "KHU VỰC: CREW QUARTERS | CẤP ĐIỆN: AUX OVERRIDE",
+            GameObject infoGo = CreateTextObject(diagBoxGo.transform, "Text_SectorInfo", TheLastSignal.Core.GameLocalization.Text("KHU VỰC: KHU THỦY THỦ | CẤP ĐIỆN: NGUỒN PHỤ", "SECTOR: CREW QUARTERS | POWER: AUX OVERRIDE"),
                 new Vector2(0, 28), new Vector2(700, 25), 15, FontStyles.Bold, Color.white);
             sectorInfoText = infoGo.GetComponent<TextMeshProUGUI>();
 
-            GameObject personGo = CreateTextObject(diagBoxGo.transform, "Text_Personnel", "NHÂN SỰ PHÁT HIỆN: 0 (PHÒNG TRỐNG)",
+            GameObject personGo = CreateTextObject(diagBoxGo.transform, "Text_Personnel", TheLastSignal.Core.GameLocalization.Text("NHÂN SỰ PHÁT HIỆN: 0 (PHÒNG TRỐNG)", "PERSONNEL DETECTED: 0 (SECTOR CLEAR)"),
                 new Vector2(0, 2), new Vector2(700, 25), 14, FontStyles.Normal, new Color(0.8f, 0.85f, 0.9f, 1f));
             personnelText = personGo.GetComponent<TextMeshProUGUI>();
 
-            GameObject threatGo = CreateTextObject(diagBoxGo.transform, "Text_ThreatStatus", "● TÌNH TRẠNG: AN TOÀN - KHÔNG PHÁT HIỆN MỐI ĐE DỌA",
+            GameObject threatGo = CreateTextObject(diagBoxGo.transform, "Text_ThreatStatus", TheLastSignal.Core.GameLocalization.Text("[*] TÌNH TRẠNG: AN TOÀN - KHÔNG PHÁT HIỆN MỐI ĐE DỌA", "[*] STATUS: SAFE - NO HOSTILE THREATS DETECTED"),
                 new Vector2(0, -24), new Vector2(700, 25), 16, FontStyles.Bold, new Color(0.2f, 1f, 0.4f, 1f));
             threatStatusText = threatGo.GetComponent<TextMeshProUGUI>();
 
@@ -336,6 +434,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) tmp.font = sharedFont;
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.fontStyle = style;

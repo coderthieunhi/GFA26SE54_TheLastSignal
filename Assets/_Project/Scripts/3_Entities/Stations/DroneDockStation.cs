@@ -16,7 +16,7 @@ namespace TheLastSignal.Entities.Stations
         [SerializeField] private BoxCollider2D dockCollider;
 
         [Header("Collision Settings")]
-        [SerializeField] private Vector2 colliderSize = new Vector2(1.5f, 1.5f);
+        [SerializeField] private Vector2 colliderSize = new Vector2(1.125f, 1.125f); // Reduced by 1/4 (0.75x)
 
         [Header("Lighting Settings")]
         [SerializeField] private Color activeChargeColor = new Color(0f, 0.95f, 1f, 1f);
@@ -32,6 +32,9 @@ namespace TheLastSignal.Entities.Stations
         {
             // Set to Layer 9 (Obstacles / Environment) to solidly block player movement
             gameObject.layer = 9;
+
+            // Reduce dock pad size by 1/4 (25% reduction -> 0.75x scale)
+            transform.localScale = new Vector3(0.75f, 0.75f, 1f);
 
             if (dockRenderer == null)
             {
@@ -96,9 +99,16 @@ namespace TheLastSignal.Entities.Stations
         {
             if (dockLight != null)
             {
-                // Soft breathing pulse on the recharge pad
-                float t = (Mathf.Sin(Time.time * pulseSpeed) + 1f) * 0.5f;
-                dockLight.intensity = Mathf.Lerp(minIntensity, maxIntensity, t);
+                bool isDroneDocked = drone != null && Vector2.Distance(drone.transform.position, transform.position) < 0.8f;
+                bool isCharging = isDroneDocked && drone.CurrentBattery < 99.5f;
+
+                float currentPulseSpeed = isCharging ? 3.5f : pulseSpeed;
+                float currentMin = isCharging ? 0.5f : minIntensity;
+                float currentMax = isCharging ? 1.2f : maxIntensity;
+
+                // Soft rhythmic magnetic breathing pulse on the recharge pad
+                float t = (Mathf.Sin(Time.time * currentPulseSpeed) + 1f) * 0.5f;
+                dockLight.intensity = Mathf.Lerp(currentMin, currentMax, t);
             }
         }
 
@@ -113,7 +123,7 @@ namespace TheLastSignal.Entities.Stations
 
             if (inFlight)
             {
-                // Drone is deployed in mission
+                // Drone is deployed in mission - subtle dim standby
                 dockLight.color = idleStandbyColor;
                 dockLight.pointLightOuterRadius = 1.0f;
             }
@@ -122,7 +132,7 @@ namespace TheLastSignal.Entities.Stations
                 // Check if drone is physically resting on the pad
                 bool isDroneDocked = drone != null && Vector2.Distance(drone.transform.position, transform.position) < 0.8f;
                 dockLight.color = isDroneDocked ? activeChargeColor : idleStandbyColor;
-                dockLight.pointLightOuterRadius = isDroneDocked ? 1.4f : 1.0f;
+                dockLight.pointLightOuterRadius = isDroneDocked ? 1.6f : 1.0f;
             }
         }
 
@@ -138,6 +148,16 @@ namespace TheLastSignal.Entities.Stations
 
             if (dockRenderer.sprite == null)
             {
+                if (cachedDockSprite == null)
+                {
+                    cachedDockSprite = Resources.Load<Sprite>("Drone/Prop_Drone_Recharge_Dock");
+                }
+
+                if (cachedDockSprite == null)
+                {
+                    cachedDockSprite = Resources.Load<Sprite>("Prop_Drone_Recharge_Dock");
+                }
+
                 if (cachedDockSprite == null)
                 {
                     cachedDockSprite = CreateDockPadSprite();

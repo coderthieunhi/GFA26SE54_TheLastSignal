@@ -18,6 +18,21 @@ namespace TheLastSignal.Entities.Player
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
         [SerializeField] private RoleConfigSO roleConfig;
+        private RoleConfigSO runtimeRoleConfigClone;
+
+        public void ApplyRuntimeRoleConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            if (runtimeRoleConfigClone == null)
+            {
+                runtimeRoleConfigClone = roleConfig != null
+                    ? Instantiate(roleConfig)
+                    : ScriptableObject.CreateInstance<RoleConfigSO>();
+                roleConfig = runtimeRoleConfigClone;
+            }
+            runtimeRoleConfigClone.ApplyRuntimeValues(cfg);
+            OnRoleChanged?.Invoke(Role);
+        }
 
         private readonly NetworkVariable<SurvivorRole> role = new NetworkVariable<SurvivorRole>(
             SurvivorRole.DroneOperator, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -56,9 +71,16 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
-#if UNITY_EDITOR || DEBUG
-            bool isLocal = !IsNetworkSessionActive || (IsSpawned && IsOwner);
-            if (isLocal && UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f2Key.wasPressedThisFrame)
+#if UNITY_EDITOR
+            if (IsNetworkSessionActive) return;
+            if (TryGetComponent(out PlayerController pc) && pc.IsMonster) return;
+
+            if (!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.HUDManager.IsAnyGameplayModalOpen &&
+                !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.f2Key.wasPressedThisFrame)
             {
                 SurvivorRole nextRole = Role switch
                 {
@@ -66,23 +88,16 @@ namespace TheLastSignal.Entities.Player
                     SurvivorRole.DroneOperator => SurvivorRole.Logistics,
                     _ => SurvivorRole.Engineer
                 };
-                if (IsNetworkSessionActive && !IsServer)
-                {
-                    RequestSwitchRoleServerRpc(nextRole);
-                }
-                else
-                {
-                    ServerAssignRole(nextRole);
-                }
+                ServerAssignRole(nextRole);
                 Debug.Log($"<color=cyan>[PlayerRole DEBUG]</color> Switched role to: <b>{nextRole}</b>");
             }
 #endif
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestSwitchRoleServerRpc(SurvivorRole newRole)
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestSwitchRoleServerRpc(SurvivorRole newRole, RpcParams rpcParams = default)
         {
-            ServerAssignRole(newRole);
+            Debug.LogWarning("[PlayerRole] Rejected RequestSwitchRoleServerRpc: runtime role switching is disabled in networked matches.");
         }
 
         /// <summary>Server-only (and the offline-fallback writer). Called once by GameManager.AssignRoles

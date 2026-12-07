@@ -1,8 +1,11 @@
+using System.Collections;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Entities.Camera;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Environment;
 
@@ -34,10 +37,24 @@ namespace TheLastSignal.Entities.Player
         private static bool IsNetworkSessionActive =>
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
+        private static PlayerController _local;
+
         /// <summary>
         /// Static reference to the local client's active PlayerController.
+        /// Degrades cleanly to FindObjectOfType when NGO session is not active.
         /// </summary>
-        public static PlayerController Local { get; private set; }
+        public static PlayerController Local
+        {
+            get
+            {
+                if (_local == null && !IsNetworkSessionActive)
+                {
+                    _local = FindObjectOfType<PlayerController>();
+                }
+                return _local;
+            }
+            private set => _local = value;
+        }
 
         [Header("Movement")]
         [SerializeField] private float moveSpeed = 3f;
@@ -81,16 +98,126 @@ namespace TheLastSignal.Entities.Player
         public float SpeedMultiplier
         {
             get => speedMultiplier;
-            set => speedMultiplier = Mathf.Clamp(value, 0.1f, 3.0f);
+            set => speedMultiplier = Mathf.Clamp(value, 0f, 3.0f);
         }
 
         // Network synchronization variables (Owner writable, replicated to all peers)
+        private readonly NetworkVariable<int> netSlotIndex = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<Vector2> netFacingDirection = new NetworkVariable<Vector2>(
             Vector2.down, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<bool> netIsMoving = new NetworkVariable<bool>(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<bool> netIsSprinting = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<PlayerDirection> netFacing = new NetworkVariable<PlayerDirection>(
             PlayerDirection.Down, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+        private PlayerStamina playerStamina;
+        private bool isSprintHeld = false;
+        private float sprintNoiseTimer = 0f;
+        private float footstepTimer = 0.2f;
+        private float lastPingServerTime = -10f;
+        private const float SprintNoiseInterval = 0.65f;
+
+        public int MachinesRepairedCount { get; private set; }
+        public int TeammatesRevivedCount { get; private set; }
+
+        public void RecordMachineRepaired() => MachinesRepairedCount++;
+        public void RecordTeammateRevived() => TeammatesRevivedCount++;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            moveSpeed = IsMonster ? cfg.shadePvpBaseSpeed : cfg.survivorMoveSpeed;
+            interactionRange = cfg.survivorInteractionRange;
+        }
+
+        private bool isMovementLocked = false;
+        private Vector2 knockbackVelocity;
+        private Coroutine staggerCoroutine;
+        private float preStaggerSpeedMultiplier = 1.0f;
+
+        /// <summary>
+        /// When true, movement input from WASD is ignored (e.g. during Shadow Dash).
+        /// </summary>
+        public bool IsMovementLocked
+        {
+            get => isMovementLocked;
+            set
+            {
+                isMovementLocked = value;
+                if (isMovementLocked)
+                {
+                    currentVelocity = Vector2.zero;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Manually sets the facing direction of the player (e.g. when aiming an attack or dash).
+        /// </summary>
+        public void SetFacingDirection(Vector2 direction)
+        {
+            if (direction.sqrMagnitude < 0.0001f) return;
+            facingDirection = direction.normalized;
+            facing = ResolveCardinalDirection(facingDirection);
+            if (IsSpawned && IsOwner)
+            {
+                netFacingDirection.Value = facingDirection;
+                netFacing.Value = facing;
+            }
+        }
+
+        /// <summary>
+        /// Applies an impulse knockback and brief stagger slow to this player.
+        /// </summary>
+        public void ApplyHitImpulse(Vector2 impulseDirection, float force = 2.5f, float staggerDuration = 0.25f, float slowMultiplier = 0.4f)
+        {
+            if (staggerCoroutine != null)
+            {
+                StopCoroutine(staggerCoroutine);
+            }
+            else
+            {
+                preStaggerSpeedMultiplier = speedMultiplier;
+            }
+            staggerCoroutine = StartCoroutine(HitStaggerRoutine(impulseDirection.normalized * force, staggerDuration, slowMultiplier));
+        }
+
+        [ClientRpc]
+        public void ApplyHitImpulseClientRpc(Vector2 impulseDirection, float force, float staggerDuration, float slowMultiplier, ClientRpcParams rpcParams = default)
+        {
+            ApplyHitImpulse(impulseDirection, force, staggerDuration, slowMultiplier);
+        }
+
+        [ClientRpc]
+        public void ResetForNewMatchClientRpc(Vector2 spawnPos)
+        {
+            if (IsOwner || !IsSpawned)
+            {
+                ResetState(spawnPos);
+            }
+        }
+
+        private IEnumerator HitStaggerRoutine(Vector2 initialKnockback, float duration, float slowFactor)
+        {
+            knockbackVelocity = initialKnockback;
+            float elapsed = 0f;
+            speedMultiplier = Mathf.Min(preStaggerSpeedMultiplier, slowFactor);
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.fixedDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                knockbackVelocity = Vector2.Lerp(initialKnockback, Vector2.zero, t * t);
+                yield return new WaitForFixedUpdate();
+            }
+
+            knockbackVelocity = Vector2.zero;
+            speedMultiplier = preStaggerSpeedMultiplier;
+            staggerCoroutine = null;
+        }
 
         /// <summary>Raw (already clamped to length 1) movement input for this frame.</summary>
         public Vector2 MoveInput => moveInput;
@@ -109,7 +236,18 @@ namespace TheLastSignal.Entities.Player
         /// <summary>True while the player has non-zero movement input or is decelerating to a stop.</summary>
         public bool IsMoving => (IsSpawned && !IsOwner)
             ? (netIsMoving.Value || isRemoteMoving)
-            : (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f);
+            : (!isMovementLocked && controlEnabled && speedMultiplier > 0.001f && (currentVelocity.sqrMagnitude > 0.01f || moveInput.sqrMagnitude > 0.0001f));
+
+        /// <summary>True while a living Survivor is actively sprinting with Shift and has stamina.</summary>
+        public bool IsSprinting => (IsSpawned && !IsOwner)
+            ? netIsSprinting.Value
+            : (isSprintHeld &&
+               controlEnabled &&
+               !isMovementLocked &&
+               !IsMonster &&
+               (playerHealth == null || playerHealth.IsAlive) &&
+               moveInput.sqrMagnitude > 0.0001f &&
+               (playerStamina == null || playerStamina.CanSprint));
 
         /// <summary>Spawn slot this instance occupies (0 = P1 … 3 = P4).</summary>
         public int SlotIndex => slotIndex;
@@ -127,10 +265,12 @@ namespace TheLastSignal.Entities.Player
 
         private Vector2 lockedAnchorPosition;
         private bool isPositionLocked;
+        private PlayerHealth activeReviveChannelTarget;
+        private int spectateTargetIndex = 0;
 
         private void Awake()
         {
-            if (!IsNetworkSessionActive || IsOwner)
+            if (!IsNetworkSessionActive && _local == null)
             {
                 Local = this;
             }
@@ -148,10 +288,22 @@ namespace TheLastSignal.Entities.Player
             {
                 playerHealth = gameObject.AddComponent<PlayerHealth>();
             }
+            playerHealth.OnLifeStateChanged += HandlePlayerLifeStateChanged;
+            playerStamina = GetComponent<PlayerStamina>();
 
             if (GetComponent<PlayerOverheadUI>() == null)
             {
                 gameObject.AddComponent<PlayerOverheadUI>();
+            }
+
+            if (GetComponent<TheLastSignal.Entities.Monster.ShadeCombatController>() == null)
+            {
+                gameObject.AddComponent<TheLastSignal.Entities.Monster.ShadeCombatController>();
+            }
+
+            if (GetComponent<TheLastSignal.Systems.Comms.SurvivorCommsAgent>() == null)
+            {
+                gameObject.AddComponent<TheLastSignal.Systems.Comms.SurvivorCommsAgent>();
             }
 
             capsuleCollider = GetComponent<CapsuleCollider2D>();
@@ -208,6 +360,9 @@ namespace TheLastSignal.Entities.Player
 
         private void Start()
         {
+            TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
+            TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
+
             // When NGO is running, ownership is not known yet at Start — OnNetworkSpawn binds the camera instead.
             if (IsNetworkSessionActive)
             {
@@ -224,8 +379,31 @@ namespace TheLastSignal.Entities.Player
         {
             base.OnNetworkSpawn();
 
-            int slot = (int)(OwnerClientId % (ulong)PlayerSpawnPoint.MaxSlots);
-            BindSlot(slot);
+            if (IsServer)
+            {
+                int slot;
+                if (GameManager.Instance != null &&
+                    GameManager.Instance.TryGetApprovedPlayerInfo(OwnerClientId, out int approvedSlot, out _) &&
+                    approvedSlot >= 0 && approvedSlot < PlayerSpawnPoint.MaxSlots &&
+                    !IsSlotInUse(approvedSlot))
+                {
+                    slot = approvedSlot;
+                }
+                else
+                {
+                    slot = ResolveUniqueNetworkSlot();
+                }
+
+                netSlotIndex.Value = slot;
+                BindSlot(slot);
+                GameManager.Instance?.NotifyNetworkPlayerSpawned(this);
+            }
+            else
+            {
+                netSlotIndex.OnValueChanged += HandleNetSlotIndexChanged;
+                BindSlot(netSlotIndex.Value);
+                GameManager.Instance?.NotifyNetworkPlayerSpawned(this);
+            }
 
             if (!IsOwner)
             {
@@ -247,11 +425,19 @@ namespace TheLastSignal.Entities.Player
             Local = this;
             ResetState(ResolveNetworkSpawnPosition(slotIndex));
             SetControlEnabled(true);
+            TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
+            TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
+        }
 
-            // Story 3.5: doors and the reactor console are now Host-authoritative via their own
-            // NetworkVariables (DoorController, NetworkGameState) — those replicate automatically to
-            // newly-spawned clients as part of NGO's own spawn payload, so no manual per-player sync is
-            // needed here anymore (this used to call SyncAllDoorsToClient).
+        private void HandleNetSlotIndexChanged(int previousSlot, int newSlot)
+        {
+            BindSlot(newSlot);
+            if (!IsOwner && !IsServer)
+            {
+                Vector2 spawnPos = ResolveNetworkSpawnPosition(slotIndex);
+                transform.position = new Vector3(spawnPos.x, spawnPos.y, transform.position.z);
+                lastRemotePosition = transform.position;
+            }
         }
 
         /// <summary>
@@ -262,6 +448,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public override void OnNetworkDespawn()
         {
+            netSlotIndex.OnValueChanged -= HandleNetSlotIndexChanged;
             if (Local == this)
             {
                 Local = null;
@@ -272,13 +459,197 @@ namespace TheLastSignal.Entities.Player
             base.OnNetworkDespawn();
         }
 
+        private bool IsSlotInUse(int candidateSlot)
+        {
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == this || !other.IsSpawned) continue;
+                if (other.SlotIndex == candidateSlot)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public override void OnDestroy()
         {
+            CancelActiveReviveChannel();
+            if (playerHealth != null)
+            {
+                playerHealth.OnLifeStateChanged -= HandlePlayerLifeStateChanged;
+            }
             if (Local == this)
             {
                 Local = null;
             }
             base.OnDestroy();
+        }
+
+        private int ResolveUniqueNetworkSlot()
+        {
+            var usedSlots = new System.Collections.Generic.HashSet<int>();
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Include);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == this || !other.IsSpawned) continue;
+                usedSlots.Add(other.SlotIndex);
+            }
+
+            int preferred = (int)(OwnerClientId % (ulong)PlayerSpawnPoint.MaxSlots);
+            if (!usedSlots.Contains(preferred))
+            {
+                return preferred;
+            }
+
+            for (int s = 0; s < PlayerSpawnPoint.MaxSlots; s++)
+            {
+                if (!usedSlots.Contains(s))
+                {
+                    return s;
+                }
+            }
+
+            return preferred;
+        }
+
+        public void ResetStateForNewMatch()
+        {
+            ResetState(ResolveNetworkSpawnPosition(slotIndex));
+        }
+
+        private void HandlePlayerLifeStateChanged(PlayerLifeState newState)
+        {
+            if (newState != PlayerLifeState.Alive)
+            {
+                CancelActiveReviveChannel();
+                if ((!IsNetworkSessionActive || IsServer) && TryGetComponent(out PlayerFlashlight pf))
+                {
+                    pf.ServerForceSetEnabled(false);
+                }
+            }
+
+            if (newState == PlayerLifeState.Escaped)
+            {
+                SetEscapedVisualsHidden(true);
+                moveInput = Vector2.zero;
+                currentVelocity = Vector2.zero;
+                CurrentInteractable = null;
+
+                if (rb != null)
+                {
+                    rb.linearVelocity = Vector2.zero;
+                    rb.constraints = RigidbodyConstraints2D.FreezeAll;
+                }
+
+                if (!IsNetworkSessionActive || IsOwner)
+                {
+                    UpdateSpectateCamera(advance: false);
+                }
+            }
+            else if (newState == PlayerLifeState.Alive)
+            {
+                SetEscapedVisualsHidden(false);
+            }
+        }
+
+        private void SetEscapedVisualsHidden(bool hidden)
+        {
+            if (capsuleCollider != null)
+            {
+                capsuleCollider.enabled = !hidden;
+            }
+
+            SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] != null)
+                {
+                    renderers[i].enabled = !hidden;
+                }
+            }
+
+            if (TryGetComponent(out PlayerFlashlight flashlight))
+            {
+                flashlight.enabled = !hidden;
+            }
+
+            if (TryGetComponent(out PlayerFlashlightView flashlightView))
+            {
+                flashlightView.enabled = !hidden;
+            }
+        }
+
+        private void UpdateSpectateCamera(bool advance)
+        {
+            CameraFollow cam = CameraFollow.Instance;
+            if (cam == null) return;
+
+            var candidates = new System.Collections.Generic.List<Transform>();
+            var active = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < active.Count; i++)
+            {
+                PlayerHealth ph = active[i];
+                if (ph == null || ph.gameObject == gameObject || ph.IsEscaped || ph.IsDead) continue;
+                if (ph.TryGetComponent(out PlayerController pc) && pc.IsMonster) continue;
+                candidates.Add(ph.transform);
+            }
+
+            if (candidates.Count == 0)
+            {
+                for (int i = 0; i < active.Count; i++)
+                {
+                    PlayerHealth ph = active[i];
+                    if (ph != null && ph.gameObject != gameObject && !ph.IsEscaped)
+                    {
+                        candidates.Add(ph.transform);
+                    }
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                return;
+            }
+
+            if (advance)
+            {
+                spectateTargetIndex = (spectateTargetIndex + 1) % candidates.Count;
+            }
+            else if (spectateTargetIndex >= candidates.Count)
+            {
+                spectateTargetIndex = 0;
+            }
+
+            cam.SetTarget(candidates[spectateTargetIndex]);
+        }
+
+        private void CancelActiveReviveChannel()
+        {
+            if (activeReviveChannelTarget != null)
+            {
+                activeReviveChannelTarget.CancelReviveChannel(this);
+                activeReviveChannelTarget = null;
+            }
+        }
+
+        private float GetSanityMoveSpeedMultiplier()
+        {
+            if (IsMonster) return 1f;
+            if (!TryGetComponent(out PlayerSanityState sanity)) return 1f;
+
+            var config = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            if (config != null)
+            {
+                return config.GetMoveSpeedMultiplier(sanity.Sanity);
+            }
+
+            if (sanity.Sanity <= 15f) return 0.76f;
+            if (sanity.Sanity <= 40f) return 0.88f;
+            return 1f;
         }
 
         /// <summary>
@@ -340,6 +711,8 @@ namespace TheLastSignal.Entities.Player
             controlEnabled = enabled;
             if (!enabled)
             {
+                CancelActiveReviveChannel();
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 if (rb != null)
@@ -360,6 +733,14 @@ namespace TheLastSignal.Entities.Player
                     rb.angularVelocity = 0f;
                 }
                 isPositionLocked = false;
+                if (!TryGetComponent(out ShadeStunState stun) || !stun.IsStunned)
+                {
+                    isMovementLocked = false;
+                }
+                if (!IsMonster && speedMultiplier <= 0.001f)
+                {
+                    speedMultiplier = 1.0f;
+                }
             }
         }
 
@@ -373,6 +754,17 @@ namespace TheLastSignal.Entities.Player
                 rb = GetComponent<Rigidbody2D>();
             }
 
+            if (staggerCoroutine != null)
+            {
+                StopCoroutine(staggerCoroutine);
+                staggerCoroutine = null;
+            }
+            knockbackVelocity = Vector2.zero;
+            speedMultiplier = 1.0f;
+            preStaggerSpeedMultiplier = 1.0f;
+            isMovementLocked = false;
+            CancelActiveReviveChannel();
+            SetEscapedVisualsHidden(false);
             moveInput = Vector2.zero;
             currentVelocity = Vector2.zero;
             facingDirection = Vector2.down;
@@ -399,6 +791,12 @@ namespace TheLastSignal.Entities.Player
                 sanityState.ResetSanity();
             }
 
+            if (IsSpawned && IsOwner)
+            {
+                if (netIsMoving.Value) netIsMoving.Value = false;
+                if (netIsSprinting.Value) netIsSprinting.Value = false;
+            }
+
             BindLocalCamera();
         }
 
@@ -421,10 +819,21 @@ namespace TheLastSignal.Entities.Player
             {
                 cameraFollow.SetTarget(transform);
             }
+
+            // Ensure Survivor Chat & tactical/terror HUDs are instantiated on local client
+            TheLastSignal.UI.SurvivorChatUI.GetOrCreateInstance();
+            TheLastSignal.UI.ShadeTerrorHUD.GetOrCreate();
+            TheLastSignal.UI.TacticalPingHUD.GetOrCreate();
         }
 
         private void Update()
         {
+            if ((!IsNetworkSessionActive || IsServer) && playerStamina != null && !IsMonster)
+            {
+                var cfg = TheLastSignal.Core.Backend.GameBalanceConfig.Active;
+                playerStamina.TickSprint(IsSprinting, Time.deltaTime, cfg.staminaDrainPerSec, cfg.staminaRegenPerSec);
+            }
+
             if (IsSpawned && !IsOwner)
             {
                 // Remote proxy: derive displacement speed for smooth animation fallback
@@ -433,19 +842,69 @@ namespace TheLastSignal.Entities.Player
                 float speedSqr = (currentPos - lastRemotePosition).sqrMagnitude / (dt * dt);
                 isRemoteMoving = speedSqr > 0.01f;
                 lastRemotePosition = currentPos;
+                UpdateFootstepAudio(dt, false);
                 return;
             }
 
-            if (!controlEnabled)
+            if (playerHealth != null && playerHealth.IsEscaped)
             {
+                CancelActiveReviveChannel();
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
+                currentVelocity = Vector2.zero;
                 CurrentInteractable = null;
+
+                Keyboard kb = Keyboard.current;
+                if (kb != null && (kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
+                {
+                    UpdateSpectateCamera(advance: true);
+                }
+
+                if (IsSpawned && IsOwner)
+                {
+                    if (netIsMoving.Value) netIsMoving.Value = false;
+                    if (netIsSprinting.Value) netIsSprinting.Value = false;
+                }
+                return;
+            }
+
+            if (!controlEnabled || (playerHealth != null && playerHealth.IsDead))
+            {
+                CancelActiveReviveChannel();
+                isSprintHeld = false;
+                moveInput = Vector2.zero;
+                currentVelocity = Vector2.zero;
+                CurrentInteractable = null;
+                if (IsSpawned && IsOwner)
+                {
+                    if (netIsMoving.Value) netIsMoving.Value = false;
+                    if (netIsSprinting.Value) netIsSprinting.Value = false;
+                }
                 return;
             }
 
             ReadMovementInput();
             UpdateInteractionDetection();
             HandleInteractionInput();
+            UpdateFootstepAudio(Time.deltaTime, true);
+
+            if (IsSprinting)
+            {
+                sprintNoiseTimer -= Time.deltaTime;
+                if (sprintNoiseTimer <= 0f)
+                {
+                    sprintNoiseTimer = SprintNoiseInterval;
+                    TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                        rb != null ? rb.position : (Vector2)transform.position,
+                        TheLastSignal.Core.Backend.GameBalanceConfig.Active.sprintNoiseRadius,
+                        true,
+                        new Color(0.55f, 0.85f, 1.0f, 0.40f));
+                }
+            }
+            else
+            {
+                sprintNoiseTimer = 0.15f;
+            }
 
             // Replicate movement state for other clients to read
             if (IsSpawned && IsOwner)
@@ -456,6 +915,12 @@ namespace TheLastSignal.Entities.Player
                     netIsMoving.Value = moving;
                 }
 
+                bool sprinting = IsSprinting;
+                if (netIsSprinting.Value != sprinting)
+                {
+                    netIsSprinting.Value = sprinting;
+                }
+
                 if ((netFacingDirection.Value - facingDirection).sqrMagnitude > 0.001f)
                 {
                     netFacingDirection.Value = facingDirection;
@@ -464,10 +929,67 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        private void UpdateFootstepAudio(float dt, bool isLocalPlayer)
+        {
+            if (IsMonster) return;
+            if (playerHealth != null && !playerHealth.IsAlive) return;
+            if (isLocalPlayer && (UI.RoomLobbyUI.IsLobbyVisible || UI.PauseMenuUI.IsPaused || (GameManager.Instance != null && !GameManager.Instance.IsPlaying)))
+            {
+                return;
+            }
+
+            bool moving = IsMoving;
+            if (!moving)
+            {
+                footstepTimer = Mathf.Min(footstepTimer, 0.14f);
+                return;
+            }
+
+            bool sprinting = IsSprinting;
+            footstepTimer -= dt;
+            if (footstepTimer <= 0f)
+            {
+                footstepTimer = sprinting ? 0.27f : 0.40f;
+                GameAudioDirector.PlayFootstep(transform.position, isLocalPlayer, sprinting);
+            }
+        }
+
         private void HandleInteractionInput()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.eKey.wasPressedThisFrame)
+            if (keyboard == null)
+            {
+                CancelActiveReviveChannel();
+                return;
+            }
+
+            // F-06: Channeled [E] hold for reviving a downed teammate
+            PlayerHealth reviveTarget = null;
+            if ((playerHealth == null || playerHealth.IsAlive) && !IsMonster && CurrentInteractable != null)
+            {
+                reviveTarget = CurrentInteractable.GetComponent<PlayerHealth>() ?? CurrentInteractable.GetComponentInParent<PlayerHealth>();
+                if (reviveTarget != null && !reviveTarget.CanInteract(this))
+                {
+                    reviveTarget = null;
+                }
+            }
+
+            if (reviveTarget != null && keyboard.eKey.isPressed)
+            {
+                if (activeReviveChannelTarget != null && activeReviveChannelTarget != reviveTarget)
+                {
+                    activeReviveChannelTarget.CancelReviveChannel(this);
+                }
+
+                activeReviveChannelTarget = reviveTarget;
+                reviveTarget.BeginOrTickRevive(this, Time.deltaTime);
+                return;
+            }
+
+            CancelActiveReviveChannel();
+
+            if (keyboard.eKey.wasPressedThisFrame && reviveTarget == null)
             {
                 TriggerInteraction();
             }
@@ -485,7 +1007,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public void TriggerInteraction()
         {
-            if (playerHealth != null && playerHealth.IsDowned)
+            if (playerHealth != null && !playerHealth.IsAlive)
             {
                 return;
             }
@@ -495,10 +1017,18 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            if (CurrentInteractable.TryGetComponent(out ReactorCoreConsole reactor) ||
-                CurrentInteractable.GetComponentInParent<ReactorCoreConsole>() is { } parentReactor && (reactor = parentReactor) != null)
+            // If this object is an active TaskLocation repair station (e.g. TaskLoc_ReactorCore also carrying a legacy ReactorCoreConsole),
+            // prioritize TaskLocation minigame repair over instant reactor activation.
+            TaskLocation taskLoc = CurrentInteractable.GetComponent<TaskLocation>() ?? CurrentInteractable.GetComponentInParent<TaskLocation>();
+            if (taskLoc != null && taskLoc.CanInteract(this))
             {
-                if (!reactor.CanInteract(this))
+                taskLoc.Interact(this);
+                return;
+            }
+
+            if (TryResolveReactorInteractable(CurrentInteractable, out _, out IInteractable reactorTarget))
+            {
+                if (!reactorTarget.CanInteract(this))
                 {
                     return;
                 }
@@ -509,31 +1039,83 @@ namespace TheLastSignal.Entities.Player
                 }
                 else
                 {
-                    reactor.Interact(this);
+                    reactorTarget.Interact(this);
                 }
                 return;
             }
 
-            // Unified IInteractable (Door [self-networked via DoorController], TaskLocation, StationView, InteractableBase)
-            if (CurrentInteractable.TryGetComponent(out IInteractable interactable) ||
-                CurrentInteractable.GetComponentInParent<IInteractable>() is { } parentInteractable && (interactable = parentInteractable) != null)
+            // Unified IInteractable (check all components on target/parents so one locked component doesn't mask an active one)
+            IInteractable[] directInteractables = CurrentInteractable.GetComponents<IInteractable>();
+            for (int i = 0; i < directInteractables.Length; i++)
             {
-                if (interactable.CanInteract(this))
+                if (directInteractables[i] != null && directInteractables[i].CanInteract(this))
                 {
-                    interactable.Interact(this);
+                    directInteractables[i].Interact(this);
+                    return;
                 }
-                return;
             }
+
+            IInteractable[] parentInteractables = CurrentInteractable.GetComponentsInParent<IInteractable>();
+            for (int i = 0; i < parentInteractables.Length; i++)
+            {
+                if (parentInteractables[i] != null && parentInteractables[i].CanInteract(this))
+                {
+                    parentInteractables[i].Interact(this);
+                    return;
+                }
+            }
+        }
+
+        private static bool TryResolveReactorInteractable(
+            Collider2D hit,
+            out ReactorCoreConsole console,
+            out IInteractable interactable)
+        {
+            if (hit.TryGetComponent(out console) ||
+                hit.GetComponentInParent<ReactorCoreConsole>() is { } parentConsole && (console = parentConsole) != null)
+            {
+                interactable = console;
+                return true;
+            }
+
+            if (hit.TryGetComponent(out ReactorCoreInteractionProxy proxy) ||
+                hit.GetComponentInParent<ReactorCoreInteractionProxy>() is { } parentProxy && (proxy = parentProxy) != null)
+            {
+                console = proxy.TargetReactor;
+                interactable = proxy;
+                return console != null;
+            }
+
+            interactable = null;
+            return false;
         }
 
 
         private void FixedUpdate()
         {
-            if (!controlEnabled)
+            if (IsSpawned && !IsOwner)
+            {
+                return;
+            }
+
+            if (playerHealth != null && playerHealth.IsEscaped)
+            {
+                if (rb != null)
+                {
+                    rb.linearVelocity = Vector2.zero;
+                }
+                return;
+            }
+
+            if (!controlEnabled || isMovementLocked || (playerHealth != null && playerHealth.IsDead))
             {
                 if (isPositionLocked && rb != null)
                 {
                     rb.position = lockedAnchorPosition;
+                    rb.linearVelocity = Vector2.zero;
+                }
+                else if (rb != null)
+                {
                     rb.linearVelocity = Vector2.zero;
                 }
                 return;
@@ -559,9 +1141,13 @@ namespace TheLastSignal.Entities.Player
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
             {
+                isSprintHeld = false;
                 moveInput = Vector2.zero;
                 return;
             }
+
+            isSprintHeld = !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
 
             float x = 0f;
             float y = 0f;
@@ -604,7 +1190,21 @@ namespace TheLastSignal.Entities.Player
 
         private void ApplyMovement(Vector2 direction)
         {
-            float speed = moveSpeed * speedMultiplier;
+            if (speedMultiplier <= 0.001f)
+            {
+                currentVelocity = Vector2.zero;
+                if (knockbackVelocity.sqrMagnitude > 0.0001f)
+                {
+                    rb.MovePosition(rb.position + (knockbackVelocity * Time.fixedDeltaTime));
+                }
+                return;
+            }
+
+            float speed = moveSpeed * speedMultiplier * GetSanityMoveSpeedMultiplier();
+            if (IsSprinting)
+            {
+                speed *= TheLastSignal.Core.Backend.GameBalanceConfig.Active.survivorSprintMultiplier;
+            }
             if (playerHealth != null && playerHealth.IsDowned)
             {
                 speed *= playerHealth.DownedCrawlSpeedMultiplier;
@@ -626,7 +1226,11 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            Vector2 targetPosition = rb.position + moveDelta;
+            Vector2 targetPosition = rb.position + moveDelta + (knockbackVelocity * Time.fixedDeltaTime);
+            if (IsMonster && TheLastSignal.Systems.Monster.ShadeNavMeshWorld.IsPositionInAirlock(targetPosition, 0.28f))
+            {
+                targetPosition = TheLastSignal.Systems.Monster.ShadeNavMeshWorld.ClampOutsideAirlock(targetPosition, rb.position, 0.28f);
+            }
             rb.MovePosition(targetPosition);
         }
 
@@ -767,6 +1371,66 @@ namespace TheLastSignal.Entities.Player
                 Gizmos.DrawRay(pos - perp * cornerSideOffset, dir * cornerRayDistance);
                 Gizmos.DrawRay(pos + perp * cornerSideOffset, dir * cornerRayDistance);
             }
+        }
+
+        // =====================================================================
+        // TACTICAL PING REPLICATION (1-key [G] & Drone Radar Share)
+        // =====================================================================
+
+        public void SendTacticalPing(Vector2 worldPos, TheLastSignal.UI.TacticalPingType pingType, string senderLabel, float duration = 5.5f)
+        {
+            if (IsMonster) return;
+            string safeLabel = string.IsNullOrEmpty(senderLabel) ? "Survivor" : senderLabel;
+            if (safeLabel.Length > 24) safeLabel = safeLabel.Substring(0, 24);
+
+            if (IsNetworkSessionActive && IsSpawned)
+            {
+                if (!IsOwner) return;
+                RequestTacticalPingServerRpc(worldPos, (byte)pingType, new FixedString64Bytes(safeLabel), duration);
+            }
+            else
+            {
+                TheLastSignal.UI.TacticalPingHUD.SpawnPing(worldPos, pingType, safeLabel, duration);
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestTacticalPingServerRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration)
+        {
+            if (IsMonster) return;
+            if (playerHealth != null && (playerHealth.IsDead || playerHealth.IsEscaped)) return;
+            if (float.IsNaN(worldPos.x) || float.IsNaN(worldPos.y) || float.IsInfinity(worldPos.x) || float.IsInfinity(worldPos.y)) return;
+            if (!System.Enum.IsDefined(typeof(TheLastSignal.UI.TacticalPingType), (int)pingTypeRaw)) return;
+            if (Time.unscaledTime - lastPingServerTime < 1.0f) return;
+
+            lastPingServerTime = Time.unscaledTime;
+            float clampedDuration = Mathf.Clamp(duration, 1.5f, 8.0f);
+
+            if (NetworkManager.Singleton == null) return;
+            var targets = new System.Collections.Generic.List<ulong>();
+            var clients = NetworkManager.Singleton.ConnectedClientsList;
+            for (int i = 0; i < clients.Count; i++)
+            {
+                NetworkClient client = clients[i];
+                if (client.PlayerObject == null) continue;
+                if (client.PlayerObject.TryGetComponent(out PlayerController pc) && pc.IsMonster) continue;
+                targets.Add(client.ClientId);
+            }
+            if (targets.Count == 0) return;
+
+            ClientRpcParams rpcParams = new ClientRpcParams
+            {
+                Send = new ClientRpcSendParams { TargetClientIds = targets }
+            };
+            BroadcastTacticalPingClientRpc(worldPos, pingTypeRaw, senderLabel, clampedDuration, rpcParams);
+        }
+
+        [ClientRpc]
+        private void BroadcastTacticalPingClientRpc(Vector2 worldPos, byte pingTypeRaw, FixedString64Bytes senderLabel, float duration, ClientRpcParams rpcParams = default)
+        {
+            if (Local != null && Local.IsMonster) return;
+            var pingType = (TheLastSignal.UI.TacticalPingType)pingTypeRaw;
+            TheLastSignal.UI.TacticalPingHUD.SpawnPing(worldPos, pingType, senderLabel.ToString(), duration);
         }
     }
 }

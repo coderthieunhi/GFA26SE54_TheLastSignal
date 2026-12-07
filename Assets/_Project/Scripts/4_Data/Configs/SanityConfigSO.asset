@@ -12,6 +12,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d096d5240e0816b45a6aece949f36542, type: 3}
   m_Name: SanityConfigSO
   m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Systems.Sanity.SanityConfigSO
-  baseDrainRatePerSecond: 1
   maxSanity: 100
-  lowSanityThreshold: 25
+  startingSanity: 100
+  tickIntervalSeconds: 0.5
+  darknessDrainPerSecond: 0.5
+  flashlightDrainMultiplier: 0.5
+  lightRecoveryPerSecond: 1
+  teammateRecoveryPerSecond: 0.5
+  teammateRadius: 4
+  engineerAuraBonusPerSecond: 0.75
+  uneasyThreshold: 70
+  distressedThreshold: 40
+  breakingThreshold: 15
+  distressedMoveSpeedMultiplier: 0.88
+  breakingMoveSpeedMultiplier: 0.76
+  distressedActionSpeedMultiplier: 0.8
+  breakingActionSpeedMultiplier: 0.65

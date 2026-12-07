@@ -2,6 +2,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -66,14 +67,15 @@ namespace TheLastSignal.UI.Tasks
         private const float MaxTrackX = 360f;
 
         // Stage configuration: [0] = Stage 1, [1] = Stage 2, [2] = Stage 3
-        private readonly float[] stageSpeeds = { 1.0f, 1.45f, 1.95f };
-        private readonly float[] stageZoneWidths = { 160f, 115f, 80f };
+        private readonly float[] stageSpeeds = { 1.0f, 1.40f, 1.70f };
+        private readonly float[] stageZoneWidths = { 160f, 120f, 100f };
 
         private int currentStage = 0; // 0 to 2 (representing stages 1 to 3)
         private float needleNormalizedTime = 0f;
         private float currentTargetX = 0f;
         private float currentZoneWidth = 160f;
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private bool isHandlingHit = false;
         private float lastBounceDir = 0f;
 
@@ -135,14 +137,23 @@ namespace TheLastSignal.UI.Tasks
             {
                 _instance = null;
             }
+            if (tickClip != null) { Destroy(tickClip); tickClip = null; }
+            if (latchNormalClip != null) { Destroy(latchNormalClip); latchNormalClip = null; }
+            if (latchCritClip != null) { Destroy(latchCritClip); latchCritClip = null; }
+            if (errorBuzzClip != null) { Destroy(errorBuzzClip); errorBuzzClip = null; }
+            if (completeChimeClip != null) { Destroy(completeChimeClip); completeChimeClip = null; }
         }
 
         private void Update()
         {
             if (!IsOpen) return;
 
-            // Emergency exit with ESC
-            if (UnityEngine.InputSystem.Keyboard.current != null &&
+            bool isTyping = TheLastSignal.UI.SurvivorChatUI.IsTyping;
+
+            // Emergency exit with ESC (guard: don't fire while Pause Menu is open)
+            if (!isTyping &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
                 UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 CloseMinigame();
@@ -153,7 +164,7 @@ namespace TheLastSignal.UI.Tasks
 
             // Trigger calibration via Keyboard [SPACE] or [E]
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb != null)
+            if (!isTyping && kb != null)
             {
                 if (kb.spaceKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame)
                 {
@@ -175,6 +186,7 @@ namespace TheLastSignal.UI.Tasks
             activePlayer = player;
             activeTaskLocation = taskLocation;
             isFinished = false;
+            subTaskReported = false;
             isHandlingHit = false;
             currentStage = 0;
             needleNormalizedTime = Random.Range(0.1f, 0.4f);
@@ -193,9 +205,11 @@ namespace TheLastSignal.UI.Tasks
                 {
                     int step = repair.CompletedSteps + 1;
                     int target = repair.GetTargetStepsForPlayer(player);
-                    pipelineInfo = $" [STAGE {step}/{target}]";
+                    pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {step}/{target}]", $" [STAGE {step}/{target}]");
                 }
-                headerText.text = $"POWER SURGE CALIBRATOR // {taskLocation.StationDisplayName.ToUpper()}{pipelineInfo}";
+                headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"CÂN BẰNG XUNG ĐIỆN{pipelineInfo}",
+                    $"POWER SURGE CALIBRATOR{pipelineInfo}");
             }
 
             if (closeButton != null)
@@ -213,12 +227,20 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                RefreshLocalizedStaticLabels();
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
         }
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -231,19 +253,19 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
-                activePlayer = null;
             }
-
+            activePlayer = null;
             activeTaskLocation = null;
         }
 
         private void SetupStage(int stageIndex)
         {
             currentStage = Mathf.Clamp(stageIndex, 0, 2);
-            currentZoneWidth = stageZoneWidths[currentStage];
+            float tolScale = Mathf.Clamp(TheLastSignal.Core.Backend.GameBalanceConfig.Active.minigameToleranceScale, 0.5f, 2f);
+            currentZoneWidth = Mathf.Clamp(stageZoneWidths[currentStage] * tolScale, 40f, 340f);
 
             // Pick a new distinct target zone position within bounds
             float maxSafeOffset = (TrackWidth * 0.5f) - (currentZoneWidth * 0.5f) - 20f;
@@ -268,19 +290,19 @@ namespace TheLastSignal.UI.Tasks
 
             if (stageText != null)
             {
-                stageText.text = $"CYCLE: <b>{currentStage + 1} / 3</b>";
+                stageText.text = TheLastSignal.Core.GameLocalization.Text($"CHU KỲ: <b>{currentStage + 1} / 3</b>", $"CYCLE: <b>{currentStage + 1} / 3</b>");
             }
 
             if (statusFeedbackText != null)
             {
                 statusFeedbackText.text = (currentStage == 0)
-                    ? "PRESS <color=#00E5FF>[SPACE]</color> WHEN NEEDLE IS IN THE SAFE GREEN ZONE"
-                    : $"STAGE {currentStage + 1} ENGAGED — FREQUENCY ACCELERATED!";
+                    ? TheLastSignal.Core.GameLocalization.Text("BẤM <color=#00E5FF>[SPACE]</color> KHI KIM VÀO VÙNG XANH AN TOÀN", "PRESS <color=#00E5FF>[SPACE]</color> WHEN NEEDLE IS IN THE SAFE GREEN ZONE")
+                    : TheLastSignal.Core.GameLocalization.Text($"CHU KỲ {currentStage + 1} KÍCH HOẠT — TẦN SỐ TĂNG TỐC!", $"CYCLE {currentStage + 1} ENGAGED — FREQUENCY ACCELERATED!");
             }
 
             if (efficiencyText != null)
             {
-                efficiencyText.text = $"GRID SYNC: {Mathf.RoundToInt((currentStage / 3f) * 100f)}%";
+                efficiencyText.text = TheLastSignal.Core.GameLocalization.Text($"ĐỒNG BỘ LƯỚI: {Mathf.RoundToInt((currentStage / 3f) * 100f)}%", $"GRID SYNC: {Mathf.RoundToInt((currentStage / 3f) * 100f)}%");
             }
 
             UpdateStageLeds();
@@ -357,7 +379,7 @@ namespace TheLastSignal.UI.Tasks
                 PlaySfx(latchCritClip);
                 if (statusFeedbackText != null)
                 {
-                    statusFeedbackText.text = "<color=#FFD700><b>★ CRITICAL BULLSEYE! PERFECT PULSE LOCK ★</b></color>";
+                    statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FFD700><b>* CHÍNH XÁC TUYỆT ĐỐI! KHÓA XUNG HOÀN HẢO *</b></color>", "<color=#FFD700><b>* CRITICAL BULLSEYE! PERFECT PULSE LOCK *</b></color>");
                 }
             }
             else
@@ -365,7 +387,7 @@ namespace TheLastSignal.UI.Tasks
                 PlaySfx(latchNormalClip);
                 if (statusFeedbackText != null)
                 {
-                    statusFeedbackText.text = "<color=#00FF7F><b>>>> PULSE SYNCHRONIZED — ADVANCING CYCLE <<<</b></color>";
+                    statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> ĐỒNG BỘ XUNG THÀNH CÔNG — QUA NHỊP <<<</b></color>", "<color=#00FF7F><b>>>> PULSE SYNCHRONIZED — ADVANCING CYCLE <<<</b></color>");
                 }
             }
 
@@ -393,6 +415,15 @@ namespace TheLastSignal.UI.Tasks
         {
             isHandlingHit = true;
 
+            if (activeTaskLocation != null)
+            {
+                activeTaskLocation.ReportMinigameFault(activePlayer, 26f);
+            }
+            else if (activePlayer != null)
+            {
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 26f);
+            }
+
             // Flash needle red & play buzz
             if (needleImage != null)
             {
@@ -403,7 +434,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (statusFeedbackText != null)
             {
-                statusFeedbackText.text = "<color=#FF3B30><b>[!] SURGE MISALIGNMENT — RE-CALIBRATING... [!]</b></color>";
+                statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3B30><b>[!] LỆCH XUNG NĂNG LƯỢNG — ĐANG CÂN LẠI... [!]</b></color>", "<color=#FF3B30><b>[!] SURGE MISALIGNMENT — RE-CALIBRATING... [!]</b></color>");
             }
 
             // Punch shake the terminal panel slightly
@@ -443,17 +474,17 @@ namespace TheLastSignal.UI.Tasks
 
             if (stageText != null)
             {
-                stageText.text = "CYCLE: <color=#00FF7F><b>3 / 3 [COMPLETE]</b></color>";
+                stageText.text = TheLastSignal.Core.GameLocalization.Text("CHU KỲ: <color=#00FF7F><b>3 / 3 [HOÀN TẤT]</b></color>", "CYCLE: <color=#00FF7F><b>3 / 3 [COMPLETE]</b></color>");
             }
 
             if (efficiencyText != null)
             {
-                efficiencyText.text = "GRID SYNC: <color=#00FF7F><b>100% OPTIMAL</b></color>";
+                efficiencyText.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ LƯỚI: <color=#00FF7F><b>100% TỐI ƯU</b></color>", "GRID SYNC: <color=#00FF7F><b>100% OPTIMAL</b></color>");
             }
 
             if (statusFeedbackText != null)
             {
-                statusFeedbackText.text = "<color=#00FF7F><b>>>> POWER SURGE CALIBRATED — SYSTEM FULLY STABILIZED <<<</b></color>";
+                statusFeedbackText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F><b>>>> CÂN BẰNG XUNG HOÀN TẤT — HỆ THỐNG ỔN ĐỊNH <<<</b></color>", "<color=#00FF7F><b>>>> POWER SURGE CALIBRATED — SYSTEM FULLY STABILIZED <<<</b></color>");
             }
 
             UpdateStageLeds();
@@ -465,6 +496,7 @@ namespace TheLastSignal.UI.Tasks
             // Notify Station
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -516,10 +548,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -554,7 +583,7 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && tickClip != null)
             {
-                audioSource.PlayOneShot(tickClip, 0.22f);
+                audioSource.PlayOneShot(tickClip, 0.48f);
             }
         }
 
@@ -562,31 +591,32 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && clip != null)
             {
-                audioSource.PlayOneShot(clip, 0.75f);
+                audioSource.PlayOneShot(clip, 0.72f);
             }
         }
 
         private static AudioClip CreateTickTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.03f;
+            const int sampleRate = 44100;
+            const float duration = 0.035f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
+            float phase = 0f;
             for (int i = 0; i < samples; i++)
             {
-                float t = (float)i / sampleRate;
-                float env = 1f - (t / duration);
-                data[i] = Mathf.Sin(2f * Mathf.PI * 900f * t) * 0.25f * env;
+                float progress = (float)i / samples;
+                float freq = Mathf.Lerp(1050f, 760f, progress);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
+                float env = Mathf.Exp(-progress * 5.5f) * (1f - progress);
+                data[i] = Mathf.Sin(phase) * 0.42f * env;
             }
-            AudioClip clip = AudioClip.Create("CalibTick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CalibTick", data, sampleRate, 0.002f, 0.008f, 0.70f);
         }
 
         private static AudioClip CreateLatchTone(bool isCritical)
         {
-            int sampleRate = 44100;
-            float duration = 0.18f;
+            const int sampleRate = 44100;
+            const float duration = 0.18f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float freq1 = isCritical ? 880f : 587.33f;
@@ -595,52 +625,53 @@ namespace TheLastSignal.UI.Tasks
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = 1f - Mathf.Pow(t / duration, 0.6f);
-                float wave = Mathf.Sin(2f * Mathf.PI * freq1 * t) * 0.45f +
-                             Mathf.Sin(2f * Mathf.PI * freq2 * t) * 0.35f;
+                float env = 1f - Mathf.Pow(t / duration, 0.65f);
+                float wave = Mathf.Sin(2f * Mathf.PI * freq1 * t) * 0.42f +
+                             Mathf.Sin(2f * Mathf.PI * freq2 * t) * 0.30f;
                 data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create(isCritical ? "CalibLatchCrit" : "CalibLatchNormal", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip(
+                isCritical ? "CalibLatchCrit" : "CalibLatchNormal",
+                data,
+                sampleRate,
+                0.003f,
+                0.025f,
+                0.80f);
         }
 
         private static AudioClip CreateBuzzTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.30f;
+            const int sampleRate = 44100;
+            const float duration = 0.30f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Clamp01((duration - t) / duration);
-                float wave = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 115f * t)); // Low buzz
-                data[i] = wave * 0.45f * env;
+                float wave = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 115f * t) * 0.48f
+                           + Mathf.Sin(2f * Mathf.PI * 172f * t) * 0.16f;
+                data[i] = wave * env;
             }
-            AudioClip clip = AudioClip.Create("CalibBuzz", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CalibBuzz", data, sampleRate, 0.005f, 0.04f, 0.72f);
         }
 
         private static AudioClip CreateChimeTone()
         {
-            int sampleRate = 44100;
-            float duration = 0.65f;
+            const int sampleRate = 44100;
+            const float duration = 0.65f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
-                float env = Mathf.Clamp01((duration - t) / duration);
-                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.30f +
-                           Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.25f) * env;
+                float env = 1f - Mathf.Pow(t / duration, 0.8f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 523.25f * t) * 0.25f +
+                           Mathf.Sin(2f * Mathf.PI * 659.25f * t) * 0.24f +
+                           Mathf.Sin(2f * Mathf.PI * 783.99f * t) * 0.22f +
+                           Mathf.Sin(2f * Mathf.PI * 1046.50f * t) * 0.18f) * env;
             }
-            AudioClip clip = AudioClip.Create("CalibCompleteChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CalibCompleteChime", data, sampleRate, 0.006f, 0.06f, 0.82f);
         }
 
         #endregion
@@ -686,6 +717,33 @@ namespace TheLastSignal.UI.Tasks
             GenerateProceduralAudio();
         }
 
+        private void RefreshLocalizedStaticLabels()
+        {
+            if (terminalBox == null) return;
+            if (instructionText != null)
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn",
+                    "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
+            if (terminalBox.Find("ChamberHousing/ChamberHeader")?.TryGetComponent(out TextMeshProUGUI ch) == true)
+                ch.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG", "PULSE RESONANCE TRACK");
+            if (terminalBox.Find("ChamberHousing/TrackArea/SafeZone/SafeLabel")?.TryGetComponent(out TextMeshProUGUI sl) == true)
+                sl.text = TheLastSignal.Core.GameLocalization.Text("[VÙNG AN TOÀN]", "[SAFE ZONE]");
+            Transform bay = terminalBox.Find("ControlsBay");
+            if (bay != null)
+            {
+                if (bay.Find("ProgressPod/PodTitle")?.TryGetComponent(out TextMeshProUGUI pt) == true)
+                    pt.text = TheLastSignal.Core.GameLocalization.Text("TIẾN ĐỘ HIỆU CHUẨN", "CALIBRATION PROGRESS");
+                if (bay.Find("ActionPod/PodTitle")?.TryGetComponent(out TextMeshProUGUI at) == true)
+                    at.text = TheLastSignal.Core.GameLocalization.Text("KÍCH HOẠT CHỐT XUNG", "TRIGGER PULSE LATCH");
+                if (bay.Find("ActionPod/CalibrateButton/ButtonText")?.TryGetComponent(out TextMeshProUGUI bt) == true)
+                    bt.text = TheLastSignal.Core.GameLocalization.Text("[ KHÓA XUNG ]", "[ LOCK PULSE ]");
+                if (bay.Find("ActionPod/ShortcutHint")?.TryGetComponent(out TextMeshProUGUI ht) == true)
+                    ht.text = TheLastSignal.Core.GameLocalization.Text("PHÍM TẮT: <b>[SPACE]</b> HOẶC <b>[E]</b>", "SHORTCUT: <b>[SPACE]</b> OR <b>[E]</b>");
+                if (bay.Find("StatusPod/PodTitle")?.TryGetComponent(out TextMeshProUGUI st) == true)
+                    st.text = TheLastSignal.Core.GameLocalization.Text("NHẬT KÝ HIỆU CHUẨN", "CALIBRATION LOG");
+            }
+        }
+
         public void EnsureUpgradedVisuals()
         {
             if (rootPanel != null)
@@ -693,7 +751,7 @@ namespace TheLastSignal.UI.Tasks
                 Canvas panelCanvas = rootPanel.GetComponent<Canvas>();
                 if (panelCanvas == null) panelCanvas = rootPanel.AddComponent<Canvas>();
                 panelCanvas.overrideSorting = true;
-                panelCanvas.sortingOrder = 1000;
+                panelCanvas.sortingOrder = 150;
 
                 if (rootPanel.GetComponent<GraphicRaycaster>() == null)
                 {
@@ -771,7 +829,7 @@ namespace TheLastSignal.UI.Tasks
             // Enforce top-level canvas sorting order so 2D world sprites can never draw over UI
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();
@@ -822,10 +880,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            headerTxt.text = "POWER SURGE CALIBRATOR // PULSE ALIGNMENT";
+            headerTxt.text = TheLastSignal.Core.GameLocalization.Text("CÂN BẰNG XUNG ĐIỆN", "POWER SURGE CALIBRATOR");
             headerTxt.fontSize = 20;
             headerTxt.alignment = TextAlignmentOptions.Center;
             headerTxt.fontStyle = FontStyles.Bold;
+            headerTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            headerTxt.enableAutoSizing = true;
+            headerTxt.fontSizeMin = 12f;
+            headerTxt.fontSizeMax = 20f;
             headerTxt.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtitle
@@ -838,7 +900,7 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instTxt = instGo.GetComponent<TextMeshProUGUI>();
-            instTxt.text = "Press [SPACE] or Click [LOCK] when needle is in the Green Safe Zone";
+            instTxt.text = TheLastSignal.Core.GameLocalization.Text("Bấm [SPACE] hoặc Nhấn [KHÓA XUNG] khi kim đi vào Vùng Xanh An Toàn", "Press [SPACE] or Click [LOCK PULSE] when needle is in the Green Safe Zone");
             instTxt.fontSize = 15;
             instTxt.alignment = TextAlignmentOptions.Center;
             instTxt.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -890,7 +952,7 @@ namespace TheLastSignal.UI.Tasks
             chHeadRect.anchoredPosition = new Vector2(0, 114);
             chHeadRect.sizeDelta = new Vector2(500, 22);
             TextMeshProUGUI chHeadTxt = chHeadGo.GetComponent<TextMeshProUGUI>();
-            chHeadTxt.text = "CALIBRATION WAVEGUIDE // PULSE RESONANCE TRACK";
+            chHeadTxt.text = TheLastSignal.Core.GameLocalization.Text("MẠCH ĐỒNG BỘ XUNG", "PULSE RESONANCE TRACK");
             chHeadTxt.fontSize = 12;
             chHeadTxt.fontStyle = FontStyles.Bold;
             chHeadTxt.alignment = TextAlignmentOptions.Center;
@@ -933,11 +995,11 @@ namespace TheLastSignal.UI.Tasks
             GameObject safeLbl = new GameObject("SafeLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
             safeLbl.transform.SetParent(safeGo.transform, false);
             RectTransform slr = safeLbl.GetComponent<RectTransform>();
-            slr.anchoredPosition = new Vector2(0, 32);
-            slr.sizeDelta = new Vector2(150, 16);
+            slr.anchoredPosition = new Vector2(0, 50);
+            slr.sizeDelta = new Vector2(160, 18);
             TextMeshProUGUI slt = safeLbl.GetComponent<TextMeshProUGUI>();
-            slt.text = "[SAFE ZONE]";
-            slt.fontSize = 10;
+            slt.text = TheLastSignal.Core.GameLocalization.Text("[VÙNG AN TOÀN]", "[SAFE ZONE]");
+            slt.fontSize = 11.5f;
             slt.fontStyle = FontStyles.Bold;
             slt.alignment = TextAlignmentOptions.Center;
             slt.color = new Color(0f, 1f, 0.5f, 0.75f);
@@ -987,7 +1049,7 @@ namespace TheLastSignal.UI.Tasks
 
             // --- POD 1: CYCLE PROGRESS (LEFT) ---
             GameObject progPod = CreatePod(bayBox.transform, "ProgressPod", new Vector2(-280, 0), new Vector2(260, 165));
-            CreatePodTitle(progPod.transform, "CALIBRATION PROGRESS", new Color(0f, 0.90f, 1f, 1f));
+            CreatePodTitle(progPod.transform, TheLastSignal.Core.GameLocalization.Text("TIẾN ĐỘ HIỆU CHUẨN", "CALIBRATION PROGRESS"), new Color(0f, 0.90f, 1f, 1f));
 
             // 3 Progress LEDs
             Image[] leds = new Image[3];
@@ -1028,7 +1090,7 @@ namespace TheLastSignal.UI.Tasks
             stgr.anchoredPosition = new Vector2(0, -10);
             stgr.sizeDelta = new Vector2(230, 24);
             TextMeshProUGUI stgt = stgGo.GetComponent<TextMeshProUGUI>();
-            stgt.text = "CYCLE: <b>1 / 3</b>";
+            stgt.text = TheLastSignal.Core.GameLocalization.Text("CHU KỲ: <b>1 / 3</b>", "CYCLE: <b>1 / 3</b>");
             stgt.fontSize = 15;
             stgt.alignment = TextAlignmentOptions.Center;
             stgt.color = new Color(0.85f, 0.95f, 1f, 1f);
@@ -1040,7 +1102,7 @@ namespace TheLastSignal.UI.Tasks
             effr.anchoredPosition = new Vector2(0, -42);
             effr.sizeDelta = new Vector2(230, 20);
             TextMeshProUGUI efft = effGo.GetComponent<TextMeshProUGUI>();
-            efft.text = "GRID SYNC: 0%";
+            efft.text = TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ LƯỚI: 0%", "GRID SYNC: 0%");
             efft.fontSize = 12;
             efft.fontStyle = FontStyles.Bold;
             efft.alignment = TextAlignmentOptions.Center;
@@ -1048,7 +1110,7 @@ namespace TheLastSignal.UI.Tasks
 
             // --- POD 2: GIANT TACTILE BUTTON (CENTER) ---
             GameObject btnPod = CreatePod(bayBox.transform, "ActionPod", new Vector2(0, 0), new Vector2(270, 165));
-            CreatePodTitle(btnPod.transform, "TRIGGER PULSE LATCH", new Color(1f, 0.75f, 0.20f, 1f));
+            CreatePodTitle(btnPod.transform, TheLastSignal.Core.GameLocalization.Text("KÍCH HOẠT CHỐT XUNG", "TRIGGER PULSE LATCH"), new Color(1f, 0.75f, 0.20f, 1f));
 
             // Giant Calibrate Button
             GameObject calibGo = new GameObject("CalibrateButton", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -1074,7 +1136,7 @@ namespace TheLastSignal.UI.Tasks
             cbtr.offsetMin = Vector2.zero;
             cbtr.offsetMax = Vector2.zero;
             TextMeshProUGUI cbtt = cbTextGo.GetComponent<TextMeshProUGUI>();
-            cbtt.text = "[ LOCK PULSE ]";
+            cbtt.text = TheLastSignal.Core.GameLocalization.Text("[ KHÓA XUNG ]", "[ LOCK PULSE ]");
             cbtt.fontSize = 17;
             cbtt.fontStyle = FontStyles.Bold;
             cbtt.alignment = TextAlignmentOptions.Center;
@@ -1088,7 +1150,7 @@ namespace TheLastSignal.UI.Tasks
             htr.anchoredPosition = new Vector2(0, -42);
             htr.sizeDelta = new Vector2(240, 20);
             TextMeshProUGUI htt = hintGo.GetComponent<TextMeshProUGUI>();
-            htt.text = "SHORTCUT: <b>[SPACE]</b> OR <b>[E]</b>";
+            htt.text = TheLastSignal.Core.GameLocalization.Text("PHÍM TẮT: <b>[SPACE]</b> HOẶC <b>[E]</b>", "SHORTCUT: <b>[SPACE]</b> OR <b>[E]</b>");
             htt.fontSize = 12;
             htt.fontStyle = FontStyles.Bold;
             htt.alignment = TextAlignmentOptions.Center;
@@ -1096,7 +1158,7 @@ namespace TheLastSignal.UI.Tasks
 
             // --- POD 3: SYSTEM FEEDBACK & LOG (RIGHT) ---
             GameObject statPod = CreatePod(bayBox.transform, "StatusPod", new Vector2(280, 0), new Vector2(260, 165));
-            CreatePodTitle(statPod.transform, "CALIBRATION LOG", new Color(0.6f, 0.8f, 0.95f, 1f));
+            CreatePodTitle(statPod.transform, TheLastSignal.Core.GameLocalization.Text("NHẬT KÝ HIỆU CHUẨN", "CALIBRATION LOG"), new Color(0.6f, 0.8f, 0.95f, 1f));
 
             // Status Display Box
             GameObject sBox = new GameObject("StatusBox", typeof(RectTransform), typeof(Image));
@@ -1119,7 +1181,7 @@ namespace TheLastSignal.UI.Tasks
             str.offsetMin = new Vector2(8, 8);
             str.offsetMax = new Vector2(-8, -8);
             TextMeshProUGUI stt = statTxtGo.GetComponent<TextMeshProUGUI>();
-            stt.text = "AWAITING TIMED INPUT...";
+            stt.text = TheLastSignal.Core.GameLocalization.Text("ĐANG CHỜ NHẤN ĐÚNG NHỊP...", "AWAITING TIMED INPUT...");
             stt.fontSize = 11;
             stt.fontStyle = FontStyles.Bold;
             stt.alignment = TextAlignmentOptions.Center;
@@ -1131,6 +1193,7 @@ namespace TheLastSignal.UI.Tasks
                              trackRect, safeRect, safeImg, bullRect,
                              nRect, needleImg, calibBtn, stgt, stt, efft, leds);
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             return taskUI;
         }
 
@@ -1214,11 +1277,11 @@ namespace TheLastSignal.UI.Tasks
                 GameObject lblGo = new GameObject($"TickLbl_{labels[i]}", typeof(RectTransform), typeof(TextMeshProUGUI));
                 lblGo.transform.SetParent(parent, false);
                 RectTransform lr = lblGo.GetComponent<RectTransform>();
-                lr.anchoredPosition = new Vector2(x, -34);
-                lr.sizeDelta = new Vector2(50, 16);
+                lr.anchoredPosition = new Vector2(x, -44);
+                lr.sizeDelta = new Vector2(60, 18);
                 TextMeshProUGUI lt = lblGo.GetComponent<TextMeshProUGUI>();
                 lt.text = labels[i];
-                lt.fontSize = 9;
+                lt.fontSize = 11;
                 lt.alignment = TextAlignmentOptions.Center;
                 lt.color = new Color(0.35f, 0.55f, 0.70f, 0.50f);
                 lt.raycastTarget = false;

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using TheLastSignal.Core.Bootstrap;
 
@@ -13,6 +14,14 @@ namespace TheLastSignal.Systems.Lighting
     /// </summary>
     public class GameplayLightSource : MonoBehaviour
     {
+        private static readonly List<GameplayLightSource> activeSources = new List<GameplayLightSource>();
+        public static IReadOnlyList<GameplayLightSource> ActiveSources => activeSources;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetRegistry()
+        {
+            activeSources.Clear();
+        }
         [Header("Shape")]
         [SerializeField] private GameplayLightType type = GameplayLightType.Zone;
         [Tooltip("Zone only: the trigger bounds LightingController tests with OverlapPoint. " +
@@ -63,6 +72,24 @@ namespace TheLastSignal.Systems.Lighting
             {
                 Light2DStripper.StripVisuals(gameObject);
             }
+        }
+
+        private void OnEnable()
+        {
+            if (!activeSources.Contains(this))
+            {
+                activeSources.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            activeSources.Remove(this);
+        }
+
+        private void OnDestroy()
+        {
+            activeSources.Remove(this);
         }
 
         /// <summary>Server-only. Turns this source on/off (e.g. a repair-station zone, or a flashlight).</summary>

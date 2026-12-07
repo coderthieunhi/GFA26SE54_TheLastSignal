@@ -1,5 +1,7 @@
 using UnityEngine;
 using TMPro;
+using TheLastSignal.Core;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.UI
@@ -22,30 +24,106 @@ namespace TheLastSignal.UI
         {
             if (localPlayer == null)
             {
-                localPlayer = FindAnyObjectByType<PlayerController>();
+                localPlayer = PlayerController.Local ?? FindAnyObjectByType<PlayerController>();
             }
+
+            if (promptText != null)
+            {
+                TMP_FontAsset sharedFont = HUDManager.GetSharedVietnameseFont();
+                if (sharedFont != null)
+                {
+                    promptText.font = sharedFont;
+                }
+                promptText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                promptText.enableAutoSizing = true;
+                promptText.fontSizeMin = 11f;
+                promptText.fontSizeMax = 15f;
+                promptText.raycastTarget = false;
+            }
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
 
             if (promptContainer != null)
             {
+                if (promptContainer.TryGetComponent(out RectTransform promptRt))
+                {
+                    promptRt.sizeDelta = new Vector2(Mathf.Max(580f, promptRt.sizeDelta.x), Mathf.Max(46f, promptRt.sizeDelta.y));
+                }
+                if (promptContainer.TryGetComponent(out UnityEngine.UI.Image bgImg))
+                {
+                    bgImg.raycastTarget = false;
+                }
                 promptContainer.SetActive(false);
             }
         }
 
         private void Update()
         {
-            if (localPlayer == null || promptText == null) return;
+            if (PlayerController.Local != null && localPlayer != PlayerController.Local)
+            {
+                localPlayer = PlayerController.Local;
+            }
+            else if (localPlayer == null)
+            {
+                localPlayer = FindAnyObjectByType<PlayerController>();
+            }
+
+            if (promptText == null) return;
+
+            bool blockedByOverlay =
+                localPlayer == null ||
+                RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                SurvivorChatUI.IsTyping ||
+                DroneController.IsLocalOperatorFlying ||
+                (PlayerHealth.Local != null && !PlayerHealth.Local.IsAlive) ||
+                !localPlayer.ControlEnabled ||
+                localPlayer.IsMovementLocked ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying);
+
+            if (blockedByOverlay)
+            {
+                if (promptContainer != null && promptContainer.activeSelf)
+                {
+                    promptContainer.SetActive(false);
+                }
+                return;
+            }
 
             var hit = localPlayer.CurrentInteractable;
             if (hit != null)
             {
                 string prompt = null;
 
-                if (hit.TryGetComponent(out TheLastSignal.Core.Interaction.IInteractable interactable) ||
-                    hit.GetComponentInParent<TheLastSignal.Core.Interaction.IInteractable>() is { } parent && (interactable = parent) != null)
+                var taskLoc = hit.GetComponent<TheLastSignal.Entities.Environment.TaskLocation>()
+                    ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.TaskLocation>();
+                if (taskLoc != null && taskLoc.CanInteract(localPlayer))
                 {
-                    if (interactable.CanInteract(localPlayer))
+                    prompt = taskLoc.InteractionPrompt;
+                }
+                else
+                {
+                    var interactables = hit.GetComponentsInParent<TheLastSignal.Core.Interaction.IInteractable>();
+                    for (int i = 0; i < interactables.Length; i++)
                     {
-                        prompt = interactable.InteractionPrompt;
+                        if (interactables[i] != null && interactables[i].CanInteract(localPlayer))
+                        {
+                            prompt = interactables[i].InteractionPrompt;
+                            break;
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(prompt) && !localPlayer.IsMonster && GameManager.Instance != null && GameManager.Instance.CurrentState == GameSessionState.Gameplay)
+                    {
+                        var reactor = hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>()
+                            ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor;
+                        if (reactor != null && !reactor.IsActivated && GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+                        {
+                            prompt = TheLastSignal.Core.GameLocalization.Text(
+                                $"Lò Phản Ứng Đang Khóa (Cần sửa {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} trạm)",
+                                $"Reactor Core Locked (Repair {GameManager.Instance.RepairedMachinesCount}/{GameManager.Instance.RequiredRepairs} stations)");
+                        }
                     }
                 }
 

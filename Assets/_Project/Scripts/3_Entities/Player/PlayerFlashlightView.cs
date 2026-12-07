@@ -34,7 +34,28 @@ namespace TheLastSignal.Entities.Player
             {
                 Light2DStripper.StripVisuals(gameObject);
                 enabled = false;
+                return;
             }
+
+            SyncLight2DWithConfig();
+        }
+
+        private void SyncLight2DWithConfig()
+        {
+            if (light2D == null) return;
+
+            float range = (flashlight != null && flashlight.Config != null) ? flashlight.Config.Range : 6.0f;
+            float angle = (flashlight != null && flashlight.Config != null) ? flashlight.Config.ConeAngleDegrees : 40.0f;
+
+            light2D.lightType = Light2D.LightType.Point;
+            light2D.pointLightOuterRadius = range + 0.4f;
+            light2D.pointLightInnerRadius = 0.45f;
+            light2D.pointLightOuterAngle = angle + 2.0f;
+            light2D.pointLightInnerAngle = Mathf.Max(14f, angle * 0.55f);
+            light2D.intensity = Mathf.Max(light2D.intensity, 1.65f);
+            light2D.falloffIntensity = 0.45f;
+            light2D.shadowsEnabled = true;
+            light2D.shadowIntensity = 0.80f;
         }
 
         private void OnEnable()
@@ -67,7 +88,8 @@ namespace TheLastSignal.Entities.Player
 
         private void HandleAimChanged(float degrees)
         {
-            transform.rotation = Quaternion.Euler(0f, 0f, degrees);
+            // URP 2D Point/Spot Light faces +Y at 0 deg rotation, while math aim angle 0 deg is +X
+            transform.rotation = Quaternion.Euler(0f, 0f, degrees - 90f);
         }
     }
 }

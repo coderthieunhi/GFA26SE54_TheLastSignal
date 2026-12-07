@@ -1,7 +1,11 @@
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
+using TheLastSignal.Entities.Drone;
 using TheLastSignal.Systems.Lighting;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Player
 {
@@ -25,6 +29,24 @@ namespace TheLastSignal.Entities.Player
 
         [Header("Config")]
         [SerializeField] private FlashlightConfigSO config;
+        private FlashlightConfigSO runtimeConfigClone;
+
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            if (runtimeConfigClone == null)
+            {
+                runtimeConfigClone = config != null
+                    ? Instantiate(config)
+                    : ScriptableObject.CreateInstance<FlashlightConfigSO>();
+                config = runtimeConfigClone;
+            }
+            runtimeConfigClone.ApplyRuntimeValues(cfg);
+            if (coneSource != null)
+            {
+                coneSource.ConfigureCone(config.Range, config.ConeAngleDegrees);
+            }
+        }
 
         [Header("Cone Source (child GameObject so its visuals strip independently of the player sprite)")]
         [SerializeField] private GameplayLightSource coneSource;
@@ -43,6 +65,7 @@ namespace TheLastSignal.Entities.Player
         // Offline fallback (no NetworkManager at all — Epic 1 single-player/solo practice).
         private bool offlineOn = true;
 
+        public FlashlightConfigSO Config => config;
         public bool IsOn => IsNetworkSessionActive && IsSpawned ? flashlightOn.Value : offlineOn;
         public float AimAngleDegrees => IsNetworkSessionActive && IsSpawned ? aimAngleDegrees.Value : lastSentAngle;
 
@@ -76,14 +99,18 @@ namespace TheLastSignal.Entities.Player
             flashlightOn.OnValueChanged += HandleOnChanged;
             aimAngleDegrees.OnValueChanged += HandleAimChanged;
 
+            bool isMonsterRole = playerController != null && playerController.IsMonster;
+
             if (IsServer)
             {
-                flashlightOn.Value = true;
-                if (coneSource != null)
-                {
-                    coneSource.SetOwnerId(OwnerClientId.ToString());
-                    coneSource.ServerSetEnabled(true);
-                }
+                flashlightOn.Value = !isMonsterRole;
+            }
+
+            if (coneSource != null)
+            {
+                coneSource.SetOwnerId(OwnerClientId.ToString());
+                coneSource.ServerSetEnabled(!isMonsterRole && flashlightOn.Value);
+                coneSource.ServerSetAimAngle(aimAngleDegrees.Value);
             }
 
             OnFlashlightToggled?.Invoke(IsOn);
@@ -101,28 +128,65 @@ namespace TheLastSignal.Entities.Player
         {
             if (!IsNetworkSessionActive && coneSource != null && config != null)
             {
+                bool isMonsterRole = playerController != null && playerController.IsMonster;
+                if (isMonsterRole) offlineOn = false;
                 coneSource.SetOwnerId("offline");
                 coneSource.ServerSetEnabled(offlineOn);
+                OnFlashlightToggled?.Invoke(offlineOn);
             }
         }
 
         private void Update()
         {
+            if (playerController != null && playerController.IsMonster)
+            {
+                if (offlineOn || (coneSource != null && coneSource.IsEnabled))
+                {
+                    offlineOn = false;
+                    coneSource?.ServerSetEnabled(false);
+                    OnFlashlightToggled?.Invoke(false);
+                }
+                if (IsNetworkSessionActive && IsSpawned && IsServer && flashlightOn.Value)
+                {
+                    flashlightOn.Value = false;
+                }
+                return;
+            }
+
             bool isLocalOwner = (IsNetworkSessionActive && IsSpawned) ? IsOwner : !IsNetworkSessionActive;
-            if (!isLocalOwner)
+            if (!isLocalOwner ||
+                RoomLobbyUI.IsLobbyVisible ||
+                PauseMenuUI.IsPaused ||
+                HUDManager.IsEndMatchVisible ||
+                HUDManager.IsAnyGameplayModalOpen ||
+                DroneController.IsLocalOperatorFlying ||
+                (GameManager.Instance != null && !GameManager.Instance.IsPlaying))
+            {
+                return;
+            }
+
+            if (TryGetComponent(out PlayerHealth health) && health.IsDead)
             {
                 return;
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.fKey.wasPressedThisFrame)
+            if (!SurvivorChatUI.IsTyping && keyboard != null && keyboard.fKey.wasPressedThisFrame)
             {
                 RequestToggle();
             }
 
-            // Rate-limited, quantized aim reporting (design: ~10-15 Hz max, only when changed).
+            // Smooth local visual aim for owning player every frame
+            float rawAngle = MouseAimAngle();
+            OnAimChanged?.Invoke(rawAngle);
+            if (!IsNetworkSessionActive && coneSource != null)
+            {
+                coneSource.ServerSetAimAngle(rawAngle);
+            }
+
+            // Rate-limited, quantized network sync (~10-15 Hz max, only when changed).
             sendCooldownRemaining -= Time.deltaTime;
-            float currentAngle = QuantizeAngle(MouseAimAngle());
+            float currentAngle = QuantizeAngle(rawAngle);
             if (sendCooldownRemaining <= 0f && !Mathf.Approximately(currentAngle, lastSentAngle))
             {
                 lastSentAngle = currentAngle;
@@ -182,6 +246,23 @@ namespace TheLastSignal.Entities.Player
             return Mathf.Round(degrees / step) * step;
         }
 
+        public void ServerForceSetEnabled(bool enabled)
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (IsServer && IsSpawned)
+                {
+                    flashlightOn.Value = enabled;
+                }
+            }
+            else
+            {
+                offlineOn = enabled;
+                coneSource?.ServerSetEnabled(offlineOn);
+                OnFlashlightToggled?.Invoke(offlineOn);
+            }
+        }
+
         public void RequestToggle()
         {
             if (IsNetworkSessionActive)
@@ -193,6 +274,7 @@ namespace TheLastSignal.Entities.Player
                 offlineOn = !offlineOn;
                 coneSource?.ServerSetEnabled(offlineOn);
                 OnFlashlightToggled?.Invoke(offlineOn);
+                PlayFlashlightClick(offlineOn);
             }
         }
 
@@ -214,33 +296,61 @@ namespace TheLastSignal.Entities.Player
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void RequestToggleRpc()
         {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (playerController != null && playerController.IsMonster) return;
+            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
             flashlightOn.Value = !flashlightOn.Value;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         private void RequestAimRpc(float degrees)
         {
+            if (float.IsNaN(degrees) || float.IsInfinity(degrees)) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (playerController != null && playerController.IsMonster) return;
+            if (TryGetComponent(out PlayerHealth health) && !health.IsAlive) return;
             aimAngleDegrees.Value = QuantizeAngle(degrees);
         }
 
         private void HandleOnChanged(bool previous, bool current)
         {
-            if (IsServer && coneSource != null)
+            if (coneSource != null)
             {
                 coneSource.ServerSetEnabled(current);
             }
 
             OnFlashlightToggled?.Invoke(current);
+
+            if (previous != current && (playerController == null || !playerController.IsMonster))
+            {
+                PlayFlashlightClick(current);
+            }
+        }
+
+        private void PlayFlashlightClick(bool isOn)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            bool isLocal = !IsNetworkSessionActive || IsOwner;
+            if (!isLocal && PlayerController.Local != null)
+            {
+                float sqrDist = ((Vector2)PlayerController.Local.transform.position - (Vector2)transform.position).sqrMagnitude;
+                if (sqrDist > 12f * 12f) return;
+            }
+            GameAudioDirector.PlayFlashlightSwitch(isOn);
         }
 
         private void HandleAimChanged(float previous, float current)
         {
-            if (IsServer && coneSource != null)
+            if (coneSource != null)
             {
                 coneSource.ServerSetAimAngle(current);
             }
 
-            OnAimChanged?.Invoke(current);
+            // Local owner already receives smooth per-frame MouseAimAngle() in Update()
+            if (!IsNetworkSessionActive || !IsOwner)
+            {
+                OnAimChanged?.Invoke(current);
+            }
         }
     }
 }

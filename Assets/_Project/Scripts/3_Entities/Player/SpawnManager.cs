@@ -29,11 +29,38 @@ namespace TheLastSignal.Entities.Player
             RefreshSpawnPoints();
         }
 
+        private void OnDestroy()
+        {
+            if (instance == this)
+            {
+                instance = null;
+            }
+        }
+
         private void Start()
         {
+            if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+            {
+                return;
+            }
             if (autoPositionLocalPlayer)
             {
                 PositionLocalPlayerAtSpawn();
+            }
+        }
+
+        public void ResetSpawnOccupancy()
+        {
+            if (spawnPoints == null || spawnPoints.Count == 0)
+            {
+                RefreshSpawnPoints();
+            }
+            for (int i = 0; i < spawnPoints.Count; i++)
+            {
+                if (spawnPoints[i] != null)
+                {
+                    spawnPoints[i].IsOccupied = false;
+                }
             }
         }
 
@@ -86,7 +113,7 @@ namespace TheLastSignal.Entities.Player
 
             foreach (var sp in spawnPoints)
             {
-                if (!sp.IsOccupied)
+                if (sp != null && !sp.IsOccupied)
                 {
                     sp.IsOccupied = true;
                     return sp;
@@ -101,8 +128,9 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public void PositionLocalPlayerAtSpawn()
         {
-            GameObject playerGo = GameObject.Find("Player");
-            if (playerGo != null)
+            PlayerController pc = PlayerController.Local ?? FindAnyObjectByType<PlayerController>(FindObjectsInactive.Exclude);
+            GameObject playerGo = pc != null ? pc.gameObject : GameObject.Find("Player");
+            if (playerGo != null && playerGo.activeInHierarchy)
             {
                 SpawnPoint p1 = GetSpawnPoint(0);
                 if (p1 != null)

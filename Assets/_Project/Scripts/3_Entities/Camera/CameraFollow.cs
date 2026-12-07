@@ -17,6 +17,18 @@ namespace TheLastSignal.Entities.Camera
         [Header("Follow")]
         [SerializeField] private float smoothTime = 0.12f;
 
+        [Header("Zoom & Tactical FOV")]
+        [SerializeField] private float defaultOrthoSize = 5.0f;
+        private float targetOrthoSize = 5.0f;
+        private float zoomVelocity = 0f;
+        [SerializeField] private float zoomSmoothTime = 0.35f;
+
+        [Header("Lookahead Offset")]
+        private Vector2 targetOffset = Vector2.zero;
+        private Vector2 currentOffset = Vector2.zero;
+        private Vector2 offsetVelocity = Vector2.zero;
+        [SerializeField] private float offsetSmoothTime = 0.25f;
+
         [Header("Map Bounds")]
         [Tooltip("If true or if boundsTilemaps is empty, automatically includes all active Tilemaps across all rooms in the scene.")]
         [SerializeField] private bool autoIncludeAllTilemaps = true;
@@ -24,8 +36,16 @@ namespace TheLastSignal.Entities.Camera
         [Tooltip("Tilemap(s) whose combined bounds define the playable map. If autoIncludeAllTilemaps is false, only these tilemaps are used.")]
         [SerializeField] private Tilemap[] boundsTilemaps;
 
+        public static CameraFollow Instance { get; private set; }
+
+        [Header("Screen Shake")]
+        private Vector2 shakeOffset = Vector2.zero;
+        private float shakeRemaining = 0f;
+        private float shakeIntensity = 0f;
+
         private UnityEngine.Camera cam;
         private Transform target;
+        private Transform audioListenerProxy;
         private Vector3 velocity;
         private bool hasBounds;
         private Vector2 mapMin;
@@ -42,8 +62,29 @@ namespace TheLastSignal.Entities.Camera
                 return;
             }
 
+            Instance = this;
+
             cam = GetComponent<UnityEngine.Camera>();
+            if (cam != null)
+            {
+                defaultOrthoSize = cam.orthographicSize;
+                targetOrthoSize = defaultOrthoSize;
+            }
+            SetupPlanarAudioListenerProxy();
             ComputeMapBounds();
+        }
+
+        private void SetupPlanarAudioListenerProxy()
+        {
+            AudioListener camListener = GetComponent<AudioListener>();
+            if (camListener == null || !camListener.enabled) return;
+
+            camListener.enabled = false;
+            GameObject proxyGo = new GameObject("AudioListenerProxy");
+            proxyGo.transform.SetParent(transform, false);
+            proxyGo.transform.localPosition = new Vector3(0f, 0f, -transform.position.z);
+            audioListenerProxy = proxyGo.transform;
+            proxyGo.AddComponent<AudioListener>();
         }
 
         /// <summary>
@@ -53,6 +94,46 @@ namespace TheLastSignal.Entities.Camera
         public void SetTarget(Transform newTarget)
         {
             target = newTarget;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        /// <summary>
+        /// Triggers a screen shake impulse (duration seconds, magnitude units).
+        /// </summary>
+        public void TriggerShake(float duration = 0.15f, float magnitude = 0.15f)
+        {
+            shakeRemaining = duration;
+            shakeIntensity = magnitude;
+        }
+
+        public static void Shake(float duration = 0.15f, float magnitude = 0.15f)
+        {
+            if (Instance != null)
+            {
+                Instance.TriggerShake(duration, magnitude);
+            }
+        }
+
+        public void SetTargetOrthoSize(float newSize, float smooth = 0.35f)
+        {
+            targetOrthoSize = newSize;
+            zoomSmoothTime = smooth;
+        }
+
+        public void ResetOrthoSize(float smooth = 0.35f)
+        {
+            targetOrthoSize = defaultOrthoSize;
+            zoomSmoothTime = smooth;
+        }
+
+        public void SetLookaheadOffset(Vector2 offset, float smooth = 0.25f)
+        {
+            targetOffset = offset;
+            offsetSmoothTime = smooth;
         }
 
         private void ComputeMapBounds()
@@ -111,7 +192,22 @@ namespace TheLastSignal.Entities.Camera
                 return;
             }
 
-            Vector3 desired = new Vector3(target.position.x, target.position.y, transform.position.z);
+            // Screen Shake calculation
+            if (shakeRemaining > 0f)
+            {
+                shakeRemaining -= Time.deltaTime;
+                float progress = Mathf.Clamp01(shakeRemaining * 8f);
+                shakeOffset = UnityEngine.Random.insideUnitCircle * (shakeIntensity * progress);
+            }
+            else
+            {
+                shakeOffset = Vector2.zero;
+            }
+
+            // Smooth lookahead offset
+            currentOffset = Vector2.SmoothDamp(currentOffset, targetOffset, ref offsetVelocity, offsetSmoothTime);
+
+            Vector3 desired = new Vector3(target.position.x + currentOffset.x + shakeOffset.x, target.position.y + currentOffset.y + shakeOffset.y, transform.position.z);
             Vector3 smoothed = Vector3.SmoothDamp(transform.position, desired, ref velocity, smoothTime);
 
             if (hasBounds)
@@ -120,6 +216,10 @@ namespace TheLastSignal.Entities.Camera
             }
 
             transform.position = smoothed;
+            if (audioListenerProxy != null)
+            {
+                audioListenerProxy.localPosition = new Vector3(0f, 0f, -transform.position.z);
+            }
         }
 
         /// <summary>

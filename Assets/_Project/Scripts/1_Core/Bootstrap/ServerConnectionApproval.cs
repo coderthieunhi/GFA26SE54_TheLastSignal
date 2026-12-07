@@ -24,32 +24,48 @@ namespace TheLastSignal.Core.Bootstrap
         /// class needing to know anything about MatchResult itself.</summary>
         public readonly struct ApprovedPlayer
         {
+            public readonly ulong ClientId;
             public readonly string AccountId;
             public readonly string Role;
+            public readonly int SlotIndex;
 
-            public ApprovedPlayer(string accountId, string role)
+            public ApprovedPlayer(ulong clientId, string accountId, string role, int slotIndex)
             {
+                ClientId = clientId;
                 AccountId = accountId;
                 Role = role;
+                SlotIndex = slotIndex;
             }
         }
 
         private readonly NetworkManager networkManager;
         private readonly IBackendClient backendClient;
         private readonly int maxPlayers;
+        private readonly bool allowSharedToken;
 
         private readonly Dictionary<ulong, string> approvedTokensByClient = new Dictionary<ulong, string>();
         private readonly Dictionary<ulong, ApprovedPlayer> approvedPlayersByClient = new Dictionary<ulong, ApprovedPlayer>();
+        private readonly Dictionary<string, ApprovedPlayer> allRecordedPlayersByAccount = new Dictionary<string, ApprovedPlayer>();
         private readonly HashSet<string> tokensInUse = new HashSet<string>();
+        private readonly HashSet<string> tokensPending = new HashSet<string>();
+        private readonly HashSet<ulong> pendingClients = new HashSet<ulong>();
+        private readonly HashSet<ulong> disconnectedWhilePending = new HashSet<ulong>();
 
-        /// <summary>Currently-connected approved players, for building a match result's player list.</summary>
+        /// <summary>Currently-connected approved players.</summary>
         public IReadOnlyCollection<ApprovedPlayer> ApprovedPlayers => approvedPlayersByClient.Values;
 
-        public ServerConnectionApproval(NetworkManager networkManager, IBackendClient backendClient, int maxPlayers)
+        /// <summary>All approved players ever admitted during this match (survives disconnect for result reporting).</summary>
+        public IReadOnlyCollection<ApprovedPlayer> AllRecordedPlayers => allRecordedPlayersByAccount.Values;
+
+        /// <summary>Currently-connected approved players keyed by Netcode ClientId.</summary>
+        public IReadOnlyDictionary<ulong, ApprovedPlayer> ApprovedPlayersByClient => approvedPlayersByClient;
+
+        public ServerConnectionApproval(NetworkManager networkManager, IBackendClient backendClient, int maxPlayers, bool allowSharedToken = false)
         {
             this.networkManager = networkManager;
             this.backendClient = backendClient;
             this.maxPlayers = maxPlayers;
+            this.allowSharedToken = allowSharedToken;
         }
 
         /// <summary>Wires this instance as the server's ConnectionApprovalCallback. Call before StartServer().</summary>
@@ -57,7 +73,23 @@ namespace TheLastSignal.Core.Bootstrap
         {
             networkManager.NetworkConfig.ConnectionApproval = true;
             networkManager.ConnectionApprovalCallback = HandleApproval;
+            networkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
             networkManager.OnClientDisconnectCallback += HandleClientDisconnected;
+        }
+
+        public void Detach()
+        {
+            if (networkManager == null) return;
+            if (networkManager.ConnectionApprovalCallback == HandleApproval)
+            {
+                networkManager.ConnectionApprovalCallback = null;
+            }
+            networkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
+        }
+
+        public bool TryGetApprovedPlayer(ulong clientId, out ApprovedPlayer approved)
+        {
+            return approvedPlayersByClient.TryGetValue(clientId, out approved);
         }
 
         private void HandleApproval(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
@@ -82,56 +114,95 @@ namespace TheLastSignal.Core.Bootstrap
                 return;
             }
 
-            JoinTokenValidationResult result;
-            try
-            {
-                result = await backendClient.ValidateTokenAsync(token, clientId);
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"[ServerConnectionApproval] ValidateTokenAsync threw ({ex.GetType().Name}) for client {clientId}; failing closed.");
-                result = JoinTokenValidationResult.Reject(JoinTokenRejectReason.BackendUnreachable);
-            }
-
-            if (!result.Approved)
-            {
-                Reject(response, clientId, $"Join token rejected: {result.Reason}.");
-                return;
-            }
-
-            if (tokensInUse.Contains(token))
+            if (!allowSharedToken && !string.IsNullOrEmpty(token) && (tokensInUse.Contains(token) || tokensPending.Contains(token)))
             {
                 Reject(response, clientId, "Join token is already in use by another connection.");
                 return;
             }
 
-            // Re-check post-await: another in-flight approval may have filled the last slot while this
-            // one was waiting on the backend.
-            if (approvedTokensByClient.Count >= maxPlayers)
+            pendingClients.Add(clientId);
+            disconnectedWhilePending.Remove(clientId);
+            bool reservedPendingToken = !allowSharedToken && !string.IsNullOrEmpty(token) && tokensPending.Add(token);
+
+            try
             {
-                Reject(response, clientId, "Match is full.");
-                return;
+                JoinTokenValidationResult result;
+                try
+                {
+                    result = await backendClient.ValidateTokenAsync(token, clientId);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"[ServerConnectionApproval] ValidateTokenAsync threw ({ex.GetType().Name}) for client {clientId}; failing closed.");
+                    result = JoinTokenValidationResult.Reject(JoinTokenRejectReason.BackendUnreachable);
+                }
+
+                if (disconnectedWhilePending.Remove(clientId))
+                {
+                    Reject(response, clientId, "Client disconnected during approval.");
+                    return;
+                }
+
+                if (!result.Approved)
+                {
+                    Reject(response, clientId, $"Join token rejected: {result.Reason}.");
+                    return;
+                }
+
+                if (!allowSharedToken && tokensInUse.Contains(token))
+                {
+                    Reject(response, clientId, "Join token is already in use by another connection.");
+                    return;
+                }
+
+                // Re-check post-await: another in-flight approval may have filled the last slot while this
+                // one was waiting on the backend.
+                if (approvedTokensByClient.Count >= maxPlayers)
+                {
+                    Reject(response, clientId, "Match is full.");
+                    return;
+                }
+
+                approvedTokensByClient[clientId] = token;
+                var approvedPlayer = new ApprovedPlayer(clientId, result.AccountId, result.Role, result.SlotIndex);
+                approvedPlayersByClient[clientId] = approvedPlayer;
+                string accountKey = !string.IsNullOrEmpty(result.AccountId) ? result.AccountId : $"client-{clientId}";
+                allRecordedPlayersByAccount[accountKey] = approvedPlayer;
+                if (!allowSharedToken && !string.IsNullOrEmpty(token))
+                {
+                    tokensInUse.Add(token);
+                }
+
+                Debug.Log($"[ServerConnectionApproval] Approved client {clientId}: account={result.AccountId}, " +
+                          $"role={result.Role}, slot={result.SlotIndex}.");
+
+                response.Approved = true;
+                response.CreatePlayerObject = true;
+                response.Pending = false;
             }
-
-            approvedTokensByClient[clientId] = token;
-            approvedPlayersByClient[clientId] = new ApprovedPlayer(result.AccountId, result.Role);
-            tokensInUse.Add(token);
-
-            Debug.Log($"[ServerConnectionApproval] Approved client {clientId}: account={result.AccountId}, " +
-                      $"role={result.Role}, slot={result.SlotIndex}.");
-
-            // Position/Rotation deliberately left null: PlayerController.OnNetworkSpawn() already resolves
-            // its own spawn point from OwnerClientId (Story 3.1-3.4), identically for every transport.
-            response.Approved = true;
-            response.CreatePlayerObject = true;
-            response.Pending = false;
+            finally
+            {
+                pendingClients.Remove(clientId);
+                if (reservedPendingToken)
+                {
+                    tokensPending.Remove(token);
+                }
+            }
         }
 
         private void HandleClientDisconnected(ulong clientId)
         {
+            if (pendingClients.Contains(clientId))
+            {
+                disconnectedWhilePending.Add(clientId);
+            }
+
             if (approvedTokensByClient.TryGetValue(clientId, out string token))
             {
-                tokensInUse.Remove(token);
+                if (!allowSharedToken)
+                {
+                    tokensInUse.Remove(token);
+                }
                 approvedTokensByClient.Remove(clientId);
             }
 

@@ -10,9 +10,13 @@ using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Entities;
+using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
+using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems;
 using TheLastSignal.Systems.Lighting;
+using TheLastSignal.Systems.Monster;
 using TheLastSignal.Systems.Objectives;
 using TheLastSignal.Systems.Sanity;
 
@@ -27,10 +31,13 @@ namespace TheLastSignal.Core
     public class GameManager : MonoBehaviour
     {
         public static GameManager Instance { get; private set; }
+        public static SurvivorRole? PreferredSoloRole { get; set; } = null;
+        public static SoloDifficulty SelectedSoloDifficulty { get; set; } = SoloDifficulty.Normal;
 
         [Header("Session")]
         [SerializeField] private bool startSessionOnPlay = true;
-        [SerializeField] private float evacuationDuration = 45f;
+        [SerializeField] private float evacuationDuration = 70f;
+        [SerializeField] private int requiredRepairs = 6;
         [SerializeField] private PlayerSpawner playerSpawner;
 
         [Header("Events")]
@@ -42,6 +49,11 @@ namespace TheLastSignal.Core
         [Header("Epic 5: Lighting & Sanity")]
         [SerializeField] private LightingConfigSO lightingConfig;
         [SerializeField] private SanityConfigSO sanityConfig;
+
+        [Header("Solo AI The Shade")]
+        [SerializeField] private MonsterConfigSO monsterConfig;
+        [SerializeField] private bool enableSoloAIShade = true;
+        [SerializeField] private Vector2 soloShadeSpawnPosition = new Vector2(0f, -18.5f);
 
         /// <summary>Lifecycle of the Unity Gaming Services bring-up (Story 3.1).</summary>
         public enum ServicesStatus
@@ -58,6 +70,26 @@ namespace TheLastSignal.Core
         private SanitySystem sanitySystem;
         private IGameSystem[] activeSystems = System.Array.Empty<IGameSystem>();
         private ServicesStatus servicesStatus = ServicesStatus.Uninitialized;
+        private ShadeAIController soloAiShade;
+        private SanityConfigSO runtimeSanityConfigClone;
+        private string lastFailureReason = string.Empty;
+
+        public void ApplyRuntimeBalanceConfig(GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            requiredRepairs = Mathf.Max(1, cfg.requiredRepairs);
+            evacuationDuration = Mathf.Max(10f, cfg.evacuationDurationSec);
+            enableSoloAIShade = cfg.enableSoloAiShade;
+
+            if (runtimeSanityConfigClone == null)
+            {
+                runtimeSanityConfigClone = sanityConfig != null
+                    ? Instantiate(sanityConfig)
+                    : ScriptableObject.CreateInstance<SanityConfigSO>();
+                sanityConfig = runtimeSanityConfigClone;
+            }
+            runtimeSanityConfigClone.ApplyRuntimeValues(cfg);
+        }
 
         // TLS-E03-S02/S03: DedicatedServer-only state. Null in LegacyClientHost/Client modes.
         private IBackendClient currentBackendClient;
@@ -65,12 +97,19 @@ namespace TheLastSignal.Core
         private ServerHeartbeatLoop serverHeartbeatLoop;
         private ServerMatchLifecycle serverMatchLifecycle;
         private bool matchResultReported;
+        private bool shuttingDownForQuit;
 
         /// <summary>
         /// Client-side mirror of the replicated objective, used only when objectiveSystem is null (a
         /// pure client never runs InitializeGame/StartSession locally — see IsHostAuthoritative).
         /// </summary>
         private ObjectiveData replicatedObjective;
+        private int repairedMachinesCount = 0;
+        private int replicatedRepairedMachines = 0;
+        private int replicatedRequiredRepairs = 6;
+        private readonly HashSet<StationRepair> repairedStations = new HashSet<StationRepair>();
+
+        public event Action<int, int> OnRepairProgressChanged;
 
         /// <summary>True when an NGO session is actually running (mirrors PlayerController's own gate).</summary>
         private static bool IsNetworkSessionActive =>
@@ -95,6 +134,10 @@ namespace TheLastSignal.Core
         public bool IsPlaying => currentState == GameSessionState.Gameplay || currentState == GameSessionState.Evacuation;
         public bool IsEvacuating => currentState == GameSessionState.Evacuation;
         public float EvacuationDuration => evacuationDuration;
+        public int RepairedMachinesCount => IsHostAuthoritative ? repairedMachinesCount : replicatedRepairedMachines;
+        public int RequiredRepairs => IsHostAuthoritative ? Mathf.Max(1, requiredRepairs) : Mathf.Max(1, replicatedRequiredRepairs);
+        public bool AreEmergencyExitsUnlocked => IsEvacuating;
+        public SanityConfigSO SanityConfig => sanityConfig;
 
         public ObjectiveData CurrentObjective =>
             objectiveSystem != null ? objectiveSystem.CurrentObjective : replicatedObjective;
@@ -117,6 +160,19 @@ namespace TheLastSignal.Core
 
         private void OnDestroy()
         {
+            if (serverConnectionApproval != null)
+            {
+                serverConnectionApproval.Detach();
+                serverConnectionApproval = null;
+            }
+            if (serverHeartbeatLoop != null)
+            {
+                serverHeartbeatLoop.ShutdownRequested -= HandleBackendShutdownRequested;
+            }
+            if (serverMatchLifecycle != null)
+            {
+                serverMatchLifecycle.Aborted -= HandleMatchAborted;
+            }
             if (Instance == this)
             {
                 Instance = null;
@@ -132,30 +188,33 @@ namespace TheLastSignal.Core
             // identically to today's LegacyClientHost Client role.
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
             {
-                StartDedicatedServer();
+                _ = StartDedicatedServerAsync();
                 return;
             }
 
-            // Story 3.1: kicked off without awaiting so the Epic 1 single-player session start is not
-            // delayed behind a network round-trip. Relay calls gate on IsSignedIn instead.
             _ = InitializeUnityServicesAsync();
+            _ = FetchAndApplyPublicBalanceConfigAsync();
 
-            if (startSessionOnPlay)
+            if (startSessionOnPlay && GameBootstrap.CurrentMode != LaunchMode.Client)
             {
                 StartSession();
             }
         }
 
-        /// <summary>
-        /// TLS-E03-S01: binds Unity Transport directly (no Relay) via NetworkManagerExt, then starts the
-        /// match with no button press. If either step fails, exits the process (Application.Quit is a
-        /// no-op in the Editor, so this is a deliberate no-op there — real behavior only applies to a
-        /// built Dedicated Server) rather than idling forever doing nothing an orchestrator can observe.
-        /// TLS-E03-S02 will replace the "start immediately" step with "start once the backend/stub has
-        /// approved the expected players" — until then NGO's default ConnectionApproval=false means any
-        /// connecting client is accepted and spawned, which is expected and temporary for this phase.
-        /// </summary>
-        private void StartDedicatedServer()
+        private async Task FetchAndApplyPublicBalanceConfigAsync()
+        {
+            GameBalanceConfig fetched = await GameBalanceConfig.FetchPublicActiveAsync(GameBootstrap.Config.BackendUrl);
+            if (fetched != null && this != null)
+            {
+                RuntimeConfigApplier.ApplyToAll(fetched);
+                if (IsNetworkSessionActive && IsHostAuthoritative)
+                {
+                    NetworkGameState.Instance?.ServerBroadcastBalanceConfig(fetched);
+                }
+            }
+        }
+
+        private async Task StartDedicatedServerAsync()
         {
             NetworkManagerExt networkManagerExt = FindAnyObjectByType<NetworkManagerExt>();
             if (networkManagerExt == null || NetworkManager.Singleton == null)
@@ -165,27 +224,34 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            // TLS-E03-S02: wire join-token connection approval BEFORE the server starts listening —
-            // NetworkConfig.ConnectionApproval/ConnectionApprovalCallback must be set before StartServer()
-            // so no connection slips through unapproved. Empty BackendUrl selects the local stub (no
-            // backend dependency, matching the spike's goal); a real BackendUrl selects the HTTP client
-            // per docs/pivot/02_BACKEND_CONTRACT.md. ServerSecret is never logged (see ServerBootstrap).
             currentBackendClient = string.IsNullOrEmpty(GameBootstrap.Config.BackendUrl)
                 ? new StubBackendClient(GameBootstrap.Config.TestJoinToken, GameBootstrap.Config.StubAcceptAnyToken)
                 : new HttpBackendClient(GameBootstrap.Config.BackendUrl, GameBootstrap.Config.MatchId, GameBootstrap.Config.ServerSecret);
 
-            Debug.Log($"[GameManager] DedicatedServer using {currentBackendClient.GetType().Name} for join-token validation.");
-            serverConnectionApproval = new ServerConnectionApproval(NetworkManager.Singleton, currentBackendClient, GameBootstrap.Config.MaxPlayers);
+            Debug.Log($"[GameManager] DedicatedServer using {currentBackendClient.GetType().Name}. Fetching match balance config...");
+            GameBalanceConfig matchBalance = await currentBackendClient.FetchMatchConfigAsync();
+            RuntimeConfigApplier.ApplyToAll(matchBalance);
+
+            bool allowSharedToken = currentBackendClient is StubBackendClient;
+            serverConnectionApproval = new ServerConnectionApproval(
+                NetworkManager.Singleton,
+                currentBackendClient,
+                GameBootstrap.Config.MaxPlayers,
+                allowSharedToken);
             serverConnectionApproval.Attach();
 
-            // TLS-E03-S03: heartbeat (backend unreachable must never crash/end the match — see
-            // ServerHeartbeatLoop) and the empty-server/match-timeout abort watchdog. Both are ticked
-            // from Update() below, DedicatedServer mode only.
             serverHeartbeatLoop = new ServerHeartbeatLoop(currentBackendClient);
             serverHeartbeatLoop.ShutdownRequested += HandleBackendShutdownRequested;
 
+            float emptyTimeout = matchBalance != null && matchBalance.emptyServerTimeoutSec > 0f
+                ? matchBalance.emptyServerTimeoutSec
+                : GameBootstrap.Config.EmptyTimeoutSeconds;
+            float matchTimeout = matchBalance != null && matchBalance.maxMatchDurationSec > 0f
+                ? matchBalance.maxMatchDurationSec
+                : GameBootstrap.Config.MatchTimeoutSeconds;
+
             serverMatchLifecycle = new ServerMatchLifecycle(
-                NetworkManager.Singleton, GameBootstrap.Config.EmptyTimeoutSeconds, GameBootstrap.Config.MatchTimeoutSeconds);
+                NetworkManager.Singleton, emptyTimeout, matchTimeout);
             serverMatchLifecycle.Aborted += HandleMatchAborted;
 
             bool listening = networkManagerExt.StartServerDirect(GameBootstrap.Config.BindAddress, GameBootstrap.Config.Port);
@@ -197,8 +263,9 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            Debug.Log($"[GameManager] DedicatedServer listening on {GameBootstrap.Config.BindAddress}:{GameBootstrap.Config.Port}. Starting match.");
+            Debug.Log($"[GameManager] DedicatedServer listening on {GameBootstrap.Config.BindAddress}:{GameBootstrap.Config.Port} with balance {matchBalance?.versionCode}. Starting match.");
             ServerStartMatch();
+            NetworkGameState.Instance?.ServerBroadcastBalanceConfig(GameBalanceConfig.Active);
         }
 
         /// <summary>
@@ -223,6 +290,15 @@ namespace TheLastSignal.Core
         /// the usual causes (project not linked, Relay/Authentication service not enabled on the Unity
         /// Dashboard) are configuration problems a retry cannot fix.
         /// </summary>
+        public Task EnsureUnityServicesReadyAsync()
+        {
+            if (servicesStatus == ServicesStatus.Failed)
+            {
+                servicesStatus = ServicesStatus.Uninitialized;
+            }
+            return InitializeUnityServicesAsync();
+        }
+
         private async Task InitializeUnityServicesAsync()
         {
             if (servicesStatus != ServicesStatus.Uninitialized)
@@ -259,6 +335,11 @@ namespace TheLastSignal.Core
 
         private void Update()
         {
+            if (shuttingDownForQuit)
+            {
+                return;
+            }
+
             // Story 3.5: a non-Host client never drives its own session — it only ever displays what
             // NetworkGameState replicates (see ApplyReplicated* below). Ticking, restarting, or the
             // debug fail-key locally on a client would silently desync it from the Host.
@@ -276,20 +357,37 @@ namespace TheLastSignal.Core
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null)
+            if (!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
-                if (keyboard.rKey.wasPressedThisFrame)
+                bool allowRestartKey =
+                    !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                    !TheLastSignal.UI.HUDManager.IsAnyGameplayModalOpen &&
+                    !DroneController.IsLocalOperatorFlying &&
+                    !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                    !IsTypingInUiInput();
+
+                if (allowRestartKey && keyboard != null && keyboard.rKey.wasPressedThisFrame)
                 {
                     RestartSession();
                     return;
                 }
 
+                // Online Co-op must stay live even if the Listen-Server Host opens the pause overlay
+                if (IsNetworkSessionActive || !TheLastSignal.UI.PauseMenuUI.IsPaused)
+                {
+                    for (int i = 0; i < activeSystems.Length; i++)
+                    {
+                        activeSystems[i].Tick(Time.deltaTime);
+                    }
+                }
             }
+        }
 
-            for (int i = 0; i < activeSystems.Length; i++)
-            {
-                activeSystems[i].Tick(Time.deltaTime);
-            }
+        private static bool IsTypingInUiInput()
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null || es.currentSelectedGameObject == null) return false;
+            return es.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>() != null;
         }
 
         public void StartSession()
@@ -301,12 +399,126 @@ namespace TheLastSignal.Core
             }
 
             SetState(GameSessionState.GameStart);
+            RuntimeConfigApplier.ApplyToAll(GameBalanceConfig.Active);
             ResetTriggerZones();
+            ResetMatchEnvironment();
             InitializeGame();
             SpawnPlayer();
+            SpawnOrCleanupSoloAIShade();
             InitializeObjective();
             SetState(GameSessionState.Gameplay);
             playerSpawner?.SetControlEnabled(true);
+        }
+
+        private void ResetMatchEnvironment()
+        {
+            ShadeVisualView.ClearAllBloodDecals();
+            TheLastSignal.UI.TacticalPingHUD.Instance?.ClearAllPings();
+            TheLastSignal.UI.SurvivorChatUI.Instance?.ClearHistory();
+            TheLastSignal.UI.NodeBPowerControlUI.Instance?.Close();
+
+            DroneController.Instance?.ResetForMatch();
+
+            var doorControllers = FindObjectsByType<TheLastSignal.Entities.Environment.DoorController>(FindObjectsInactive.Include);
+            for (int i = 0; i < doorControllers.Length; i++)
+            {
+                doorControllers[i]?.ResetDoorState();
+            }
+
+            var legacyDoors = FindObjectsByType<TheLastSignal.Entities.Environment.Door>(FindObjectsInactive.Include);
+            for (int i = 0; i < legacyDoors.Length; i++)
+            {
+                legacyDoors[i]?.ResetDoorState();
+            }
+
+            var junctions = FindObjectsByType<TheLastSignal.Entities.Environment.Interactables.SafeLightJunction>(FindObjectsInactive.Include);
+            for (int i = 0; i < junctions.Length; i++)
+            {
+                junctions[i]?.ResetJunction();
+            }
+
+            var terminals = FindObjectsByType<TheLastSignal.Entities.Environment.NodeBJunctionTerminal>(FindObjectsInactive.Include);
+            for (int i = 0; i < terminals.Length; i++)
+            {
+                terminals[i]?.ResetTerminal();
+            }
+
+            var substations = FindObjectsByType<ContestedPowerSubstation>(FindObjectsInactive.Include);
+            for (int i = 0; i < substations.Length; i++)
+            {
+                substations[i]?.ResetSubstation();
+            }
+
+            var consoles = FindObjectsByType<ReactorCoreConsole>(FindObjectsInactive.Include);
+            for (int i = 0; i < consoles.Length; i++)
+            {
+                consoles[i]?.ResetConsole();
+            }
+
+            var tasks = FindObjectsByType<TaskLocation>(FindObjectsInactive.Include);
+            for (int i = 0; i < tasks.Length; i++)
+            {
+                tasks[i]?.ResetTask();
+            }
+
+            var lockers = FindObjectsByType<NodeBLockerContainer>(FindObjectsInactive.Include);
+            for (int i = 0; i < lockers.Length; i++)
+            {
+                lockers[i]?.ResetLocker();
+            }
+
+            var datapads = FindObjectsByType<NodeBTechDatapad>(FindObjectsInactive.Include);
+            for (int i = 0; i < datapads.Length; i++)
+            {
+                datapads[i]?.ResetDatapad();
+            }
+
+            var orientationStations = FindObjectsByType<CrewOrientationStation>(FindObjectsInactive.Include);
+            for (int i = 0; i < orientationStations.Length; i++)
+            {
+                orientationStations[i]?.ResetStation();
+            }
+
+            SpawnManager.Instance?.ResetSpawnOccupancy();
+        }
+
+        private void SpawnOrCleanupSoloAIShade()
+        {
+            ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayAis.Length; i++)
+            {
+                if (strayAis[i] != null)
+                {
+                    strayAis[i].gameObject.SetActive(false);
+                    Destroy(strayAis[i].gameObject);
+                }
+            }
+            soloAiShade = null;
+
+            if (IsNetworkSessionActive || !enableSoloAIShade)
+            {
+                return;
+            }
+
+            IReadOnlyList<PlayerController> players = playerSpawner != null ? playerSpawner.SpawnedPlayers : null;
+            if (players != null)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    if (players[i] != null && players[i].IsMonster)
+                    {
+                        return;
+                    }
+                }
+            }
+
+            ShadeNavMeshWorld.EnsureInSceneRuntime();
+            GameObject aiGo = new GameObject("TheShade_AI");
+            soloAiShade = aiGo.AddComponent<ShadeAIController>();
+            soloAiShade.ApplyRuntimeConfig(GameBalanceConfig.Active);
+            soloAiShade.Initialize(monsterConfig, soloShadeSpawnPosition);
+            soloAiShade.ApplySoloDifficulty(SelectedSoloDifficulty);
+            Debug.Log($"[GameManager] Solo AI The Shade ({SelectedSoloDifficulty}) spawned at {soloShadeSpawnPosition}.");
         }
 
         public void RestartSession()
@@ -314,25 +526,50 @@ namespace TheLastSignal.Core
             StartSession();
         }
 
-        // TODO: ExitZone/HazardZone-triggered Win/Lose transitions below are NOT Host-validated —
-        // Story 3.5 only covers Door and ReactorCoreConsole interactions (per its explicit scope). A
-        // client reaching the exit or hitting a hazard still only updates their OWN local view here,
-        // exactly as before this story; it is not replicated to other peers.
+        /// <summary>
+        /// Per-Survivor Dead-by-Daylight extraction: transitions an Alive Survivor to Escaped
+        /// while keeping the match active for remaining crew members until everyone has Escaped
+        /// or is incapacitated/dead.
+        /// </summary>
+        public void NotifySurvivorEscaped(PlayerController survivor)
+        {
+            if (!IsHostAuthoritative || currentState != GameSessionState.Evacuation)
+            {
+                return;
+            }
+
+            if (survivor == null || survivor.IsMonster)
+            {
+                return;
+            }
+
+            if (!survivor.TryGetComponent(out PlayerHealth health) || !health.IsAlive)
+            {
+                return;
+            }
+
+            Debug.Log($"<color=lime>[GameManager]</color> Survivor '{survivor.name}' extracted safely through Emergency Exit!");
+            health.MarkEscaped();
+        }
+
+        /// <summary>
+        /// Called when all Survivors have finished extracting (or no living Survivors remain outside after ≥1 escape).
+        /// </summary>
+        public void NotifySurvivorsEscapedVictory()
+        {
+            if (!IsHostAuthoritative || !IsPlaying)
+            {
+                return;
+            }
+
+            objectiveSystem?.TryComplete();
+            Debug.Log("<color=lime>[GameManager]</color> Extraction complete! Awarding Survivor Victory.");
+            HandleWin();
+        }
+
         public void NotifyExitReached()
         {
-            if (currentState != GameSessionState.Evacuation)
-            {
-                // Player stepped on exit zone during Phase 1 (Reactor not yet activated)
-                return;
-            }
-
-            if (objectiveSystem == null || !objectiveSystem.TryComplete())
-            {
-                return;
-            }
-
-            Debug.Log("[GameManager] Player safely returned to Airlock! Evacuation successful.");
-            HandleWin();
+            NotifySurvivorEscaped(PlayerController.Local);
         }
 
         /// <summary>
@@ -355,6 +592,14 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            if (repairedMachinesCount < RequiredRepairs)
+            {
+                Debug.LogWarning($"[GameManager] NotifyReactorActivated rejected: repairs {repairedMachinesCount}/{RequiredRepairs} incomplete.");
+                return;
+            }
+
+            UnlockEmergencyExits();
+
             if (objectiveSystem != null)
             {
                 objectiveSystem.TryComplete();
@@ -362,6 +607,51 @@ namespace TheLastSignal.Core
 
             Debug.Log("[GameManager] Reactor Core activated! Initiating emergency evacuation countdown.");
             SetState(GameSessionState.Evacuation);
+        }
+
+        /// <summary>
+        /// Server-authoritative (and offline) hook called by StationRepair when a machine reaches 100%.
+        /// Increments shared repair progress and unlocks all Emergency Exits once RequiredRepairs is met (F-08).
+        /// </summary>
+        public void NotifyMachineRepaired(StationRepair station)
+        {
+            if (!IsHostAuthoritative || station == null)
+            {
+                return;
+            }
+
+            if (!repairedStations.Add(station))
+            {
+                return;
+            }
+
+            repairedMachinesCount++;
+            int targetRepairs = RequiredRepairs;
+
+            if (IsNetworkSessionActive)
+            {
+                NetworkGameState.Instance?.ServerSetRepairProgress(repairedMachinesCount, targetRepairs);
+            }
+
+            OnRepairProgressChanged?.Invoke(repairedMachinesCount, targetRepairs);
+            Debug.Log($"<color=green>[GameManager]</color> Machine repaired! Shared Progress: {repairedMachinesCount} / {targetRepairs}");
+
+            if (repairedMachinesCount >= targetRepairs)
+            {
+                Debug.Log($"<color=cyan>[GameManager]</color> All required machines repaired ({repairedMachinesCount}/{targetRepairs})! Pull the Reactor Core lever to unlock Emergency Exits.");
+            }
+        }
+
+        private void UnlockEmergencyExits()
+        {
+            ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+            for (int i = 0; i < exitZones.Length; i++)
+            {
+                if (exitZones[i] != null)
+                {
+                    exitZones[i].SetUnlocked(true);
+                }
+            }
         }
 
         public void NotifyAllPlayersDowned()
@@ -382,6 +672,7 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            lastFailureReason = reason ?? "Hazard";
             Debug.Log($"[GameManager] Player failed due to: {reason}");
             HandleLose();
         }
@@ -394,7 +685,30 @@ namespace TheLastSignal.Core
         public void ReturnToMenu()
         {
             Debug.Log("[GameManager] Return to menu requested.");
-            // Future epic hook: UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+
+            for (int i = 0; i < activeSystems.Length; i++)
+            {
+                activeSystems[i].Shutdown();
+            }
+            activeSystems = System.Array.Empty<IGameSystem>();
+
+            ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayAis.Length; i++)
+            {
+                if (strayAis[i] != null)
+                {
+                    strayAis[i].gameObject.SetActive(false);
+                    Destroy(strayAis[i].gameObject);
+                }
+            }
+            soloAiShade = null;
+
+            ResetTriggerZones();
+            ResetMatchEnvironment();
+            currentState = GameSessionState.GameStart;
+            onGameSessionStateChanged?.Raise(currentState);
+            onEvacuationTimerTicked?.Raise(0f);
+            playerSpawner?.SetControlEnabled(false);
         }
 
         /// <summary>
@@ -429,11 +743,95 @@ namespace TheLastSignal.Core
             {
                 hazardZones[i].ResetTrigger();
             }
+
+            if (IsHostAuthoritative)
+            {
+                SelectRandomRepairStationsForMatch();
+            }
+        }
+
+        /// <summary>
+        /// Randomly selects up to RequiredRepairs (default 6) active repair stations for this match
+        /// and assigns each active station a fresh random seed for its minigame sequence.
+        /// Remaining stations enter standby (un-interactable, marker hidden).
+        /// </summary>
+        private void SelectRandomRepairStationsForMatch()
+        {
+            StationRepair[] allStations = FindObjectsByType<StationRepair>(FindObjectsInactive.Include);
+            if (allStations == null || allStations.Length == 0)
+            {
+                return;
+            }
+
+            // Reactor Core is the Phase-1 activation lever, never a minigame repair station.
+            List<StationRepair> stations = new List<StationRepair>(allStations.Length);
+            for (int i = 0; i < allStations.Length; i++)
+            {
+                StationRepair st = allStations[i];
+                if (st == null) continue;
+
+                bool isReactorStation = st.GetComponent<ReactorCoreConsole>() != null
+                    || st.name.IndexOf("ReactorCore", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (!isReactorStation && st.TryGetComponent(out TaskLocation candidateLoc))
+                {
+                    isReactorStation = !string.IsNullOrEmpty(candidateLoc.StationId)
+                        && candidateLoc.StationId.IndexOf("ReactorCore", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+
+                if (isReactorStation)
+                {
+                    st.ServerConfigureForMatch(false, 0);
+                }
+                else
+                {
+                    stations.Add(st);
+                }
+            }
+
+            if (stations.Count == 0)
+            {
+                return;
+            }
+
+            System.Random rng = new System.Random(unchecked(Environment.TickCount ^ Guid.NewGuid().GetHashCode()));
+
+            // Fisher-Yates shuffle across all repair stations on the map
+            for (int i = stations.Count - 1; i > 0; i--)
+            {
+                int swapIdx = rng.Next(0, i + 1);
+                (stations[i], stations[swapIdx]) = (stations[swapIdx], stations[i]);
+            }
+
+            int activeTargetCount = Mathf.Min(stations.Count, RequiredRepairs);
+            List<string> activeNames = new List<string>(activeTargetCount);
+
+            for (int i = 0; i < stations.Count; i++)
+            {
+                bool isActive = i < activeTargetCount;
+                int randomSeed = rng.Next(1, int.MaxValue);
+                stations[i].ServerConfigureForMatch(isActive, randomSeed);
+
+                if (isActive && stations[i].TryGetComponent(out TaskLocation tl))
+                {
+                    activeNames.Add(tl.StationDisplayName);
+                }
+            }
+
+            Debug.Log($"<color=cyan>[GameManager]</color> Selected {activeNames.Count} random repair stations for this match: {string.Join(", ", activeNames)}");
         }
 
         private void InitializeGame()
         {
             SetState(GameSessionState.InitializeGame);
+
+            repairedMachinesCount = 0;
+            repairedStations.Clear();
+            if (IsNetworkSessionActive)
+            {
+                NetworkGameState.Instance?.ServerSetRepairProgress(0, RequiredRepairs);
+            }
+            OnRepairProgressChanged?.Invoke(0, RequiredRepairs);
 
             for (int i = 0; i < activeSystems.Length; i++)
             {
@@ -514,6 +912,15 @@ namespace TheLastSignal.Core
 
             survivors.Sort((a, b) => a.SlotIndex.CompareTo(b.SlotIndex));
 
+            if (!IsNetworkSessionActive && survivors.Count == 1 && PreferredSoloRole.HasValue)
+            {
+                if (survivors[0].TryGetComponent(out PlayerRole soloRole))
+                {
+                    soloRole.ServerAssignRole(PreferredSoloRole.Value);
+                }
+                return;
+            }
+
             SurvivorRole[] roles = RoleAssignmentUtility.AssignRandomRoles(survivors.Count, new System.Random());
             for (int i = 0; i < survivors.Count && i < roles.Length; i++)
             {
@@ -522,6 +929,102 @@ namespace TheLastSignal.Core
                     playerRole.ServerAssignRole(roles[i]);
                 }
             }
+        }
+
+        public bool TryGetApprovedPlayerInfo(ulong clientId, out int slotIndex, out string roleName)
+        {
+            if (serverConnectionApproval != null && serverConnectionApproval.TryGetApprovedPlayer(clientId, out var approved))
+            {
+                slotIndex = approved.SlotIndex;
+                roleName = approved.Role;
+                return true;
+            }
+
+            slotIndex = -1;
+            roleName = null;
+            return false;
+        }
+
+        private static bool TryParseBackendSurvivorRole(string roleName, out SurvivorRole parsedRole)
+        {
+            parsedRole = SurvivorRole.DroneOperator;
+            if (string.IsNullOrWhiteSpace(roleName)) return false;
+
+            string trimmed = roleName.Trim();
+            if (string.Equals(trimmed, "LeadEngineer", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "ENGINEER", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedRole = SurvivorRole.Engineer;
+                return true;
+            }
+            if (string.Equals(trimmed, "Mechanic", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "LOGISTIC", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedRole = SurvivorRole.Logistics;
+                return true;
+            }
+            if (string.Equals(trimmed, "DRONE_OPERATOR", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedRole = SurvivorRole.DroneOperator;
+                return true;
+            }
+
+            return Enum.TryParse(trimmed, ignoreCase: true, out parsedRole);
+        }
+
+        public void NotifyNetworkPlayerSpawned(PlayerController player)
+        {
+            if (player == null) return;
+
+            RuntimeConfigApplier.ApplyToPlayer(player, GameBalanceConfig.Active);
+
+            if (player.TryGetComponent(out PlayerSanityView sanityView))
+            {
+                sanityView.SetConfig(sanityConfig);
+            }
+
+            if (!IsHostAuthoritative) return;
+
+            playerSpawner?.DisableUnspawnedOfflinePlayers();
+
+            if (player.SlotIndex != 3 && player.TryGetComponent(out PlayerRole playerRole))
+            {
+                if (TryGetApprovedPlayerInfo(player.OwnerClientId, out _, out string roleName) &&
+                    TryParseBackendSurvivorRole(roleName, out SurvivorRole backendRole))
+                {
+                    playerRole.ServerAssignRole(backendRole);
+                }
+                else
+                {
+                    SurvivorRole chosen = PickNextAvailableSurvivorRole(player);
+                    playerRole.ServerAssignRole(chosen);
+                }
+            }
+        }
+
+        private SurvivorRole PickNextAvailableSurvivorRole(PlayerController target)
+        {
+            bool hasEngineer = false;
+            bool hasDrone = false;
+            bool hasLogistics = false;
+
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == target || !other.IsSpawned || other.IsMonster) continue;
+                if (other.TryGetComponent(out PlayerRole r))
+                {
+                    if (r.Role == SurvivorRole.Engineer) hasEngineer = true;
+                    else if (r.Role == SurvivorRole.DroneOperator) hasDrone = true;
+                    else if (r.Role == SurvivorRole.Logistics) hasLogistics = true;
+                }
+            }
+
+            if (!hasEngineer) return SurvivorRole.Engineer;
+            if (!hasLogistics) return SurvivorRole.Logistics;
+            if (!hasDrone) return SurvivorRole.DroneOperator;
+            return (SurvivorRole)(Mathf.Abs(target.SlotIndex) % 3);
         }
 
         private void InitializeObjective()
@@ -538,8 +1041,28 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            Debug.Log("[GameManager] Evacuation countdown reached 0! Reactor meltdown.");
-            NotifyPlayerDied("Reactor Meltdown");
+            bool anyEscaped = false;
+            var players = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerHealth ph = players[i];
+                if (ph != null && ph.IsEscaped && (!ph.TryGetComponent(out PlayerController pc) || !pc.IsMonster))
+                {
+                    anyEscaped = true;
+                    break;
+                }
+            }
+
+            if (anyEscaped)
+            {
+                Debug.Log("[GameManager] Evacuation countdown reached 0 with escaped Survivors — awarding Survivor Victory.");
+                NotifySurvivorsEscapedVictory();
+            }
+            else
+            {
+                Debug.Log("[GameManager] Evacuation countdown reached 0! Reactor meltdown.");
+                NotifyPlayerDied("Reactor Meltdown");
+            }
         }
 
         /// <summary>SanitySystem's threshold-crossed callback. Raises the session-wide EventChannelSO —
@@ -621,42 +1144,99 @@ namespace TheLastSignal.Core
             }
 
             matchResultReported = true;
+            string endedReason = outcome switch
+            {
+                MatchOutcome.SurvivorVictory => "Survivors Escaped",
+                MatchOutcome.ShadeVictory => !string.IsNullOrEmpty(lastFailureReason) ? lastFailureReason : "Shade Victory",
+                _ => "Match Aborted"
+            };
+
             MatchResult result = new MatchResult
             {
                 Outcome = outcome,
                 DurationSeconds = serverMatchLifecycle != null ? serverMatchLifecycle.MatchElapsedSeconds : 0f,
+                EndedReason = endedReason,
                 Players = BuildPlayerResults(outcome)
             };
 
             _ = PostResultThenQuitAsync(result);
         }
 
-        /// <summary>
-        /// TLS-E03-S03 simplification: the current game has no per-player health/incapacitation system
-        /// yet (only one shared Win/Lose outcome for the whole session) — every currently-approved player
-        /// gets the same Incapacitated/FinalStatus derived from the overall outcome, not individually
-        /// tracked. Revisit once per-player state exists.
-        /// </summary>
         private MatchPlayerResult[] BuildPlayerResults(MatchOutcome outcome)
         {
-            if (serverConnectionApproval == null || serverConnectionApproval.ApprovedPlayers.Count == 0)
+            if (serverConnectionApproval == null || serverConnectionApproval.AllRecordedPlayers.Count == 0)
             {
                 return System.Array.Empty<MatchPlayerResult>();
             }
 
-            bool incapacitated = outcome != MatchOutcome.SurvivorVictory;
-            string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Evacuated" : "Incapacitated";
-
-            MatchPlayerResult[] players = new MatchPlayerResult[serverConnectionApproval.ApprovedPlayers.Count];
+            var recorded = serverConnectionApproval.AllRecordedPlayers;
+            MatchPlayerResult[] players = new MatchPlayerResult[recorded.Count];
             int i = 0;
-            foreach (ServerConnectionApproval.ApprovedPlayer player in serverConnectionApproval.ApprovedPlayers)
+
+            foreach (ServerConnectionApproval.ApprovedPlayer player in recorded)
             {
+                bool incapacitated = outcome != MatchOutcome.SurvivorVictory;
+                string finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Escaped" : "Incapacitated";
+                string resolvedRole = player.Role;
+
+                int machinesRepaired = 0;
+                int teammatesRevived = 0;
+
+                if (NetworkManager.Singleton != null &&
+                    NetworkManager.Singleton.ConnectedClients.TryGetValue(player.ClientId, out NetworkClient netClient) &&
+                    netClient.PlayerObject != null)
+                {
+                    PlayerController ctrl = netClient.PlayerObject.GetComponent<PlayerController>();
+                    PlayerHealth health = netClient.PlayerObject.GetComponent<PlayerHealth>();
+                    PlayerRole playerRole = netClient.PlayerObject.GetComponent<PlayerRole>();
+
+                    if (ctrl != null)
+                    {
+                        machinesRepaired = ctrl.MachinesRepairedCount;
+                        teammatesRevived = ctrl.TeammatesRevivedCount;
+                    }
+
+                    if (ctrl != null && ctrl.IsMonster)
+                    {
+                        resolvedRole = "Shade";
+                        incapacitated = false;
+                        finalStatus = outcome == MatchOutcome.ShadeVictory ? "Victory" : "Defeated";
+                    }
+                    else
+                    {
+                        if (playerRole != null)
+                        {
+                            resolvedRole = playerRole.Role.ToString();
+                        }
+                        if (health != null)
+                        {
+                            if (health.IsEscaped)
+                            {
+                                incapacitated = false;
+                                finalStatus = "Escaped";
+                            }
+                            else if (health.IsDowned || health.IsDead)
+                            {
+                                incapacitated = true;
+                                finalStatus = health.IsDead ? "Dead" : "Downed";
+                            }
+                            else
+                            {
+                                incapacitated = outcome != MatchOutcome.SurvivorVictory;
+                                finalStatus = outcome == MatchOutcome.SurvivorVictory ? "Survived" : "Incapacitated";
+                            }
+                        }
+                    }
+                }
+
                 players[i++] = new MatchPlayerResult
                 {
                     AccountId = player.AccountId,
-                    Role = player.Role,
+                    Role = resolvedRole,
                     Incapacitated = incapacitated,
-                    FinalStatus = finalStatus
+                    FinalStatus = finalStatus,
+                    MachinesRepaired = machinesRepaired,
+                    TeammatesRevived = teammatesRevived
                 };
             }
 
@@ -665,6 +1245,12 @@ namespace TheLastSignal.Core
 
         private async Task PostResultThenQuitAsync(MatchResult result)
         {
+            shuttingDownForQuit = true;
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                NetworkManager.Singleton.Shutdown();
+            }
+
             bool reported = false;
 
             if (currentBackendClient != null)
@@ -729,9 +1315,75 @@ namespace TheLastSignal.Core
         /// EventChannelSO it already listens to) WITHOUT re-running any Host-only transition side
         /// effects (spawning, zone resets, etc.) and WITHOUT pushing back to the network.
         /// </summary>
+        /// <summary>
+        /// Called on non-Host peers whenever NetworkGameState.networkMatchGeneration increments
+        /// (including same-frame GameStart -> Gameplay restarts where session-state NetworkVariable alone would miss GameStart).
+        /// </summary>
+        public void ApplyMatchResetFromNetwork()
+        {
+            for (int i = 0; i < activeSystems.Length; i++)
+            {
+                activeSystems[i].Shutdown();
+            }
+            activeSystems = System.Array.Empty<IGameSystem>();
+
+            ShadeAIController[] strayAis = FindObjectsByType<ShadeAIController>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayAis.Length; i++)
+            {
+                if (strayAis[i] != null)
+                {
+                    strayAis[i].gameObject.SetActive(false);
+                    Destroy(strayAis[i].gameObject);
+                }
+            }
+            soloAiShade = null;
+
+            playerSpawner?.DisableUnspawnedOfflinePlayers();
+            ShadeVisualView.ClearAllBloodDecals();
+            TheLastSignal.UI.TacticalPingHUD.Instance?.ClearAllPings();
+            TheLastSignal.UI.SurvivorChatUI.Instance?.ClearHistory();
+            TheLastSignal.UI.NodeBPowerControlUI.Instance?.Close();
+            DroneController.Instance?.ResetForMatch();
+
+            ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+            for (int i = 0; i < exitZones.Length; i++)
+            {
+                exitZones[i]?.ResetTrigger();
+            }
+        }
+
         public void ApplyReplicatedSessionState(GameSessionState state)
         {
             currentState = state;
+            if (state == GameSessionState.Evacuation)
+            {
+                UnlockEmergencyExits();
+            }
+            else if (state == GameSessionState.GameStart)
+            {
+                ExitZone[] exitZones = FindObjectsByType<ExitZone>(FindObjectsInactive.Include);
+                for (int i = 0; i < exitZones.Length; i++)
+                {
+                    exitZones[i]?.ResetTrigger();
+                }
+            }
+
+            if (PlayerController.Local != null)
+            {
+                if (state == GameSessionState.GameStart)
+                {
+                    PlayerController.Local.ResetStateForNewMatch();
+                }
+                else if (state == GameSessionState.Gameplay)
+                {
+                    PlayerController.Local.SetControlEnabled(!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible);
+                }
+                else if (state == GameSessionState.Win || state == GameSessionState.GameComplete ||
+                         state == GameSessionState.Lose || state == GameSessionState.GameOver)
+                {
+                    PlayerController.Local.SetControlEnabled(false);
+                }
+            }
             onGameSessionStateChanged?.Raise(state);
         }
 
@@ -754,6 +1406,17 @@ namespace TheLastSignal.Core
         public void ApplyReplicatedEvacuationSeconds(float seconds)
         {
             onEvacuationTimerTicked?.Raise(seconds);
+        }
+
+        /// <summary>
+        /// Called only by NetworkGameState's shared repair progress callback on non-Host peers.
+        /// Mirrors repaired machine count without unlocking Emergency Exits (exits unlock on Reactor activation).
+        /// </summary>
+        public void ApplyReplicatedRepairProgress(int repaired, int required)
+        {
+            replicatedRepairedMachines = repaired;
+            replicatedRequiredRepairs = Mathf.Max(1, required);
+            OnRepairProgressChanged?.Invoke(replicatedRepairedMachines, replicatedRequiredRepairs);
         }
     }
 }

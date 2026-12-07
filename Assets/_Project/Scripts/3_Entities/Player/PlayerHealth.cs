@@ -5,6 +5,7 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Interaction;
 
 namespace TheLastSignal.Entities.Player
@@ -31,18 +32,51 @@ namespace TheLastSignal.Entities.Player
         /// <summary>Static reference to the local client's PlayerHealth instance (null if not spawned).</summary>
         public static PlayerHealth Local { get; private set; }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            activePlayers.Clear();
+            Local = null;
+            OnLocalPlayerHealthSpawned = null;
+            OnLocalPlayerHealthDespawned = null;
+            gameOverCoroutine = null;
+            gameOverRunner = null;
+        }
+
         public static event Action<PlayerHealth> OnLocalPlayerHealthSpawned;
         public static event Action<PlayerHealth> OnLocalPlayerHealthDespawned;
 
         [Header("Health Settings")]
         [SerializeField] private float maxHealth = 100f;
         [SerializeField, Range(0.1f, 1f)] private float reviveHealthPercent = 0.35f;
-        [SerializeField, Range(0.1f, 1f)] private float downedCrawlSpeedMultiplier = 0.35f;
+        [SerializeField, Range(0.05f, 1f)] private float downedCrawlSpeedMultiplier = 0.35f;
         [SerializeField] private bool enableBleedout = false;
         [SerializeField] private float bleedoutDuration = 60f;
+        [SerializeField] private float reviveChannelDuration = 4.0f;
 
-        [Header("Debug Controls (H: Damage, J: Heal, K: Revive)")]
-        [SerializeField] private bool enableDebugKeys = true;
+        public void ApplyRuntimeConfig(TheLastSignal.Core.Backend.GameBalanceConfig cfg)
+        {
+            if (cfg == null) return;
+            maxHealth = Mathf.Max(10f, cfg.survivorMaxHealth);
+            reviveHealthPercent = Mathf.Clamp(cfg.reviveHealthRatio, 0.05f, 1f);
+            downedCrawlSpeedMultiplier = Mathf.Clamp(cfg.downedCrawlSpeedMultiplier, 0.05f, 1f);
+            enableBleedout = cfg.enablePassiveBleedout;
+            bleedoutDuration = Mathf.Max(5f, cfg.bleedoutDurationSec);
+            reviveChannelDuration = Mathf.Max(0.5f, cfg.reviveChannelDurationSec);
+
+            if (!IsNetworkSessionActive)
+            {
+                if (offlineLifeState == PlayerLifeState.Alive) offlineHealth = maxHealth;
+                offlineBleedout = bleedoutDuration;
+            }
+            else if (IsSpawned && IsServer && lifeState.Value == PlayerLifeState.Alive)
+            {
+                currentHealth.Value = maxHealth;
+            }
+        }
+
+        [Header("Debug Controls")]
+        [SerializeField] private bool enableDebugKeys = false;
 
         // Server-authoritative synchronized network state
         private readonly NetworkVariable<float> currentHealth = new NetworkVariable<float>(
@@ -54,9 +88,19 @@ namespace TheLastSignal.Entities.Player
         private readonly NetworkVariable<float> bleedoutRemaining = new NetworkVariable<float>(
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<float> reviveProgress = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         // Offline / Single-player fallback state
         private float offlineHealth = 100f;
         private PlayerLifeState offlineLifeState = PlayerLifeState.Alive;
+        private float offlineBleedout = 60f;
+        private float offlineReviveProgress = 0f;
+
+        // Server/client revive channeling tracking
+        private ulong activeRescuerClientId = ulong.MaxValue;
+        private float reviveElapsed = 0f;
+        private bool localChannelSent = false;
 
         /// <summary>Invoked on all clients whenever health value changes (currentHealth, maxHealth).</summary>
         public event Action<float, float> OnHealthChanged;
@@ -73,19 +117,25 @@ namespace TheLastSignal.Entities.Player
         /// <summary>Normalized health ratio between 0 and 1.</summary>
         public float HealthPercent => maxHealth > 0.001f ? Mathf.Clamp01(CurrentHealth / maxHealth) : 0f;
 
-        /// <summary>Current life state: Alive, Downed, or Dead.</summary>
+        /// <summary>Current life state: Alive, Downed, Dead, or Escaped.</summary>
         public PlayerLifeState LifeState => IsNetworkSessionActive && IsSpawned ? lifeState.Value : offlineLifeState;
 
         public bool IsAlive => LifeState == PlayerLifeState.Alive;
         public bool IsDowned => LifeState == PlayerLifeState.Downed;
         public bool IsDead => LifeState == PlayerLifeState.Dead;
+        public bool IsEscaped => LifeState == PlayerLifeState.Escaped;
         public float DownedCrawlSpeedMultiplier => downedCrawlSpeedMultiplier;
-        public float BleedoutRemaining => IsNetworkSessionActive && IsSpawned ? bleedoutRemaining.Value : 0f;
+        public float BleedoutRemaining => IsNetworkSessionActive && IsSpawned ? bleedoutRemaining.Value : offlineBleedout;
+        public float ReviveProgress => IsNetworkSessionActive && IsSpawned ? reviveProgress.Value : offlineReviveProgress;
+        public bool IsBeingRevived => IsDowned && ReviveProgress > 0.001f;
+        public float ReviveChannelDuration => reviveChannelDuration;
 
         private void Awake()
         {
             offlineHealth = maxHealth;
             offlineLifeState = PlayerLifeState.Alive;
+            offlineBleedout = bleedoutDuration;
+            offlineReviveProgress = 0f;
         }
 
         public override void OnNetworkSpawn()
@@ -100,6 +150,9 @@ namespace TheLastSignal.Entities.Player
                 currentHealth.Value = maxHealth;
                 lifeState.Value = PlayerLifeState.Alive;
                 bleedoutRemaining.Value = bleedoutDuration;
+                reviveProgress.Value = 0f;
+                activeRescuerClientId = ulong.MaxValue;
+                reviveElapsed = 0f;
             }
 
             if (IsOwner)
@@ -131,8 +184,11 @@ namespace TheLastSignal.Entities.Player
         {
             if (!IsNetworkSessionActive)
             {
-                Local = this;
-                OnLocalPlayerHealthSpawned?.Invoke(this);
+                if (Local == null)
+                {
+                    Local = this;
+                    OnLocalPlayerHealthSpawned?.Invoke(this);
+                }
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
                 OnLifeStateChanged?.Invoke(offlineLifeState);
             }
@@ -149,6 +205,15 @@ namespace TheLastSignal.Entities.Player
         private void OnDisable()
         {
             activePlayers.Remove(this);
+            if (gameOverRunner == this)
+            {
+                if (gameOverCoroutine != null)
+                {
+                    StopCoroutine(gameOverCoroutine);
+                }
+                gameOverCoroutine = null;
+                gameOverRunner = null;
+            }
             CheckAllPlayersDownedCondition();
         }
 
@@ -160,6 +225,29 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
+            // Server-authoritative channeled revive progress tick (F-06)
+            if (IsNetworkSessionActive && IsServer && activeRescuerClientId != ulong.MaxValue)
+            {
+                if (lifeState.Value == PlayerLifeState.Downed && TryValidateRescuer(activeRescuerClientId, out PlayerController rescuer))
+                {
+                    float rate = GetSanityActionRate(rescuer);
+                    reviveElapsed += Time.deltaTime * rate;
+                    float duration = Mathf.Max(0.5f, reviveChannelDuration);
+                    reviveProgress.Value = Mathf.Clamp01(reviveElapsed / duration);
+
+                    if (reviveElapsed >= duration)
+                    {
+                        rescuer?.RecordTeammateRevived();
+                        ResetReviveChannelServer();
+                        Revive();
+                    }
+                }
+                else
+                {
+                    ResetReviveChannelServer();
+                }
+            }
+
             // Bleedout countdown on server when downed
             if (IsServer && enableBleedout && lifeState.Value == PlayerLifeState.Downed)
             {
@@ -171,23 +259,36 @@ namespace TheLastSignal.Entities.Player
                     CheckAllPlayersDownedCondition();
                 }
             }
+            else if (!IsNetworkSessionActive && enableBleedout && offlineLifeState == PlayerLifeState.Downed)
+            {
+                offlineBleedout -= Time.deltaTime;
+                if (offlineBleedout <= 0f)
+                {
+                    offlineBleedout = 0f;
+                    offlineLifeState = PlayerLifeState.Dead;
+                    OnLifeStateChanged?.Invoke(offlineLifeState);
+                    Debug.Log($"<color=red>[PlayerHealth]</color> Offline player bled out and DIED!");
+                    CheckAllPlayersDownedCondition();
+                }
+            }
 
-            // Development / test shortcuts for local player
-            if (enableDebugKeys && (IsOwner || !IsNetworkSessionActive))
+            // Development / test shortcuts for local player (Editor/Debug builds only, unpaused)
+#if UNITY_EDITOR || DEBUG
+            if (enableDebugKeys && (IsOwner || !IsNetworkSessionActive) &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 CheckDebugInputs();
             }
+#endif
         }
 
         private void CheckDebugInputs()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
-            if (kb.hKey.wasPressedThisFrame)
-            {
-                TakeDamageFromClient(25f);
-            }
+            // 'H' key damage hotkey removed per user request
             if (kb.jKey.wasPressedThisFrame)
             {
                 HealFromClient(25f);
@@ -201,11 +302,45 @@ namespace TheLastSignal.Entities.Player
         private void HandleNetworkHealthChanged(float previous, float current)
         {
             OnHealthChanged?.Invoke(current, maxHealth);
+            if (!IsSpawned) return;
+
+            bool isLocal = IsOwner;
+            if (current < previous - 0.01f && lifeState.Value == PlayerLifeState.Alive)
+            {
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Hurt, transform.position, isLocal);
+            }
+            else if (current > previous + 0.01f && lifeState.Value == PlayerLifeState.Alive && !justRevivedThisFrame)
+            {
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Heal, transform.position, isLocal);
+            }
+            justRevivedThisFrame = false;
         }
+
+        private bool justRevivedThisFrame = false;
 
         private void HandleNetworkLifeStateChanged(PlayerLifeState previous, PlayerLifeState current)
         {
+            if (current != PlayerLifeState.Downed)
+            {
+                localChannelSent = false;
+            }
             OnLifeStateChanged?.Invoke(current);
+            if (!IsSpawned || previous == current) return;
+
+            bool isLocal = IsOwner;
+            if (current == PlayerLifeState.Downed || current == PlayerLifeState.Dead)
+            {
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Downed, transform.position, isLocal);
+            }
+            else if (current == PlayerLifeState.Alive && previous == PlayerLifeState.Downed)
+            {
+                justRevivedThisFrame = true;
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.ReviveComplete, transform.position, isLocal);
+            }
+            else if (current == PlayerLifeState.Escaped)
+            {
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Escaped, transform.position, isLocal);
+            }
         }
 
         // =====================================================================
@@ -253,12 +388,57 @@ namespace TheLastSignal.Entities.Player
                 if (offlineHealth <= 0f)
                 {
                     offlineLifeState = PlayerLifeState.Downed;
+                    offlineBleedout = bleedoutDuration;
                     Debug.Log($"<color=red>[PlayerHealth]</color> Offline player entered DOWNED state!");
+                    GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Downed, transform.position, true);
                     CheckAllPlayersDownedCondition();
+                }
+                else
+                {
+                    GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Hurt, transform.position, true);
                 }
 
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
                 OnLifeStateChanged?.Invoke(offlineLifeState);
+            }
+        }
+
+        /// <summary>
+        /// Slashes or damages a Downed player, drastically reducing bleedout timer.
+        /// If bleedout reaches 0, the player dies immediately.
+        /// </summary>
+        public void DamageDowned(float bleedoutDrain = 30f)
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer) return;
+                if (lifeState.Value != PlayerLifeState.Downed) return;
+
+                bleedoutRemaining.Value = Mathf.Max(0f, bleedoutRemaining.Value - bleedoutDrain);
+                Debug.Log($"<color=red>[PlayerHealth]</color> Downed player {gameObject.name} slashed! Bleedout remaining: {bleedoutRemaining.Value:0.0}s");
+                if (bleedoutRemaining.Value <= 0f)
+                {
+                    bleedoutRemaining.Value = 0f;
+                    lifeState.Value = PlayerLifeState.Dead;
+                    Debug.Log($"<color=red>[PlayerHealth]</color> Player {gameObject.name} bled out and DIED!");
+                    CheckAllPlayersDownedCondition();
+                }
+            }
+            else
+            {
+                if (offlineLifeState != PlayerLifeState.Downed) return;
+
+                offlineBleedout = Mathf.Max(0f, offlineBleedout - bleedoutDrain);
+                Debug.Log($"<color=red>[PlayerHealth]</color> Offline downed player slashed! Bleedout remaining: {offlineBleedout:0.0}s");
+                if (offlineBleedout <= 0f)
+                {
+                    offlineBleedout = 0f;
+                    offlineLifeState = PlayerLifeState.Dead;
+                    GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Downed, transform.position, true);
+                    OnLifeStateChanged?.Invoke(offlineLifeState);
+                    Debug.Log($"<color=red>[PlayerHealth]</color> Offline player DIED!");
+                    CheckAllPlayersDownedCondition();
+                }
             }
         }
 
@@ -286,6 +466,7 @@ namespace TheLastSignal.Entities.Player
                 if (offlineLifeState != PlayerLifeState.Alive) return;
 
                 offlineHealth = Mathf.Min(maxHealth, offlineHealth + amount);
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Heal, transform.position, true);
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
             }
         }
@@ -318,6 +499,8 @@ namespace TheLastSignal.Entities.Player
 
                 offlineHealth = Mathf.Clamp(targetHp, 1f, maxHealth);
                 offlineLifeState = PlayerLifeState.Alive;
+                offlineBleedout = bleedoutDuration;
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.ReviveComplete, transform.position, true);
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
                 OnLifeStateChanged?.Invoke(offlineLifeState);
                 Debug.Log($"<color=green>[PlayerHealth]</color> Offline player was REVIVED with {offlineHealth} HP!");
@@ -353,6 +536,39 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        /// <summary>
+        /// Server-authoritative (or offline) transition to Escaped once a living Survivor extracts through an unlocked ExitZone.
+        /// </summary>
+        public void MarkEscaped()
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer)
+                {
+                    Debug.LogWarning("[PlayerHealth] MarkEscaped called on client directly.");
+                    return;
+                }
+
+                if (lifeState.Value != PlayerLifeState.Alive) return;
+
+                ResetReviveChannelServer();
+                lifeState.Value = PlayerLifeState.Escaped;
+                Debug.Log($"<color=lime>[PlayerHealth]</color> Survivor {gameObject.name} transitioned to ESCAPED!");
+                CheckAllPlayersDownedCondition();
+            }
+            else
+            {
+                if (offlineLifeState != PlayerLifeState.Alive) return;
+
+                offlineReviveProgress = 0f;
+                offlineLifeState = PlayerLifeState.Escaped;
+                GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Escaped, transform.position, true);
+                OnLifeStateChanged?.Invoke(offlineLifeState);
+                Debug.Log($"<color=lime>[PlayerHealth]</color> Offline Survivor {gameObject.name} transitioned to ESCAPED!");
+                CheckAllPlayersDownedCondition();
+            }
+        }
+
         public void ReviveFromClient(float restoredHp = -1f)
         {
             if (IsNetworkSessionActive)
@@ -365,48 +581,217 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestTakeDamageServerRpc(float amount)
+        /// <summary>
+        /// Starts or continues a channeled revive interaction from <paramref name="rescuer"/> (F-06).
+        /// In networked games, notifies the Server once on start while the Server itself ticks progress and re-validates every frame.
+        /// </summary>
+        public void BeginOrTickRevive(PlayerController rescuer, float deltaTime)
         {
-            TakeDamage(amount);
+            if (!CanInteract(rescuer))
+            {
+                CancelReviveChannel(rescuer);
+                return;
+            }
+
+            if (IsNetworkSessionActive)
+            {
+                if (IsServer)
+                {
+                    ulong hostId = rescuer.IsSpawned ? rescuer.OwnerClientId : NetworkManager.ServerClientId;
+                    if (activeRescuerClientId != hostId)
+                    {
+                        activeRescuerClientId = hostId;
+                        reviveElapsed = 0f;
+                    }
+                }
+                else if (!localChannelSent)
+                {
+                    localChannelSent = true;
+                    SetReviveChannelingServerRpc(true);
+                }
+            }
+            else
+            {
+                float rate = GetSanityActionRate(rescuer);
+                float duration = Mathf.Max(0.5f, reviveChannelDuration);
+                offlineReviveProgress = Mathf.Clamp01(offlineReviveProgress + ((deltaTime * rate) / duration));
+                if (offlineReviveProgress >= 1f)
+                {
+                    offlineReviveProgress = 0f;
+                    Revive();
+                }
+            }
+        }
+
+        public void CancelReviveChannel(PlayerController rescuer = null)
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (IsServer)
+                {
+                    if (rescuer == null || !rescuer.IsSpawned || activeRescuerClientId == rescuer.OwnerClientId)
+                    {
+                        ResetReviveChannelServer();
+                    }
+                }
+                else if (localChannelSent)
+                {
+                    localChannelSent = false;
+                    SetReviveChannelingServerRpc(false);
+                }
+            }
+            else
+            {
+                offlineReviveProgress = 0f;
+            }
+        }
+
+        private void ResetReviveChannelServer()
+        {
+            activeRescuerClientId = ulong.MaxValue;
+            reviveElapsed = 0f;
+            if (IsSpawned)
+            {
+                reviveProgress.Value = 0f;
+            }
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestHealServerRpc(float amount)
+        private void SetReviveChannelingServerRpc(bool active, RpcParams rpcParams = default)
         {
-            Heal(amount);
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            if (!active)
+            {
+                if (activeRescuerClientId == senderId)
+                {
+                    ResetReviveChannelServer();
+                }
+                return;
+            }
+
+            if (lifeState.Value != PlayerLifeState.Downed)
+            {
+                return;
+            }
+
+            if (!TryValidateRescuer(senderId, out _))
+            {
+                Debug.LogWarning($"[PlayerHealth] Rejected revive channel start from client {senderId} on {name}: invalid role, life state, or distance.");
+                return;
+            }
+
+            // Do not hijack if another rescuer is already actively channeling on this victim
+            if (activeRescuerClientId == ulong.MaxValue || activeRescuerClientId == senderId)
+            {
+                if (activeRescuerClientId != senderId)
+                {
+                    reviveElapsed = 0f;
+                    reviveProgress.Value = 0f;
+                }
+                activeRescuerClientId = senderId;
+            }
+        }
+
+        private bool TryValidateRescuer(ulong rescuerClientId, out PlayerController rescuer)
+        {
+            rescuer = null;
+            if (NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(rescuerClientId, out NetworkClient client)
+                || client.PlayerObject == null)
+            {
+                return false;
+            }
+
+            if (!client.PlayerObject.TryGetComponent(out rescuer) || rescuer == null)
+            {
+                return false;
+            }
+
+            if (rescuer.gameObject == gameObject || rescuer.IsMonster)
+            {
+                return false;
+            }
+
+            if (rescuer.TryGetComponent(out PlayerHealth rescuerHealth) && !rescuerHealth.IsAlive)
+            {
+                return false;
+            }
+
+            float maxRange = Mathf.Max(rescuer.InteractionRange + 0.8f, 2.5f);
+            return ((Vector2)rescuer.transform.position - (Vector2)transform.position).sqrMagnitude <= (maxRange * maxRange);
+        }
+
+        private static float GetSanityActionRate(PlayerController rescuer)
+        {
+            if (rescuer == null || rescuer.IsMonster) return 1f;
+
+            float rate = 1f;
+            if (rescuer.TryGetComponent(out PlayerSanityState sanity))
+            {
+                var config = TheLastSignal.Core.GameManager.Instance != null ? TheLastSignal.Core.GameManager.Instance.SanityConfig : null;
+                if (config != null) rate = config.GetActionSpeedMultiplier(sanity.Sanity);
+                else if (sanity.Sanity <= 15f) rate = 0.65f;
+                else if (sanity.Sanity <= 40f) rate = 0.80f;
+            }
+
+            // Passive Team Synergy: Logistics acts as Squad Medic
+            if (rescuer.TryGetComponent(out PlayerRole playerRole) && playerRole.Role == SurvivorRole.Logistics)
+            {
+                rate *= TheLastSignal.Core.Backend.GameBalanceConfig.Active.logisticsReviveSpeedMultiplier;
+            }
+
+            return rate;
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestTakeDamageServerRpc(float amount, RpcParams rpcParams = default)
+        {
+            Debug.LogWarning("[PlayerHealth] Rejected RequestTakeDamageServerRpc: client self-damage is disabled in networked sessions.");
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestHealServerRpc(float amount, RpcParams rpcParams = default)
+        {
+            Debug.LogWarning("[PlayerHealth] Rejected RequestHealServerRpc: client self-heal is disabled in networked sessions.");
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestReviveServerRpc(float restoredHp)
+        private void RequestReviveServerRpc(float restoredHp, RpcParams rpcParams = default)
         {
-            Revive(restoredHp);
+            Debug.LogWarning("[PlayerHealth] Rejected RequestReviveServerRpc: use channeled revive ([E] hold) in networked sessions.");
         }
 
         // =====================================================================
-        // IINTERACTABLE IMPLEMENTATION (Revive downed teammate)
+        // IINTERACTABLE IMPLEMENTATION (Channeled Revive downed teammate)
         // =====================================================================
 
-        public string InteractionPrompt => "[E] Revive Teammate";
+        public string InteractionPrompt => IsBeingRevived
+            ? TheLastSignal.Core.GameLocalization.Text($"[E] Đang hồi sinh... {(ReviveProgress * 100f):0}%", $"[E] Reviving... {(ReviveProgress * 100f):0}%")
+            : TheLastSignal.Core.GameLocalization.Text("[E] Giữ để Hồi Sinh Đồng Đội", "[E] Hold to Revive Teammate");
 
         public string GetInteractionPrompt() => InteractionPrompt;
 
         public bool CanInteract(PlayerController rescuer)
         {
             if (!IsDowned) return false;
-            if (rescuer == null || rescuer.gameObject == gameObject) return false;
+            if (rescuer == null || rescuer.gameObject == gameObject || rescuer.IsMonster) return false;
             if (rescuer.TryGetComponent(out PlayerHealth rescuerHealth) && !rescuerHealth.IsAlive) return false;
+
+            float maxRange = Mathf.Max(rescuer.InteractionRange + 0.8f, 2.5f);
+            if (((Vector2)rescuer.transform.position - (Vector2)transform.position).sqrMagnitude > maxRange * maxRange)
+            {
+                return false;
+            }
             return true;
         }
 
         public void Interact(PlayerController rescuer)
         {
             if (!CanInteract(rescuer)) return;
-            ReviveFromClient();
+            BeginOrTickRevive(rescuer, Time.deltaTime);
         }
 
         // =====================================================================
-        // SESSION STATE & GAME OVER EVALUATION
+        // SESSION STATE & GAME OVER / EXTRACTION EVALUATION
         // =====================================================================
 
         /// <summary>
@@ -414,6 +799,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public void ResetHealth()
         {
+            localChannelSent = false;
             if (IsNetworkSessionActive)
             {
                 if (IsServer)
@@ -421,12 +807,15 @@ namespace TheLastSignal.Entities.Player
                     currentHealth.Value = maxHealth;
                     lifeState.Value = PlayerLifeState.Alive;
                     bleedoutRemaining.Value = bleedoutDuration;
+                    ResetReviveChannelServer();
                 }
             }
             else
             {
                 offlineHealth = maxHealth;
                 offlineLifeState = PlayerLifeState.Alive;
+                offlineBleedout = bleedoutDuration;
+                offlineReviveProgress = 0f;
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
                 OnLifeStateChanged?.Invoke(offlineLifeState);
             }
@@ -438,18 +827,19 @@ namespace TheLastSignal.Entities.Player
         private static PlayerHealth gameOverRunner;
 
         /// <summary>
-        /// Server-authoritative check to verify whether all active survivors are downed or dead.
-        /// If all survivors are incapacitated, triggers Game Over after a 1.2s delay.
+        /// Server-authoritative evaluation of match termination across all non-Monster Survivors:
+        /// - Any Survivor still Alive -> match continues.
+        /// - 0 Alive Survivors & >= 1 Escaped (immediate when 0 Downed remain, or after 1.2s grace if remaining downed cannot self-revive) -> Survivor Victory.
+        /// - 0 Alive Survivors & 0 Escaped -> Shade Victory after 1.2s grace.
         /// </summary>
         public static void CheckAllPlayersDownedCondition()
         {
-            // Only server or offline host determines game over
             if (IsNetworkSessionActive && NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
             {
                 return;
             }
 
-            if (GameManager.Instance == null || !GameManager.Instance.IsPlaying)
+            if (TheLastSignal.Core.GameManager.Instance == null || !TheLastSignal.Core.GameManager.Instance.IsPlaying)
             {
                 return;
             }
@@ -459,36 +849,28 @@ namespace TheLastSignal.Entities.Player
                 return;
             }
 
-            bool allDownedOrDead = true;
+            bool anySurvivorFound = false;
+            int aliveCount = 0;
+            int downedCount = 0;
+            int escapedCount = 0;
+
             for (int i = 0; i < activePlayers.Count; i++)
             {
                 PlayerHealth p = activePlayers[i];
-                if (p != null && p.IsAlive)
-                {
-                    allDownedOrDead = false;
-                    break;
-                }
-            }
+                if (p == null) continue;
 
-            if (allDownedOrDead)
-            {
-                PlayerHealth runner = null;
-                for (int i = 0; i < activePlayers.Count; i++)
+                if (p.TryGetComponent(out PlayerController ctrl) && ctrl.IsMonster)
                 {
-                    if (activePlayers[i] != null && activePlayers[i].gameObject.activeInHierarchy)
-                    {
-                        runner = activePlayers[i];
-                        break;
-                    }
+                    continue;
                 }
 
-                if (runner != null && gameOverCoroutine == null)
-                {
-                    gameOverRunner = runner;
-                    gameOverCoroutine = runner.StartCoroutine(DelayedGameOverRoutine());
-                }
+                anySurvivorFound = true;
+                if (p.IsAlive) aliveCount++;
+                else if (p.IsDowned) downedCount++;
+                else if (p.IsEscaped) escapedCount++;
             }
-            else
+
+            if (!anySurvivorFound || aliveCount > 0)
             {
                 if (gameOverCoroutine != null && gameOverRunner != null)
                 {
@@ -496,35 +878,80 @@ namespace TheLastSignal.Entities.Player
                     gameOverCoroutine = null;
                     gameOverRunner = null;
                 }
+                return;
+            }
+
+            // All living survivors have extracted with nobody left Downed -> immediate Survivor Victory
+            if (escapedCount > 0 && downedCount == 0)
+            {
+                if (gameOverCoroutine != null && gameOverRunner != null)
+                {
+                    gameOverRunner.StopCoroutine(gameOverCoroutine);
+                    gameOverCoroutine = null;
+                    gameOverRunner = null;
+                }
+                TheLastSignal.Core.GameManager.Instance.NotifySurvivorsEscapedVictory();
+                return;
+            }
+
+            PlayerHealth runner = null;
+            for (int i = 0; i < activePlayers.Count; i++)
+            {
+                if (activePlayers[i] != null && activePlayers[i].gameObject.activeInHierarchy)
+                {
+                    runner = activePlayers[i];
+                    break;
+                }
+            }
+
+            if (runner != null && gameOverCoroutine == null)
+            {
+                gameOverRunner = runner;
+                gameOverCoroutine = runner.StartCoroutine(DelayedGameOverRoutine());
             }
         }
 
         private static IEnumerator DelayedGameOverRoutine()
         {
-            yield return new WaitForSeconds(1.2f);
+            float graceDelay = Mathf.Max(0.1f, TheLastSignal.Core.Backend.GameBalanceConfig.Active.gameOverGraceDelaySec);
+            yield return new WaitForSeconds(graceDelay);
             gameOverCoroutine = null;
             gameOverRunner = null;
 
-            if (GameManager.Instance == null || !GameManager.Instance.IsPlaying)
+            if (TheLastSignal.Core.GameManager.Instance == null || !TheLastSignal.Core.GameManager.Instance.IsPlaying)
             {
                 yield break;
             }
 
-            bool allStillDownedOrDead = true;
+            bool anySurvivorFound = false;
+            int aliveCount = 0;
+            int escapedCount = 0;
+
             for (int i = 0; i < activePlayers.Count; i++)
             {
                 PlayerHealth p = activePlayers[i];
-                if (p != null && p.IsAlive)
-                {
-                    allStillDownedOrDead = false;
-                    break;
-                }
+                if (p == null) continue;
+                if (p.TryGetComponent(out PlayerController ctrl) && ctrl.IsMonster) continue;
+
+                anySurvivorFound = true;
+                if (p.IsAlive) aliveCount++;
+                else if (p.IsEscaped) escapedCount++;
             }
 
-            if (allStillDownedOrDead)
+            if (!anySurvivorFound || aliveCount > 0)
+            {
+                yield break;
+            }
+
+            if (escapedCount > 0)
+            {
+                Debug.Log($"<color=lime>[PlayerHealth]</color> Match ended with {escapedCount} escaped Survivor(s) and no remaining living crew. Awarding Survivor Victory.");
+                TheLastSignal.Core.GameManager.Instance.NotifySurvivorsEscapedVictory();
+            }
+            else
             {
                 Debug.Log("<color=red>[PlayerHealth]</color> ALL SURVIVORS ARE DOWNED! Triggering Game Over.");
-                GameManager.Instance.NotifyAllPlayersDowned();
+                TheLastSignal.Core.GameManager.Instance.NotifyAllPlayersDowned();
             }
         }
     }
