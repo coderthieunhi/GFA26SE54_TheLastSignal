@@ -16,6 +16,11 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void Start()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             ApplyState();
         }
 

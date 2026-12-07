@@ -16,6 +16,11 @@ namespace TheLastSignal.Juice
 
         void Awake()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             light2d = GetComponent<Light2D>();
             baseIntensity = light2d.intensity;
             targetIntensity = baseIntensity;
@@ -23,6 +28,13 @@ namespace TheLastSignal.Juice
 
         void Update()
         {
+            if (!SceneLight2DCuller.IsNearMainCamera(transform.position, 8f))
+            {
+                if (light2d != null && light2d.enabled) light2d.enabled = false;
+                return;
+            }
+            if (light2d != null && !light2d.enabled) light2d.enabled = true;
+
             if (Random.value < flickerChance)
             {
                 targetIntensity = Random.Range(minIntensity, maxIntensity);

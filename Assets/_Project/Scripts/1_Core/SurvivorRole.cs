@@ -13,4 +13,11 @@ namespace TheLastSignal.Core
         Mechanic = 1, // Backwards-compatible alias for prototype codebase
         Logistics = 2
     }
+
+    public enum SoloDifficulty
+    {
+        Easy = 0,
+        Normal = 1,
+        Hard = 2
+    }
 }

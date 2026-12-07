@@ -63,6 +63,7 @@ namespace TheLastSignal.Core
             Allocation allocation = await RelayService.Instance.CreateAllocationAsync(maxConnections);
             string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
 
+            ResetConnectionApprovalState();
             transport.SetRelayServerData(allocation.ToRelayServerData(RelayConnectionType));
 
             JoinCode = joinCode;
@@ -88,6 +89,7 @@ namespace TheLastSignal.Core
 
             JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(joinCode.Trim());
 
+            ResetConnectionApprovalState();
             transport.SetRelayServerData(joinAllocation.ToRelayServerData(RelayConnectionType));
 
             JoinCode = joinCode.Trim();
@@ -97,6 +99,7 @@ namespace TheLastSignal.Core
         /// <summary>Starts this instance as the Host (listen server) for a Host-Client session.</summary>
         public bool StartHost()
         {
+            ResetConnectionApprovalState();
             return networkManager != null && networkManager.StartHost();
         }
 
@@ -124,6 +127,7 @@ namespace TheLastSignal.Core
         /// <summary>Starts this instance as a Client connecting to the Relay-allocated Host.</summary>
         public bool StartClient()
         {
+            ResetConnectionApprovalState();
             return networkManager != null && networkManager.StartClient();
         }
 
@@ -142,7 +146,41 @@ namespace TheLastSignal.Core
                 return false;
             }
 
-            transport.SetConnectionData(forceOverrideCommandLineArgs: true, ipv4Address: serverAddress, port: port);
+            string resolvedAddress = serverAddress != null ? serverAddress.Trim() : string.Empty;
+            if (string.Equals(resolvedAddress, "localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedAddress = "127.0.0.1";
+            }
+            else if (!System.Net.IPAddress.TryParse(resolvedAddress, out _))
+            {
+                try
+                {
+                    System.Net.IPAddress[] addresses = System.Net.Dns.GetHostAddresses(resolvedAddress);
+                    string ipv4 = null;
+                    for (int i = 0; i < addresses.Length; i++)
+                    {
+                        if (addresses[i].AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                        {
+                            ipv4 = addresses[i].ToString();
+                            break;
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(ipv4))
+                    {
+                        Debug.LogError($"[NetworkManagerExt] Could not resolve IPv4 address for host '{resolvedAddress}'.");
+                        return false;
+                    }
+                    resolvedAddress = ipv4;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[NetworkManagerExt] DNS lookup failed for '{resolvedAddress}': {ex.Message}");
+                    return false;
+                }
+            }
+
+            transport.SetConnectionData(forceOverrideCommandLineArgs: true, ipv4Address: resolvedAddress, port: port);
             networkManager.NetworkConfig.ConnectionApproval = true;
             networkManager.NetworkConfig.ConnectionData = joinTokenPayload ?? Array.Empty<byte>();
 
@@ -158,6 +196,21 @@ namespace TheLastSignal.Core
             }
 
             JoinCode = null;
+            ResetConnectionApprovalState();
+        }
+
+        private void ResetConnectionApprovalState()
+        {
+            if (networkManager == null) return;
+            if (networkManager.NetworkConfig != null)
+            {
+                networkManager.NetworkConfig.ConnectionApproval = false;
+                networkManager.NetworkConfig.ConnectionData = Array.Empty<byte>();
+            }
+            if (networkManager.ConnectionApprovalCallback != null)
+            {
+                networkManager.ConnectionApprovalCallback = null;
+            }
         }
     }
 }

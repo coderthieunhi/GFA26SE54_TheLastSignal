@@ -25,6 +25,7 @@ namespace TheLastSignal.UI.Tasks
         private Canvas canvas;
         private Image wireImage;
         private bool isConnected = false;
+        private bool dropHandledThisDrag = false;
 
         public bool IsLeft => isLeft;
         public WireColorType ColorType => colorType;
@@ -110,6 +111,13 @@ namespace TheLastSignal.UI.Tasks
         {
             if (!isLeft || isConnected || (manager != null && manager.IsFaultLocked)) return;
 
+            dropHandledThisDrag = false;
+
+            if (manager != null)
+            {
+                manager.PlayDragStartSfx();
+            }
+
             if (wireLine != null)
             {
                 EnsureWireParenting();
@@ -128,6 +136,13 @@ namespace TheLastSignal.UI.Tasks
         {
             if (!isLeft || isConnected) return;
 
+            if (dropHandledThisDrag)
+            {
+                dropHandledThisDrag = false;
+                ResetWire();
+                return;
+            }
+
             if (manager != null && manager.IsFaultLocked)
             {
                 ResetWire();
@@ -142,6 +157,10 @@ namespace TheLastSignal.UI.Tasks
                 return;
             }
 
+            if (manager != null)
+            {
+                manager.PlaySnapBackSfx();
+            }
             ResetWire();
         }
 
@@ -154,6 +173,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 if (draggedPoint.IsLeft && !draggedPoint.IsConnected)
                 {
+                    draggedPoint.dropHandledThisDrag = true;
                     if (manager != null)
                     {
                         manager.TryConnectWire(draggedPoint, this);
@@ -225,10 +245,12 @@ namespace TheLastSignal.UI.Tasks
                     if (draggedPoint.ColorType == colorType)
                     {
                         if (socketLight != null) socketLight.color = Color.yellow; // Hover highlight
+                        if (manager != null) manager.PlaySocketHoverSfx(true);
                     }
                     else
                     {
                         if (socketLight != null) socketLight.color = new Color(0.9f, 0.2f, 0.2f, 1f); // Mismatch hover warning
+                        if (manager != null) manager.PlaySocketHoverSfx(false);
                     }
                 }
             }

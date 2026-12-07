@@ -35,6 +35,11 @@ namespace TheLastSignal.Core.Backend
             }
         }
 
+        public Task<MatchBalanceConfig> FetchMatchConfigAsync()
+        {
+            return Task.FromResult<MatchBalanceConfig>(null);
+        }
+
         public Task<JoinTokenValidationResult> ValidateTokenAsync(string joinToken, ulong clientTransportId)
         {
             bool matches = acceptAnyToken || (!string.IsNullOrEmpty(expectedToken) && joinToken == expectedToken);

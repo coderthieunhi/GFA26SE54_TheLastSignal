@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -127,14 +128,17 @@ namespace TheLastSignal.UI.Tasks
 
         private const int GridRows = 4;
         private const int GridCols = 4;
+        private int openedFrame = -1;
         private GridCell[,] grid = new GridCell[GridRows, GridCols];
 
         private PlayerController activePlayer;
         private TaskLocation activeTaskLocation;
+        private TheLastSignal.Core.GameLanguage builtLanguage = TheLastSignal.Core.GameLanguage.English;
 
         private int selectedRow = 0;
         private int selectedCol = 0;
         private bool isFinished = false;
+        private bool subTaskReported = false;
 
         // Breaker Trip & Cooling System
         private bool isBreakerTripped = false;
@@ -180,6 +184,24 @@ namespace TheLastSignal.UI.Tasks
             EnsureAudioSource();
             GenerateProceduralAudio();
             BindAllButtons();
+
+            if (rootPanel != null)
+            {
+                rootPanel.SetActive(false);
+            }
+
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += OnLanguageChanged;
+        }
+
+        private void OnDestroy()
+        {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= OnLanguageChanged;
+
+            if (_instance == this) _instance = null;
+            if (relayClickClip != null) { Destroy(relayClickClip); relayClickClip = null; }
+            if (sparkZapClip != null) { Destroy(sparkZapClip); sparkZapClip = null; }
+            if (powerSurgeClip != null) { Destroy(powerSurgeClip); powerSurgeClip = null; }
+            if (humPulseClip != null) { Destroy(humPulseClip); humPulseClip = null; }
         }
 
         public void BindAllButtons()
@@ -194,6 +216,7 @@ namespace TheLastSignal.UI.Tasks
         private void Update()
         {
             if (!IsOpen || isFinished) return;
+            if (Time.frameCount <= openedFrame) return;
 
             // Handle Breaker Trip Cooldown
             if (tripCooldownTimer > 0f)
@@ -205,7 +228,9 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (breakerCooldownText != null)
                 {
-                    breakerCooldownText.text = $"COOLING RELAY: {Mathf.Max(0f, tripCooldownTimer):F1}s";
+                    breakerCooldownText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"LÀM MÁT RƠ-LE: {Mathf.Max(0f, tripCooldownTimer):F1}s",
+                        $"COOLING RELAY: {Mathf.Max(0f, tripCooldownTimer):F1}s");
                 }
 
                 if (tripCooldownTimer <= 0f)
@@ -239,11 +264,12 @@ namespace TheLastSignal.UI.Tasks
 
         private void HandleKeyboardInput()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            // Close on ESC
-            if (kb.escapeKey.wasPressedThisFrame)
+            // Close on ESC (guard: don't fire while Pause Menu is open)
+            if (kb.escapeKey.wasPressedThisFrame && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 CloseMinigame();
                 return;
@@ -468,7 +494,7 @@ namespace TheLastSignal.UI.Tasks
 
                     if (breakerStatusText != null)
                     {
-                        breakerStatusText.text = "<color=#00FF7F>ARMED // READY</color>";
+                        breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
                     }
                     if (breakerCooldownFill != null)
                     {
@@ -477,7 +503,7 @@ namespace TheLastSignal.UI.Tasks
                     }
                     if (breakerCooldownText != null)
                     {
-                        breakerCooldownText.text = "NORMAL OPERATING STATE";
+                        breakerCooldownText.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI HOẠT ĐỘNG BÌNH THƯỜNG", "NORMAL OPERATING STATE");
                     }
                 }
                 else
@@ -498,7 +524,14 @@ namespace TheLastSignal.UI.Tasks
             // Normal Flow Operation
             UpdateConduitGraphics();
 
+            if (energizedCount > lastEnergizedCount && energizedCount > 1)
+            {
+                PlayHumPulse();
+            }
+            lastEnergizedCount = energizedCount;
+
             // Telemetry Updates
+            _lastCircuitComplete = false;
             if (nodesEnergizedText != null)
             {
                 nodesEnergizedText.text = $"{energizedCount} / 16 ({(energizedCount * 100 / 16)}%)";
@@ -507,30 +540,13 @@ namespace TheLastSignal.UI.Tasks
             // Check Win Condition: Cell (3,3) is energized AND has East port open to output sink
             GridCell endCell = grid[GridRows - 1, GridCols - 1];
             bool circuitComplete = (endCell != null && endCell.isEnergized && (endCell.CurrentPorts & PortFlags.East) != 0);
-
-            if (efficiencyText != null)
-            {
-                int eff = circuitComplete ? 100 : Mathf.Clamp(energizedCount * 6, 0, 85);
-                efficiencyText.text = $"{eff}% NOMINAL";
-            }
+            _lastCircuitComplete = circuitComplete;
+            _lastCircuitState = circuitComplete ? "restored" : (!powerConnectedAtInlet ? "disconnected" : "routing");
+            RefreshDynamicTelemetryTexts();
 
             if (circuitComplete)
             {
                 TriggerCircuitSuccess();
-            }
-            else
-            {
-                if (circuitStateText != null)
-                {
-                    if (!powerConnectedAtInlet)
-                    {
-                        circuitStateText.text = "<color=#8899AA>DISCONNECTED // [IN] INLET CLOSED</color>";
-                    }
-                    else
-                    {
-                        circuitStateText.text = "<color=#00F0FF>ROUTING // IN PROGRESS</color>";
-                    }
-                }
             }
         }
 
@@ -544,6 +560,14 @@ namespace TheLastSignal.UI.Tasks
                 tripCooldownTimer = TripCooldownDuration;
                 PlaySparkZap();
                 StartCoroutine(FlashOverloadRoutine(trippedCell));
+                if (activeTaskLocation != null)
+                {
+                    activeTaskLocation.ReportMinigameFault(activePlayer, 26f);
+                }
+                else if (activePlayer != null)
+                {
+                    TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(activePlayer.transform.position, 26f);
+                }
             }
 
             // Cut all conduit power while breaker is tripped
@@ -556,30 +580,8 @@ namespace TheLastSignal.UI.Tasks
             }
             UpdateConduitGraphics();
 
-            if (circuitStateText != null)
-            {
-                circuitStateText.text = "<color=#FF3333>OVERLOAD // BREAKER TRIPPED</color>";
-            }
-            if (breakerStatusText != null)
-            {
-                breakerStatusText.text = "<color=#FF3333>FAULT DETECTED // DISCONNECT [!]</color>";
-            }
-            if (nodesEnergizedText != null)
-            {
-                nodesEnergizedText.text = "0 / 16 (TRIPPED)";
-            }
-            if (efficiencyText != null)
-            {
-                efficiencyText.text = "0% (FAULT)";
-            }
-            if (breakerCooldownFill != null)
-            {
-                breakerCooldownFill.color = ColorOverloadRed;
-            }
-            if (breakerCooldownText != null && tripCooldownTimer <= 0f)
-            {
-                breakerCooldownText.text = "FAULT STILL CONNECTED - ROTATE AWAY";
-            }
+            _lastCircuitState = "fault";
+            RefreshDynamicTelemetryTexts();
         }
 
         private IEnumerator FlashOverloadRoutine(GridCell cell)
@@ -597,21 +599,12 @@ namespace TheLastSignal.UI.Tasks
         private void TriggerCircuitSuccess()
         {
             isFinished = true;
+            _lastCircuitComplete = true;
+            _lastCircuitState = "restored";
 
             PlayPowerSurge();
 
-            if (circuitStateText != null)
-            {
-                circuitStateText.text = "<color=#00FF7F>CIRCUIT CLOSED // POWER RESTORED</color>";
-            }
-            if (breakerStatusText != null)
-            {
-                breakerStatusText.text = "<color=#00FF7F>ONLINE // 100% NOMINAL</color>";
-            }
-            if (efficiencyText != null)
-            {
-                efficiencyText.text = "100% MAXIMUM";
-            }
+            RefreshDynamicTelemetryTexts();
 
             StartCoroutine(VictoryRoutine());
         }
@@ -632,6 +625,7 @@ namespace TheLastSignal.UI.Tasks
             // Notify repair station
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -738,8 +732,8 @@ namespace TheLastSignal.UI.Tasks
                 GridCell cell = grid[curr.x, curr.y];
                 cell.isOverload = false;
 
-                // Pick conduit type and base ports
-                ConfigureConduitForPorts(cell, requiredPorts, rng);
+                // Pick conduit type and base ports (never assign 4-port Cross to (0,0) inlet cell)
+                ConfigureConduitForPorts(cell, requiredPorts, rng, allowCross: i > 0);
             }
 
             // Step 3: Assign non-path cells
@@ -768,7 +762,8 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            // Place 2 Overload nodes in nonPathNeighbors
+            // Place 2 Overload nodes in nonPathNeighbors (always 2-port L corner so 2 sides stay closed)
+            var placedOverloads = new List<Vector2Int>(2);
             int overloadPlaced = 0;
             while (overloadPlaced < 2 && nonPathNeighbors.Count > 0)
             {
@@ -779,9 +774,54 @@ namespace TheLastSignal.UI.Tasks
                 GridCell cell = grid[pos.x, pos.y];
                 cell.isOverload = true;
                 cell.conduitType = ConduitType.Overload;
-                cell.basePorts = (rng.Next(2) == 0) ? (PortFlags.North | PortFlags.East) : (PortFlags.North | PortFlags.East | PortFlags.South);
+                cell.basePorts = PortFlags.North | PortFlags.East;
                 cell.rotationIndex = rng.Next(4);
+                placedOverloads.Add(pos);
                 overloadPlaced++;
+            }
+
+            // Guarantee every Overload node has at least one safe rotation disconnected from all solved-path neighbors
+            foreach (Vector2Int ovPos in placedOverloads)
+            {
+                GridCell ov = grid[ovPos.x, ovPos.y];
+                bool hasSafeRotation = false;
+                for (int rot = 0; rot < 4; rot++)
+                {
+                    PortFlags ovPorts = GetRotatedPorts(ov.basePorts, rot);
+                    bool hitsSolvedPath = false;
+                    for (int r = 0; r < path.Count; r++)
+                    {
+                        Vector2Int pPos = path[r];
+                        int dr = pPos.x - ovPos.x;
+                        int dc = pPos.y - ovPos.y;
+                        if (Mathf.Abs(dr) + Mathf.Abs(dc) != 1) continue;
+                        PortFlags dirToPath = GetPortFromDelta(ovPos, pPos);
+                        PortFlags dirToOv = GetPortFromDelta(pPos, ovPos);
+                        if ((ovPorts & dirToPath) != 0 && (grid[pPos.x, pPos.y].CurrentPorts & dirToOv) != 0)
+                        {
+                            hitsSolvedPath = true;
+                            break;
+                        }
+                    }
+                    if (!hitsSolvedPath)
+                    {
+                        hasSafeRotation = true;
+                        break;
+                    }
+                }
+
+                if (!hasSafeRotation)
+                {
+                    // Downgrade adjacent solved-path Cross/Tee tiles to exact requiredPorts so Overload can always be isolated
+                    for (int r = 0; r < path.Count; r++)
+                    {
+                        Vector2Int pPos = path[r];
+                        if (Mathf.Abs(pPos.x - ovPos.x) + Mathf.Abs(pPos.y - ovPos.y) != 1) continue;
+                        PortFlags inP = (r == 0) ? PortFlags.West : GetPortFromDelta(pPos, path[r - 1]);
+                        PortFlags outP = (r == path.Count - 1) ? PortFlags.East : GetPortFromDelta(pPos, path[r + 1]);
+                        ConfigureMinimalConduitForPorts(grid[pPos.x, pPos.y], inP | outP);
+                    }
+                }
             }
 
             // Fill all remaining non-path cells with random conduits
@@ -827,7 +867,7 @@ namespace TheLastSignal.UI.Tasks
 
             // Crucial Fix: Ensure Cell (0,0) starts with West port CLOSED
             // so power doesn't prematurely flood the grid on frame 0!
-            while ((grid[0, 0].CurrentPorts & PortFlags.West) != 0)
+            for (int tries = 0; tries < 4 && (grid[0, 0].CurrentPorts & PortFlags.West) != 0; tries++)
             {
                 grid[0, 0].rotationIndex = (grid[0, 0].rotationIndex + 1) % 4;
             }
@@ -916,7 +956,7 @@ namespace TheLastSignal.UI.Tasks
             return PortFlags.None;
         }
 
-        private void ConfigureConduitForPorts(GridCell cell, PortFlags requiredPorts, System.Random rng)
+        private void ConfigureConduitForPorts(GridCell cell, PortFlags requiredPorts, System.Random rng, bool allowCross = true)
         {
             bool isOpposite = (requiredPorts == (PortFlags.North | PortFlags.South)) || 
                               (requiredPorts == (PortFlags.East | PortFlags.West));
@@ -930,7 +970,7 @@ namespace TheLastSignal.UI.Tasks
                     cell.basePorts = PortFlags.North | PortFlags.South;
                     cell.rotationIndex = (requiredPorts == (PortFlags.East | PortFlags.West)) ? 1 : 0;
                 }
-                else if (roll < 8)
+                else if (roll < 8 || !allowCross)
                 {
                     cell.conduitType = ConduitType.Tee;
                     cell.basePorts = PortFlags.North | PortFlags.South | PortFlags.East;
@@ -958,6 +998,24 @@ namespace TheLastSignal.UI.Tasks
                     cell.basePorts = PortFlags.North | PortFlags.East | PortFlags.West;
                     cell.rotationIndex = GetTeeRotationIndexContaining(requiredPorts);
                 }
+            }
+        }
+
+        private static void ConfigureMinimalConduitForPorts(GridCell cell, PortFlags requiredPorts)
+        {
+            bool isOpposite = (requiredPorts == (PortFlags.North | PortFlags.South)) ||
+                              (requiredPorts == (PortFlags.East | PortFlags.West));
+            if (isOpposite)
+            {
+                cell.conduitType = ConduitType.Straight;
+                cell.basePorts = PortFlags.North | PortFlags.South;
+                cell.rotationIndex = (requiredPorts == (PortFlags.East | PortFlags.West)) ? 1 : 0;
+            }
+            else
+            {
+                cell.conduitType = ConduitType.Corner;
+                cell.basePorts = PortFlags.North | PortFlags.East;
+                cell.rotationIndex = GetCornerRotationIndex(requiredPorts);
             }
         }
 
@@ -1049,7 +1107,9 @@ namespace TheLastSignal.UI.Tasks
 
             activePlayer = player;
             activeTaskLocation = taskLocation;
+            openedFrame = Time.frameCount;
             isFinished = false;
+            subTaskReported = false;
             isBreakerTripped = false;
             tripCooldownTimer = 0f;
 
@@ -1058,18 +1118,7 @@ namespace TheLastSignal.UI.Tasks
                 activePlayer.SetControlEnabled(false);
             }
 
-            // Header Title
-            if (headerText != null && taskLocation != null)
-            {
-                int currentStep = 1;
-                int targetSteps = 3;
-                if (taskLocation.TryGetComponent(out StationRepair repair))
-                {
-                    currentStep = repair.CompletedSteps + 1;
-                    targetSteps = repair.GetTargetStepsForPlayer(player);
-                }
-                headerText.text = $"POWER ROUTING TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]";
-            }
+            RefreshHeaderLabel();
 
             // Generate puzzle using stable seed
             int seed = 42;
@@ -1086,7 +1135,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (breakerStatusText != null)
             {
-                breakerStatusText.text = "<color=#00FF7F>ARMED // READY</color>";
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
             }
             if (breakerCooldownFill != null)
             {
@@ -1095,7 +1144,7 @@ namespace TheLastSignal.UI.Tasks
             }
             if (breakerCooldownText != null)
             {
-                breakerCooldownText.text = "NORMAL OPERATING STATE";
+                breakerCooldownText.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI HOẠT ĐỘNG BÌNH THƯỜNG", "NORMAL OPERATING STATE");
             }
 
             BindAllButtons();
@@ -1103,15 +1152,174 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                RefreshLocalizedStaticLabels();
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
 
             // Initial Flow check
+            lastEnergizedCount = 0;
             EvaluateCircuitFlow();
+        }
+
+        private string _lastCircuitState = "disconnected";
+        private bool _lastCircuitComplete;
+
+        private void OnLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (!IsOpen) return;
+            RefreshHeaderLabel();
+            RefreshLocalizedStaticLabels();
+            RefreshDynamicTelemetryTexts();
+            if (rootPanel != null)
+            {
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
+        private void RefreshHeaderLabel()
+        {
+            if (headerText == null) return;
+            string pipelineInfo = string.Empty;
+            if (activeTaskLocation != null && activeTaskLocation.TryGetComponent(out StationRepair repair))
+            {
+                int currentStep = repair.CompletedSteps + 1;
+                int targetSteps = repair.GetTargetStepsForPlayer(activePlayer);
+                pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {currentStep}/{targetSteps}]", $" [STEP {currentStep}/{targetSteps}]");
+            }
+            headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                $"ĐỊNH TUYẾN LƯỚI ĐIỆN{pipelineInfo}",
+                $"POWER GRID ROUTING{pipelineInfo}");
+        }
+
+        private void RefreshDynamicTelemetryTexts()
+        {
+            if (_lastCircuitState == "fault")
+            {
+                if (circuitStateText != null)
+                    circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>QUÁ TẢI - SẬP CẦU DAO</color>", "<color=#FF3333>OVERLOAD - BREAKER TRIPPED</color>");
+                if (breakerStatusText != null)
+                    breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#FF3333>PHÁT HIỆN LỖI [!]</color>", "<color=#FF3333>FAULT DETECTED [!]</color>");
+                if (nodesEnergizedText != null)
+                    nodesEnergizedText.text = TheLastSignal.Core.GameLocalization.Text("0 / 16 (ĐÃ NGẮT)", "0 / 16 (TRIPPED)");
+                if (efficiencyText != null)
+                    efficiencyText.text = TheLastSignal.Core.GameLocalization.Text("0% (LỖI MẠCH)", "0% (FAULT)");
+                if (breakerCooldownFill != null)
+                    breakerCooldownFill.color = ColorOverloadRed;
+                if (breakerCooldownText != null)
+                {
+                    breakerCooldownText.text = tripCooldownTimer > 0f
+                        ? TheLastSignal.Core.GameLocalization.Text($"LÀM MÁT RƠ-LE: {Mathf.Max(0f, tripCooldownTimer):F1}s", $"COOLING RELAY: {Mathf.Max(0f, tripCooldownTimer):F1}s")
+                        : TheLastSignal.Core.GameLocalization.Text("MẠCH LỖI VẪN NỐI - HÃY XOAY HƯỚNG KHÁC", "FAULT STILL CONNECTED - ROTATE AWAY");
+                }
+                return;
+            }
+
+            if (_lastCircuitState == "restored" || _lastCircuitComplete)
+            {
+                if (circuitStateText != null)
+                    circuitStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ CẤP ĐIỆN LẠI</color>", "<color=#00FF7F>POWER RESTORED</color>");
+                if (breakerStatusText != null)
+                    breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ỔN ĐỊNH (100%)</color>", "<color=#00FF7F>ONLINE (100%)</color>");
+                if (efficiencyText != null)
+                    efficiencyText.text = TheLastSignal.Core.GameLocalization.Text("100% HOÀN TẤT", "100% COMPLETE");
+                return;
+            }
+
+            if (breakerStatusText != null)
+                breakerStatusText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>");
+            if (breakerCooldownText != null && tripCooldownTimer <= 0f)
+                breakerCooldownText.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI HOẠT ĐỘNG BÌNH THƯỜNG", "NORMAL OPERATING STATE");
+            if (efficiencyText != null)
+            {
+                int eff = Mathf.Clamp(lastEnergizedCount * 6, 0, 85);
+                efficiencyText.text = TheLastSignal.Core.GameLocalization.Text($"MỨC DẪN: {eff}%", $"POWER FLOW: {eff}%");
+            }
+            if (circuitStateText != null)
+            {
+                circuitStateText.text = _lastCircuitState == "disconnected"
+                    ? TheLastSignal.Core.GameLocalization.Text("<color=#8899AA>NGẮT MẠCH (CỔNG [VÀO] ĐÓNG)</color>", "<color=#8899AA>DISCONNECTED ([IN] CLOSED)</color>")
+                    : TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>ĐANG DẪN MẠCH</color>", "<color=#00F0FF>ROUTING</color>");
+            }
+        }
+
+        private void RefreshLocalizedStaticLabels()
+        {
+            if (terminalBox == null) return;
+            if (instructionText != null)
+            {
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Xoay ống nối nguồn từ <color=#00FF7F>[VÀO]</color> tới <color=#00F0FF>[RA]</color>. <color=#FF4444>Tránh ô [!] quá tải!</color>",
+                    "Rotate tiles to route power from <color=#00FF7F>[IN]</color> to <color=#00F0FF>[OUT]</color>. <color=#FF4444>Avoid [!] overload tiles!</color>");
+            }
+            Transform content = terminalBox.Find("MainContentArea");
+            if (content == null) return;
+            Transform gridBayT = content.Find("GridBay");
+            if (gridBayT != null)
+            {
+                if (gridBayT.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI gbt) == true)
+                    gbt.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN ỐNG DẪN 4x4 ]", "[ 4x4 CONDUIT MATRIX ]");
+                if (gridBayT.Find("InputTerminal/Text")?.TryGetComponent(out TextMeshProUGUI it) == true)
+                    it.text = TheLastSignal.Core.GameLocalization.Text("[VÀO]\n>>", "[IN]\n>>");
+                if (gridBayT.Find("OutputTerminal/Text")?.TryGetComponent(out TextMeshProUGUI ot) == true)
+                    ot.text = TheLastSignal.Core.GameLocalization.Text(">>\n[RA]", ">>\n[OUT]");
+            }
+            Transform telemBayT = content.Find("TelemetryBay");
+            if (telemBayT != null)
+            {
+                if (telemBayT.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI tbt) == true)
+                    tbt.text = TheLastSignal.Core.GameLocalization.Text("[ ĐO LƯỜNG LƯỚI ĐIỆN & CẦU DAO ]", "[ GRID TELEMETRY & BREAKER ]");
+                Transform statusCard = telemBayT.Find("StatusCard");
+                if (statusCard != null)
+                {
+                    if (statusCard.Find("Row_0/Label")?.TryGetComponent(out TextMeshProUGUI r0) == true)
+                        r0.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI MẠCH:", "CIRCUIT STATE:");
+                    if (statusCard.Find("Row_1/Label")?.TryGetComponent(out TextMeshProUGUI r1) == true)
+                        r1.text = TheLastSignal.Core.GameLocalization.Text("ĐIỆN ÁP MẠCH:", "BUS VOLTAGE:");
+                    if (statusCard.Find("Row_2/Label")?.TryGetComponent(out TextMeshProUGUI r2) == true)
+                        r2.text = TheLastSignal.Core.GameLocalization.Text("Ô CÓ ĐIỆN:", "POWERED TILES:");
+                    if (statusCard.Find("Row_3/Label")?.TryGetComponent(out TextMeshProUGUI r3) == true)
+                        r3.text = TheLastSignal.Core.GameLocalization.Text("HIỆU SUẤT LƯỚI:", "GRID EFFICIENCY:");
+                }
+                if (telemBayT.Find("BreakerCard/Row_0/Label")?.TryGetComponent(out TextMeshProUGUI br0) == true)
+                    br0.text = TheLastSignal.Core.GameLocalization.Text("RƠ-LE CẦU DAO:", "RELAY BREAKER:");
+                if (telemBayT.Find("LegendCard/LegendText")?.TryGetComponent(out TextMeshProUGUI leg) == true)
+                {
+                    leg.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>CHÚ THÍCH MẠCH ĐIỆN:</b>\n" +
+                        "<color=#00F0FF>Nối liền mạch</color> từ [VÀO] (trên-trái) đến [RA] (dưới-phải).\n" +
+                        "<color=#FF3333><b>[ ! ] Ô QUÁ TẢI — Nối vào sẽ sập cầu dao!</b></color>",
+                        "<b>CIRCUIT GUIDE:</b>\n" +
+                        "<color=#00F0FF>Connect a path</color> from top-left [IN] to bottom-right [OUT].\n" +
+                        "<color=#FF3333><b>[ ! ] OVERLOAD TILE — Connecting trips the breaker!</b></color>");
+                }
+                if (telemBayT.Find("ControlsCard/CtrlText")?.TryGetComponent(out TextMeshProUGUI ctrl) == true)
+                {
+                    ctrl.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>ĐIỀU KHIỂN CƠ CẤU:</b>\n" +
+                        "- <b>[CHUỘT TRÁI / SPACE / E]</b>: Xoay ống 90° thuận chiều\n" +
+                        "- <b>[CHUỘT PHẢI / Q]</b>: Xoay ống 90° ngược chiều\n" +
+                        "- <b>[MŨI TÊN / WASD]</b>: Di chuyển ô chọn\n" +
+                        "- <b>[ESC]</b>: Ngắt khẩn cấp & Đóng bảng",
+                        "<b>ACTUATOR CONTROLS:</b>\n" +
+                        "- <b>[L-CLICK / SPACE / E]</b>: Rotate Conduit 90° CW\n" +
+                        "- <b>[R-CLICK / Q]</b>: Rotate Conduit 90° CCW\n" +
+                        "- <b>[ARROWS / WASD]</b>: Navigate Grid Matrix\n" +
+                        "- <b>[ESC]</b>: Emergency Disengage & Close");
+                }
+            }
         }
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
+
+            activeTaskLocation?.NotifyMinigameClosed();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -1119,10 +1327,12 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
             }
+            activePlayer = null;
+            activeTaskLocation = null;
 
             if (rootPanel != null)
             {
@@ -1144,12 +1354,11 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
+
+        private int lastEnergizedCount = 0;
+        private float lastHumPulseTime = -10f;
 
         private void GenerateProceduralAudio()
         {
@@ -1161,17 +1370,24 @@ namespace TheLastSignal.UI.Tasks
 
         private void PlayRelayClick(float volume = 0.45f)
         {
-            if (audioSource != null && relayClickClip != null)
-            {
-                audioSource.PlayOneShot(relayClickClip, volume);
-            }
+            if (relayClickClip == null || AudioListener.pause) return;
+            ProceduralAudioUtility.PlayUiOneShot(relayClickClip, volume, UnityEngine.Random.Range(0.95f, 1.06f));
+        }
+
+        private void PlayHumPulse()
+        {
+            if (audioSource == null || humPulseClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - lastHumPulseTime < 0.14f) return;
+            lastHumPulseTime = now;
+            audioSource.PlayOneShot(humPulseClip, 0.28f);
         }
 
         private void PlaySparkZap()
         {
             if (audioSource != null && sparkZapClip != null)
             {
-                audioSource.PlayOneShot(sparkZapClip, 0.85f);
+                audioSource.PlayOneShot(sparkZapClip, 0.70f);
             }
         }
 
@@ -1179,52 +1395,48 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && powerSurgeClip != null)
             {
-                audioSource.PlayOneShot(powerSurgeClip, 0.9f);
+                audioSource.PlayOneShot(powerSurgeClip, 0.78f);
             }
         }
 
         private static AudioClip CreateRelayClickClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.05f;
+            const int sampleRate = 44100;
+            const float duration = 0.05f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - (t / duration);
-                float noise = (UnityEngine.Random.value * 2f - 1f) * 0.4f;
-                float tone = Mathf.Sin(2f * Mathf.PI * 1400f * t) * 0.6f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 3109) * 0.32f;
+                float tone = Mathf.Sin(2f * Mathf.PI * 1400f * t) * 0.62f;
                 data[i] = (tone + noise) * env * 0.5f;
             }
-            AudioClip clip = AudioClip.Create("PG_RelayClick", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_RelayClick", data, sampleRate, 0.002f, 0.008f, 0.70f);
         }
 
         private static AudioClip CreateSparkZapClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.32f;
+            const int sampleRate = 44100;
+            const float duration = 0.32f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.7f);
-                float buzz = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 90f * t)) * 0.45f;
-                float noise = (UnityEngine.Random.value * 2f - 1f) * 0.55f;
+                float buzz = ProceduralAudioUtility.SoftSquare(2f * Mathf.PI * 95f * t) * 0.42f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 8191) * 0.38f;
                 data[i] = (buzz + noise) * env * 0.75f;
             }
-            AudioClip clip = AudioClip.Create("PG_SparkZap", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_SparkZap", data, sampleRate, 0.004f, 0.04f, 0.78f);
         }
 
         private static AudioClip CreatePowerSurgeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.75f;
+            const int sampleRate = 44100;
+            const float duration = 0.75f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float[] freqs = { 261.63f, 329.63f, 392.00f, 523.25f };
@@ -1240,31 +1452,29 @@ namespace TheLastSignal.UI.Tasks
                     if (t >= noteStart)
                     {
                         float localT = t - noteStart;
-                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.22f;
+                        float attack = Mathf.Clamp01(localT / 0.006f);
+                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.21f * attack;
                     }
                 }
                 data[i] = sum * env;
             }
-            AudioClip clip = AudioClip.Create("PG_PowerSurge", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_PowerSurge", data, sampleRate, 0.005f, 0.07f, 0.80f);
         }
 
         private static AudioClip CreateHumPulseClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.15f;
+            const int sampleRate = 44100;
+            const float duration = 0.15f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = Mathf.Sin(Mathf.PI * (t / duration));
-                data[i] = Mathf.Sin(2f * Mathf.PI * 120f * t) * 0.35f * env;
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 120f * t) * 0.32f +
+                           Mathf.Sin(2f * Mathf.PI * 240f * t) * 0.12f) * env;
             }
-            AudioClip clip = AudioClip.Create("PG_HumPulse", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("PG_HumPulse", data, sampleRate, 0.005f, 0.025f, 0.65f);
         }
 
         #endregion
@@ -1273,7 +1483,13 @@ namespace TheLastSignal.UI.Tasks
 
         public static PowerGridTaskUI GetOrCreateInstance()
         {
-            if (Instance != null) return Instance;
+            if (Instance != null)
+            {
+                if (Instance.builtLanguage == TheLastSignal.Core.GameLocalization.CurrentLanguage)
+                    return Instance;
+                Destroy(Instance.gameObject);
+                _instance = null;
+            }
 
             Canvas canvas = null;
             GameObject hudCanvas = GameObject.Find("HUD_Canvas");
@@ -1293,6 +1509,7 @@ namespace TheLastSignal.UI.Tasks
             }
 
             _instance = CreatePowerGridUIHierarchy(canvas);
+            if (_instance != null) _instance.builtLanguage = TheLastSignal.Core.GameLocalization.CurrentLanguage;
             return _instance;
         }
 
@@ -1312,7 +1529,7 @@ namespace TheLastSignal.UI.Tasks
 
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();
@@ -1362,10 +1579,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = "POWER ROUTING TERMINAL // MK-VII";
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN", "POWER GRID ROUTING");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
+            headerText.textWrappingMode = TextWrappingModes.NoWrap;
+            headerText.enableAutoSizing = true;
+            headerText.fontSizeMin = 12f;
+            headerText.fontSizeMax = 20f;
             headerText.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtext
@@ -1378,7 +1599,9 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instText = instGo.GetComponent<TextMeshProUGUI>();
-            instText.text = "Rotate conduits to route power from <color=#00FF7F>[PWR IN]</color> to <color=#00F0FF>[PWR SINK]</color>. <color=#FF4444>Avoid overload fuses!</color>";
+            instText.text = TheLastSignal.Core.GameLocalization.Text(
+                "Xoay ống nối nguồn từ <color=#00FF7F>[VÀO]</color> tới <color=#00F0FF>[RA]</color>. <color=#FF4444>Tránh ô [!] quá tải!</color>",
+                "Rotate tiles to route power from <color=#00FF7F>[IN]</color> to <color=#00F0FF>[OUT]</color>. <color=#FF4444>Avoid [!] overload tiles!</color>");
             instText.fontSize = 14;
             instText.alignment = TextAlignmentOptions.Center;
             instText.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -1447,7 +1670,7 @@ namespace TheLastSignal.UI.Tasks
             gbtRect.anchoredPosition = new Vector2(0, -12);
             gbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI gbtText = gBayTitleGo.GetComponent<TextMeshProUGUI>();
-            gbtText.text = "[ 4x4 CONDUIT MATRIX // POWER BUS ]";
+            gbtText.text = TheLastSignal.Core.GameLocalization.Text("[ MA TRẬN ỐNG DẪN 4x4 ]", "[ 4x4 CONDUIT MATRIX ]");
             gbtText.fontSize = 13;
             gbtText.fontStyle = FontStyles.Bold;
             gbtText.alignment = TextAlignmentOptions.Center;
@@ -1468,8 +1691,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject inTextGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
             inTextGo.transform.SetParent(inBadgeGo.transform, false);
             TextMeshProUGUI inTxt = inTextGo.GetComponent<TextMeshProUGUI>();
-            inTxt.text = "[IN]\n>>";
-            inTxt.fontSize = 11;
+            inTxt.text = TheLastSignal.Core.GameLocalization.Text("[VÀO]\n>>", "[IN]\n>>");
+            inTxt.fontSize = 11.5f;
             inTxt.fontStyle = FontStyles.Bold;
             inTxt.alignment = TextAlignmentOptions.Center;
             inTxt.color = Color.black;
@@ -1489,8 +1712,8 @@ namespace TheLastSignal.UI.Tasks
             GameObject outTextGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
             outTextGo.transform.SetParent(outBadgeGo.transform, false);
             TextMeshProUGUI outTxt = outTextGo.GetComponent<TextMeshProUGUI>();
-            outTxt.text = ">>\n[OUT]";
-            outTxt.fontSize = 11;
+            outTxt.text = TheLastSignal.Core.GameLocalization.Text(">>\n[RA]", ">>\n[OUT]");
+            outTxt.fontSize = 11.5f;
             outTxt.fontStyle = FontStyles.Bold;
             outTxt.alignment = TextAlignmentOptions.Center;
             outTxt.color = Color.black;
@@ -1532,7 +1755,7 @@ namespace TheLastSignal.UI.Tasks
             tbtRect.anchoredPosition = new Vector2(0, -12);
             tbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI tbtText = tBayTitleGo.GetComponent<TextMeshProUGUI>();
-            tbtText.text = "[ GRID TELEMETRY & BREAKER ]";
+            tbtText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐO LƯỜNG LƯỚI ĐIỆN & CẦU DAO ]", "[ GRID TELEMETRY & BREAKER ]");
             tbtText.fontSize = 13;
             tbtText.fontStyle = FontStyles.Bold;
             tbtText.alignment = TextAlignmentOptions.Center;
@@ -1551,10 +1774,10 @@ namespace TheLastSignal.UI.Tasks
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
             // Readout texts inside Status Card
-            TextMeshProUGUI circuitStateTxt = CreateTelemetryRow(statusCardGo, 0, "CIRCUIT STATE:", "DISCONNECTED");
-            TextMeshProUGUI busPotentialTxt = CreateTelemetryRow(statusCardGo, 1, "BUS POTENTIAL:", "480.0 VAC // 60Hz");
-            TextMeshProUGUI nodesEnergizedTxt = CreateTelemetryRow(statusCardGo, 2, "ENERGIZED NODES:", "0 / 16 (0%)");
-            TextMeshProUGUI efficiencyTxt = CreateTelemetryRow(statusCardGo, 3, "GRID EFFICIENCY:", "0% NOMINAL");
+            TextMeshProUGUI circuitStateTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI MẠCH:", "CIRCUIT STATE:"), TheLastSignal.Core.GameLocalization.Text("ĐANG NGẮT", "DISCONNECTED"));
+            TextMeshProUGUI busPotentialTxt = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("ĐIỆN ÁP MẠCH:", "BUS VOLTAGE:"), "480.0 VAC // 60Hz");
+            TextMeshProUGUI nodesEnergizedTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("Ô CÓ ĐIỆN:", "POWERED TILES:"), "0 / 16 (0%)");
+            TextMeshProUGUI efficiencyTxt = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("HIỆU SUẤT LƯỚI:", "GRID EFFICIENCY:"), TheLastSignal.Core.GameLocalization.Text("0% (NGẮT)", "0% (OFFLINE)"));
 
             // Breaker Lockout Section
             GameObject breakerCardGo = new GameObject("BreakerCard", typeof(RectTransform), typeof(Image));
@@ -1568,7 +1791,7 @@ namespace TheLastSignal.UI.Tasks
             Image bcImg = breakerCardGo.GetComponent<Image>();
             bcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI breakerStatusTxt = CreateTelemetryRow(breakerCardGo, 0, "RELAY BREAKER:", "<color=#00FF7F>ARMED // READY</color>");
+            TextMeshProUGUI breakerStatusTxt = CreateTelemetryRow(breakerCardGo, 0, TheLastSignal.Core.GameLocalization.Text("RƠ-LE CẦU DAO:", "RELAY BREAKER:"), TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>SẴN SÀNG</color>", "<color=#00FF7F>READY</color>"));
 
             // Progress Bar Frame for Breaker Cooldown
             GameObject barFrameGo = new GameObject("CooldownBarFrame", typeof(RectTransform), typeof(Image));
@@ -1590,6 +1813,7 @@ namespace TheLastSignal.UI.Tasks
             bfillRect.offsetMin = new Vector2(2, 2);
             bfillRect.offsetMax = new Vector2(-2, -2);
             Image barFillImg = barFillGo.GetComponent<Image>();
+            barFillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             barFillImg.type = Image.Type.Filled;
             barFillImg.fillMethod = Image.FillMethod.Horizontal;
             barFillImg.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -1604,8 +1828,8 @@ namespace TheLastSignal.UI.Tasks
             btRect.offsetMin = Vector2.zero;
             btRect.offsetMax = Vector2.zero;
             TextMeshProUGUI barTxt = barTextGo.GetComponent<TextMeshProUGUI>();
-            barTxt.text = "NORMAL OPERATING STATE";
-            barTxt.fontSize = 10;
+            barTxt.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI HOẠT ĐỘNG BÌNH THƯỜNG", "NORMAL OPERATING STATE");
+            barTxt.fontSize = 11.5f;
             barTxt.fontStyle = FontStyles.Bold;
             barTxt.alignment = TextAlignmentOptions.Center;
             barTxt.color = Color.white;
@@ -1618,7 +1842,7 @@ namespace TheLastSignal.UI.Tasks
             lcRect.anchorMax = new Vector2(1f, 1f);
             lcRect.pivot = new Vector2(0.5f, 1f);
             lcRect.anchoredPosition = new Vector2(0, -278);
-            lcRect.sizeDelta = new Vector2(-28, 86);
+            lcRect.sizeDelta = new Vector2(-28, 96);
             Image lcImg = legendCardGo.GetComponent<Image>();
             lcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
@@ -1630,12 +1854,15 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMin = new Vector2(10, 6);
             ltRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
-            legTxt.text = "<b>SCHEMATIC LEGEND:</b>\n" +
-                          "<color=#00F0FF>[│] STRAIGHT</color>    <color=#00F0FF>[└] CORNER (90°)</color>\n" +
-                          "<color=#00F0FF>[┴] TEE (3-WAY)</color>  <color=#00F0FF>[┼] CROSS (4-WAY)</color>\n" +
-                          "<color=#FF3333><b>[!] OVERLOAD CAPACITOR (TRIPS BREAKER)</b></color>";
-            legTxt.fontSize = 11;
-            legTxt.lineSpacing = 12f;
+            legTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                          "<b>CHÚ THÍCH MẠCH ĐIỆN:</b>\n" +
+                          "<color=#00F0FF>Nối liền mạch</color> từ [VÀO] (trên-trái) đến [RA] (dưới-phải).\n" +
+                          "<color=#FF3333><b>[ ! ] Ô QUÁ TẢI — Nối vào sẽ sập cầu dao!</b></color>",
+                          "<b>CIRCUIT GUIDE:</b>\n" +
+                          "<color=#00F0FF>Connect a path</color> from top-left [IN] to bottom-right [OUT].\n" +
+                          "<color=#FF3333><b>[ ! ] OVERLOAD TILE — Connecting trips the breaker!</b></color>");
+            legTxt.fontSize = 12f;
+            legTxt.lineSpacing = 4f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
             // Controls Guideline Plate
@@ -1645,8 +1872,8 @@ namespace TheLastSignal.UI.Tasks
             ccRect.anchorMin = new Vector2(0f, 0f);
             ccRect.anchorMax = new Vector2(1f, 0f);
             ccRect.pivot = new Vector2(0.5f, 0f);
-            ccRect.anchoredPosition = new Vector2(0, 12);
-            ccRect.sizeDelta = new Vector2(-28, 84);
+            ccRect.anchoredPosition = new Vector2(0, 8);
+            ccRect.sizeDelta = new Vector2(-28, 108);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 
@@ -1656,15 +1883,24 @@ namespace TheLastSignal.UI.Tasks
             ctRect.anchorMin = Vector2.zero;
             ctRect.anchorMax = Vector2.one;
             ctRect.offsetMin = new Vector2(10, 6);
-            ctRect.offsetMax = new Vector2(-10, -6);
+            ctrlTextGo.GetComponent<RectTransform>().offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
-            ctrlTxt.text = "<b>ACTUATOR CONTROLS:</b>\n" +
-                           "• <b>[L-CLICK / SPACE / E]</b>: Rotate Conduit 90° CW\n" +
-                           "• <b>[R-CLICK / Q]</b>: Rotate Conduit 90° CCW\n" +
-                           "• <b>[ARROWS / WASD]</b>: Navigate Grid Matrix\n" +
-                           "• <b>[ESC]</b>: Emergency Disengage & Close";
-            ctrlTxt.fontSize = 10.5f;
-            ctrlTxt.lineSpacing = 10f;
+            ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                           "<b>ĐIỀU KHIỂN CƠ CẤU:</b>\n" +
+                           "- <b>[CHUỘT TRÁI / SPACE / E]</b>: Xoay ống 90° thuận chiều\n" +
+                           "- <b>[CHUỘT PHẢI / Q]</b>: Xoay ống 90° ngược chiều\n" +
+                           "- <b>[MŨI TÊN / WASD]</b>: Di chuyển ô chọn\n" +
+                           "- <b>[ESC]</b>: Ngắt khẩn cấp & Đóng bảng",
+                           "<b>ACTUATOR CONTROLS:</b>\n" +
+                           "- <b>[L-CLICK / SPACE / E]</b>: Rotate Conduit 90° CW\n" +
+                           "- <b>[R-CLICK / Q]</b>: Rotate Conduit 90° CCW\n" +
+                           "- <b>[ARROWS / WASD]</b>: Navigate Grid Matrix\n" +
+                           "- <b>[ESC]</b>: Emergency Disengage & Close");
+            ctrlTxt.fontSize = 11.5f;
+            ctrlTxt.lineSpacing = 4f;
+            ctrlTxt.enableAutoSizing = true;
+            ctrlTxt.fontSizeMin = 11f;
+            ctrlTxt.fontSizeMax = 11.5f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 
             // ==========================================
@@ -1702,6 +1938,7 @@ namespace TheLastSignal.UI.Tasks
 
             ui.BindAllButtons();
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return ui;
         }
@@ -1721,20 +1958,24 @@ namespace TheLastSignal.UI.Tasks
             lblGo.transform.SetParent(rowGo.transform, false);
             RectTransform lblRect = lblGo.GetComponent<RectTransform>();
             lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.48f, 1f);
+            lblRect.anchorMax = new Vector2(0.44f, 1f);
             lblRect.offsetMin = Vector2.zero;
             lblRect.offsetMax = Vector2.zero;
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
             lblTxt.text = label;
-            lblTxt.fontSize = 11;
+            lblTxt.fontSize = 11.5f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
+            lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            lblTxt.enableAutoSizing = true;
+            lblTxt.fontSizeMin = 11f;
+            lblTxt.fontSizeMax = 11.5f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
             GameObject valGo = new GameObject("Value", typeof(RectTransform), typeof(TextMeshProUGUI));
             valGo.transform.SetParent(rowGo.transform, false);
             RectTransform valRect = valGo.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.48f, 0f);
+            valRect.anchorMin = new Vector2(0.46f, 0f);
             valRect.anchorMax = new Vector2(1f, 1f);
             valRect.offsetMin = Vector2.zero;
             valRect.offsetMax = Vector2.zero;
@@ -1743,6 +1984,10 @@ namespace TheLastSignal.UI.Tasks
             valTxt.fontSize = 11.5f;
             valTxt.fontStyle = FontStyles.Bold;
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
+            valTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            valTxt.enableAutoSizing = true;
+            valTxt.fontSizeMin = 11f;
+            valTxt.fontSizeMax = 11.5f;
             valTxt.color = Color.white;
 
             return valTxt;

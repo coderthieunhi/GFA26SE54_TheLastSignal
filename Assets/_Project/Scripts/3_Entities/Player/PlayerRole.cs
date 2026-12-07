@@ -31,7 +31,7 @@ namespace TheLastSignal.Entities.Player
         /// <summary>This player's role data from the shared RoleConfigSO. Every peer holds the same
         /// asset reference, so once Role itself replicates, Data is correct locally with nothing
         /// further to send over the network.</summary>
-        public RoleData Data => roleConfig != null ? roleConfig.GetData(Role) : null;
+        public RoleData Data => roleConfig != null ? roleConfig.GetEffectiveData(Role) : null;
 
         public override void OnNetworkSpawn()
         {
@@ -56,9 +56,16 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
-#if UNITY_EDITOR || DEBUG
-            bool isLocal = !IsNetworkSessionActive || (IsSpawned && IsOwner);
-            if (isLocal && UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f2Key.wasPressedThisFrame)
+#if UNITY_EDITOR
+            if (IsNetworkSessionActive) return;
+            if (TryGetComponent(out PlayerController pc) && pc.IsMonster) return;
+
+            if (!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.HUDManager.IsAnyGameplayModalOpen &&
+                !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.f2Key.wasPressedThisFrame)
             {
                 SurvivorRole nextRole = Role switch
                 {
@@ -66,23 +73,16 @@ namespace TheLastSignal.Entities.Player
                     SurvivorRole.DroneOperator => SurvivorRole.Logistics,
                     _ => SurvivorRole.Engineer
                 };
-                if (IsNetworkSessionActive && !IsServer)
-                {
-                    RequestSwitchRoleServerRpc(nextRole);
-                }
-                else
-                {
-                    ServerAssignRole(nextRole);
-                }
+                ServerAssignRole(nextRole);
                 Debug.Log($"<color=cyan>[PlayerRole DEBUG]</color> Switched role to: <b>{nextRole}</b>");
             }
 #endif
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestSwitchRoleServerRpc(SurvivorRole newRole)
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        private void RequestSwitchRoleServerRpc(SurvivorRole newRole, RpcParams rpcParams = default)
         {
-            ServerAssignRole(newRole);
+            Debug.LogWarning("[PlayerRole] Rejected RequestSwitchRoleServerRpc: runtime role switching is disabled in networked matches.");
         }
 
         /// <summary>Server-only (and the offline-fallback writer). Called once by GameManager.AssignRoles

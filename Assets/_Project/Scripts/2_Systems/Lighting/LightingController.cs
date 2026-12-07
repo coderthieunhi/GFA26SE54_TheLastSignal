@@ -22,14 +22,93 @@ namespace TheLastSignal.Systems.Lighting
         /// static-singleton convention.</summary>
         public static LightingController Current { get; private set; }
 
+        private struct TemporaryBlackoutZone
+        {
+            public Vector2 Center;
+            public float RadiusSqr;
+            public float ExpireTime;
+        }
+
         private readonly LightingConfigSO config;
-        private readonly List<GameplayLightSource> sources = new List<GameplayLightSource>();
+        private readonly int wallAndInteractableMask;
+        private static int cachedInteractableMask;
+        private static int cachedSceneWallMask;
+        private static readonly List<TemporaryBlackoutZone> activeBlackouts = new List<TemporaryBlackoutZone>();
+
+        public static void RegisterTemporaryBlackout(Vector2 center, float radius, float durationSeconds, float? currentTimeOverride = null)
+        {
+            if (radius <= 0f || durationSeconds <= 0f) return;
+            float now = currentTimeOverride ?? Time.time;
+            PruneExpiredBlackouts(now);
+            activeBlackouts.Add(new TemporaryBlackoutZone
+            {
+                Center = center,
+                RadiusSqr = radius * radius,
+                ExpireTime = now + durationSeconds
+            });
+        }
+
+        public static bool IsPointInTemporaryBlackout(Vector2 position, float? currentTimeOverride = null)
+        {
+            if (activeBlackouts.Count == 0) return false;
+            float now = currentTimeOverride ?? Time.time;
+            PruneExpiredBlackouts(now);
+            for (int i = 0; i < activeBlackouts.Count; i++)
+            {
+                if ((activeBlackouts[i].Center - position).sqrMagnitude <= activeBlackouts[i].RadiusSqr)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static void ClearTemporaryBlackouts()
+        {
+            activeBlackouts.Clear();
+        }
+
+        private static void PruneExpiredBlackouts(float now)
+        {
+            for (int i = activeBlackouts.Count - 1; i >= 0; i--)
+            {
+                if (activeBlackouts[i].ExpireTime <= now)
+                {
+                    activeBlackouts.RemoveAt(i);
+                }
+            }
+        }
+
+        private static bool IsSuppressedByBlackout(GameplayLightSource source, Vector2 queryPosition)
+        {
+            if (source == null || source.Type == GameplayLightType.Cone) return false;
+            if (!IsPointInTemporaryBlackout(queryPosition)) return false;
+
+            string name = source.gameObject.name;
+            if (name.IndexOf("Airlock", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("Bedroom", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("SafeLight", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+            if (source.GetComponentInParent<TheLastSignal.Entities.Environment.Interactables.SafeLightJunction>() != null)
+            {
+                return false;
+            }
+
+            return true;
+        }
 
         public ShadeLightExposure ShadeExposure { get; }
 
         public LightingController(LightingConfigSO config)
         {
             this.config = config;
+            if (cachedInteractableMask == 0)
+            {
+                cachedInteractableMask = LayerMask.GetMask("Interactable");
+            }
+            wallAndInteractableMask = (config != null ? config.WallLayer : 0) | cachedInteractableMask;
             ShadeExposure = new ShadeLightExposure(config != null ? config.ShadeSpeedDebuffMultiplier : 0.7f);
         }
 
@@ -37,32 +116,22 @@ namespace TheLastSignal.Systems.Lighting
         public void Initialize()
         {
             Current = this;
-            RefreshSources();
         }
 
         /// <inheritdoc />
         public void Tick(float deltaTime)
         {
-            // Cheap at this project's scale (a handful of zones/cones) — re-scanning every frame means
-            // a flashlight that spawns after Initialize() (every player does) is picked up without any
-            // push-registration machinery, and a RestartSession() never needs explicit re-registration.
-            RefreshSources();
+            // Sources are read directly from GameplayLightSource.ActiveSources with zero per-frame allocations.
         }
 
         /// <inheritdoc />
         public void Shutdown()
         {
-            sources.Clear();
+            ClearTemporaryBlackouts();
             if (Current == this)
             {
                 Current = null;
             }
-        }
-
-        private void RefreshSources()
-        {
-            sources.Clear();
-            sources.AddRange(Object.FindObjectsByType<GameplayLightSource>(FindObjectsInactive.Exclude));
         }
 
         /// <summary>True if any enabled source (zone, circle, or any cone) covers <paramref name="position"/>.</summary>
@@ -79,16 +148,22 @@ namespace TheLastSignal.Systems.Lighting
         /// </summary>
         public bool IsLitExcludingOwner(Vector2 position, string excludeOwnerId)
         {
+            var sources = GameplayLightSource.ActiveSources;
             for (int i = 0; i < sources.Count; i++)
             {
                 GameplayLightSource source = sources[i];
-                if (source == null || !source.IsEnabled)
+                if (source == null || !source.isActiveAndEnabled || !source.IsEnabled)
                 {
                     continue;
                 }
 
                 if (source.Type == GameplayLightType.Cone && !string.IsNullOrEmpty(excludeOwnerId)
                     && source.OwnerId == excludeOwnerId)
+                {
+                    continue;
+                }
+
+                if (IsSuppressedByBlackout(source, position))
                 {
                     continue;
                 }
@@ -112,7 +187,39 @@ namespace TheLastSignal.Systems.Lighting
             return IsLit(shadePosition);
         }
 
+        private static readonly RaycastHit2D[] LinecastHits = new RaycastHit2D[4];
+
+        /// <summary>
+        /// Evaluates active scene GameplayLightSources directly without requiring a Host LightingController
+        /// singleton, allowing remote Client peers (e.g. Client Player Shade) to mirror light exposure accurately.
+        /// </summary>
+        public static bool EvaluateSceneLightSources(Vector2 position)
+        {
+            if (cachedSceneWallMask == 0)
+            {
+                cachedSceneWallMask = LayerMask.GetMask("Obstacle", "Interactable");
+            }
+            var sceneSources = GameplayLightSource.ActiveSources;
+            for (int i = 0; i < sceneSources.Count; i++)
+            {
+                GameplayLightSource source = sceneSources[i];
+                if (source == null || !source.isActiveAndEnabled || !source.IsEnabled) continue;
+                if (IsSuppressedByBlackout(source, position)) continue;
+
+                if (CoversSource(source, position, cachedSceneWallMask))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private bool Covers(GameplayLightSource source, Vector2 position)
+        {
+            return CoversSource(source, position, wallAndInteractableMask);
+        }
+
+        private static bool CoversSource(GameplayLightSource source, Vector2 position, LayerMask wallLayer)
         {
             switch (source.Type)
             {
@@ -123,7 +230,15 @@ namespace TheLastSignal.Systems.Lighting
                     return (source.Position - position).sqrMagnitude <= source.CircleRadius * source.CircleRadius;
 
                 case GameplayLightType.Cone:
-                    return InCone(source, position) && !OccludedByWall(source.Position, position);
+                    if (!InCone(source, position)) return false;
+                    if (wallLayer.value == 0) return true;
+                    var filter = new ContactFilter2D
+                    {
+                        useTriggers = false,
+                        useLayerMask = true,
+                        layerMask = wallLayer
+                    };
+                    return Physics2D.Linecast(source.Position, position, filter, LinecastHits) == 0;
 
                 default:
                     return false;

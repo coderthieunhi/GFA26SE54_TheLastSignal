@@ -89,12 +89,6 @@ namespace TheLastSignal.Core.Backend
     }
 
     [Serializable]
-    public class PlayerActionRequest
-    {
-        public string playerId;
-    }
-
-    [Serializable]
     public class GameSessionDto
     {
         public string sessionId;

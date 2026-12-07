@@ -4,11 +4,13 @@ using System.Collections.Generic;
 using System.Text;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using TMPro;
 using TheLastSignal.Core;
 using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.UI
 {
@@ -23,21 +25,123 @@ namespace TheLastSignal.UI
     {
         [Header("Backend & Network Wiring")]
         [SerializeField] private RoomManager roomManager;
+        [SerializeField] private MatchmakingManager matchmakingManager;
+        [SerializeField] private StoreManager storeManager;
         [SerializeField] private NetworkManagerExt networkManagerExt;
 
         [Header("Configuration")]
         [SerializeField] private bool autoBuildUiIfMissing = true;
 
+        private enum MenuScreenView
+        {
+            MainMenu,
+            SoloSetup,
+            Auth,
+            OnlineMenu,
+            Queue,
+            Store,
+            RoomLobby,
+            Guide,
+            Settings,
+            QuitConfirm
+        }
+
         // UI references (tự động tạo qua code nếu để trống trong Inspector)
+        private static RoomLobbyUI activeInstance;
+        public static bool IsLobbyVisible =>
+            activeInstance != null &&
+            (activeInstance.gameObject.activeInHierarchy ||
+             (activeInstance.legacyLobbyPanel != null &&
+              activeInstance.legacyLobbyPanel.activeInHierarchy &&
+              (GameManager.Instance == null || !GameManager.Instance.IsPlaying)));
+
+        private MainMenuBackdropAudio backdropAudio;
+        private Image backdropDimmer;
+        private RectTransform backdropArtRect;
+        private Image signalPulseDot;
+        private TextMeshProUGUI mainTitleAfterimage;
+        private TextMeshProUGUI mainFooterText;
+        private TextMeshProUGUI soloBtnSubtitleText;
+        private TextMeshProUGUI quickMuteBtnText;
+        private Image quickMuteBar;
+        private HorrorMenuButtonVisual quickMuteVisual;
+        private GameObject[] audioWaveBars;
+        private GameObject audioMuteSlash;
+        private Image[] hudStatusPulseDots;
+        private readonly List<Button> mainMenuNavButtons = new List<Button>();
+        private int lastSelectedMainMenuIndex = 0;
+
+        private GameObject mainMenuPanel;
+        private GameObject soloSetupPanel;
+        private GameObject authPanel;
         private GameObject menuPanel;
+        private GameObject queuePanel;
+        private GameObject storePanel;
         private GameObject roomPanel;
+        private GameObject guidePanel;
+        private GameObject settingsPanel;
+        private GameObject quitConfirmPanel;
         private GameObject errorBanner;
+        private GameObject serverSettingsDrawer;
+        private MenuScreenView currentView = MenuScreenView.MainMenu;
+        private SurvivorRole? selectedSoloRole = null;
+        private SoloDifficulty selectedSoloDifficulty = SoloDifficulty.Normal;
+        private readonly List<(Button btn, Image bg, SurvivorRole? role)> soloRoleButtons = new List<(Button, Image, SurvivorRole?)>();
+        private readonly List<(Button btn, Image bg, SoloDifficulty diff)> soloDiffButtons = new List<(Button, Image, SoloDifficulty)>();
+        private TextMeshProUGUI soloRoleDescText;
+        private TextMeshProUGUI soloDiffDescText;
+
+        private Button quickMatchButton;
+        private TextMeshProUGUI queueStatusText;
+        private Button cancelQueueButton;
+
+        private Transform skinListContainer;
+        private TextMeshProUGUI storeStatusText;
+        private readonly List<GameObject> spawnedSkinRows = new List<GameObject>();
+
+        private TMP_InputField authServerUrlInputField;
+        private TMP_InputField authUsernameField;
+        private TMP_InputField authEmailField;
+        private TMP_InputField authPasswordField;
+        private Button loginButton;
+        private Button registerButton;
+        private TextMeshProUGUI authStatusText;
+        private AuthApiClient authApiClient;
+        private bool authBusy;
 
         private TMP_InputField nameInputField;
+        private TMP_InputField settingsNameInputField;
         private TMP_InputField serverUrlInputField;
+        private TMP_InputField settingsServerInputField;
         private TMP_InputField joinCodeInputField;
+        private Slider volumeSlider;
+        private TextMeshProUGUI volumeValueText;
+        private Button fullscreenToggleButton;
+        private TextMeshProUGUI fullscreenToggleText;
+        private Button languageToggleButton;
+        private TextMeshProUGUI languageToggleText;
+        private GameLanguage languageBeforeSettings;
+        private bool isRebuildingForLanguage;
         private Button createRoomButton;
         private Button joinRoomButton;
+        private TextMeshProUGUI serverSummaryText;
+        private TextMeshProUGUI serverToggleBtnText;
+        private Texture2D runtimeGradientTex;
+        private Sprite runtimeGradientSprite;
+        private Texture2D runtimeVignetteTex;
+        private Sprite runtimeVignetteSprite;
+        private Texture2D runtimeScanlineTex;
+        private Texture2D runtimeBtnPlateTex;
+        private Sprite runtimeBtnPlateSprite;
+        private Texture2D runtimeHoverSweepTex;
+        private Sprite runtimeHoverSweepSprite;
+        private Texture2D runtimeCorridorGlowTex;
+        private Sprite runtimeCorridorGlowSprite;
+        private Texture2D runtimeFogTex;
+        private Sprite runtimeFogSprite;
+        private Sprite runtimeFallbackKeyArtSprite;
+        private float pendingVolume = 0.85f;
+        private bool pendingFullscreen = true;
 
         private TextMeshProUGUI roomCodeDisplay;
         private Button copyCodeButton;
@@ -45,20 +149,28 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI playerCountText;
         private Transform playerListContainer;
         private Button readyButton;
+        private Image readyButtonBg;
         private TextMeshProUGUI readyButtonText;
         private Button startMatchButton;
         private TextMeshProUGUI startButtonText;
         private Button leaveButton;
 
         private TextMeshProUGUI statusText;
+        private TextMeshProUGUI roomStatusText;
         private TextMeshProUGUI errorBannerText;
+        private TMP_FontAsset runtimeUiFont;
 
         private readonly List<GameObject> spawnedPlayerRows = new List<GameObject>();
         private Coroutine copyFeedbackCoroutine;
         private Coroutine errorBannerCoroutine;
+        private Coroutine panelFadeCoroutine;
         private bool isBusy = false;
+        private bool hasStarted = false;
+        private PlayerController lockedPlayer;
 
         private const string DisplayNamePrefKey = "TLS_PlayerDisplayName";
+        private const string SoloRolePrefKey = "TLS_SoloRole";
+        private const string SoloDifficultyPrefKey = "TLS_SoloDifficulty";
         private GameObject legacyLobbyPanel;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -84,14 +196,21 @@ namespace TheLastSignal.UI
 
             Canvas canvas = null;
             GameObject lobbyCanvasGo = GameObject.Find("LobbyCanvas");
-            if (lobbyCanvasGo != null)
+            if (lobbyCanvasGo != null && lobbyCanvasGo.activeInHierarchy)
             {
-                canvas = lobbyCanvasGo.GetComponent<Canvas>();
+                Canvas candidate = lobbyCanvasGo.GetComponent<Canvas>();
+                if (candidate != null && candidate.isActiveAndEnabled && candidate.renderMode != RenderMode.WorldSpace)
+                {
+                    canvas = candidate;
+                }
             }
 
-            if (canvas == null)
+            // Ensure an active EventSystem exists in the scene so UI buttons can receive mouse clicks and input
+            if (FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>(FindObjectsInactive.Exclude) == null)
             {
-                canvas = FindAnyObjectByType<Canvas>(FindObjectsInactive.Include);
+                GameObject esGo = new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem));
+                var inputModule = esGo.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+                inputModule.AssignDefaultActions();
             }
 
             GameObject uiGo = new GameObject("RoomLobbyUI", typeof(RectTransform));
@@ -99,6 +218,8 @@ namespace TheLastSignal.UI
             {
                 uiGo.transform.SetParent(canvas.transform, false);
             }
+            // When no active ScreenSpace LobbyCanvas exists, BuildRuntimeUi() creates a dedicated
+            // RoomLobbyCanvas cleanly instead of attaching to an arbitrary active/inactive scene Canvas.
             uiGo.AddComponent<RoomLobbyUI>();
         }
 
@@ -111,6 +232,7 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            activeInstance = this;
             legacyLobbyPanel = GameObject.Find("LobbyPanel");
 
             if (roomManager == null)
@@ -123,18 +245,40 @@ namespace TheLastSignal.UI
                 }
             }
 
+            if (matchmakingManager == null)
+            {
+                matchmakingManager = FindAnyObjectByType<MatchmakingManager>();
+                if (matchmakingManager == null)
+                {
+                    GameObject mmGo = new GameObject("MatchmakingManager");
+                    matchmakingManager = mmGo.AddComponent<MatchmakingManager>();
+                }
+            }
+
+            if (storeManager == null)
+            {
+                storeManager = FindAnyObjectByType<StoreManager>();
+                if (storeManager == null)
+                {
+                    GameObject storeGo = new GameObject("StoreManager");
+                    storeManager = storeGo.AddComponent<StoreManager>();
+                }
+            }
+
             if (networkManagerExt == null)
             {
                 networkManagerExt = FindAnyObjectByType<NetworkManagerExt>();
             }
 
-            if (autoBuildUiIfMissing && menuPanel == null)
+            LoadSavedSoloPreferences();
+
+            if (autoBuildUiIfMissing && mainMenuPanel == null)
             {
                 BuildRuntimeUi();
             }
 
             LoadSavedDisplayName();
-            ShowMenuView();
+            ShowMainMenuView();
 
             // Nếu có Legacy LobbyPanel, tạm ẩn để hiển thị RoomLobbyUI
             if (legacyLobbyPanel != null && legacyLobbyPanel.activeSelf)
@@ -143,8 +287,25 @@ namespace TheLastSignal.UI
             }
         }
 
+        private void OnEnable()
+        {
+            GameLocalization.OnLanguageChanged += HandleLanguageChanged;
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            activeInstance = this;
+            if (backdropAudio != null)
+            {
+                backdropAudio.SetAmbienceActive(true);
+            }
+            if (hasStarted)
+            {
+                LockLocalPlayerControl();
+            }
+        }
+
         private void Start()
         {
+            hasStarted = true;
+
             if (roomManager != null)
             {
                 roomManager.OnRoomJoined += HandleRoomJoined;
@@ -154,15 +315,50 @@ namespace TheLastSignal.UI
                 roomManager.OnError += HandleErrorReceived;
             }
 
+            if (matchmakingManager != null)
+            {
+                matchmakingManager.OnTicketUpdated += HandleTicketUpdated;
+                matchmakingManager.OnMatched += HandleMatchmakingMatched;
+                matchmakingManager.OnCancelled += HandleMatchmakingCancelled;
+                matchmakingManager.OnError += HandleMatchmakingError;
+            }
+
+            if (storeManager != null)
+            {
+                storeManager.OnCatalogUpdated += HandleStoreCatalogUpdated;
+                storeManager.OnCheckoutStarted += HandleStoreCheckoutStarted;
+                storeManager.OnPurchaseCompleted += HandleStorePurchaseCompleted;
+                storeManager.OnPurchaseFailed += HandleStorePurchaseFailed;
+                storeManager.OnEquipped += HandleStoreEquipped;
+                storeManager.OnError += HandleStoreError;
+            }
+
             if (NetworkManager.Singleton != null)
             {
                 NetworkManager.Singleton.OnClientConnectedCallback += HandleNetcodeConnected;
                 NetworkManager.Singleton.OnClientDisconnectCallback += HandleNetcodeDisconnected;
             }
+
+            if (gameObject.activeInHierarchy)
+            {
+                LockLocalPlayerControl();
+            }
+        }
+
+        private void OnDisable()
+        {
+            GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
+            UnlockLocalPlayerControl();
         }
 
         private void OnDestroy()
         {
+            UnlockLocalPlayerControl();
+            if (activeInstance == this)
+            {
+                activeInstance = null;
+            }
+
             if (roomManager != null)
             {
                 roomManager.OnRoomJoined -= HandleRoomJoined;
@@ -172,10 +368,209 @@ namespace TheLastSignal.UI
                 roomManager.OnError -= HandleErrorReceived;
             }
 
+            if (matchmakingManager != null)
+            {
+                matchmakingManager.OnTicketUpdated -= HandleTicketUpdated;
+                matchmakingManager.OnMatched -= HandleMatchmakingMatched;
+                matchmakingManager.OnCancelled -= HandleMatchmakingCancelled;
+                matchmakingManager.OnError -= HandleMatchmakingError;
+            }
+
+            if (storeManager != null)
+            {
+                storeManager.OnCatalogUpdated -= HandleStoreCatalogUpdated;
+                storeManager.OnCheckoutStarted -= HandleStoreCheckoutStarted;
+                storeManager.OnPurchaseCompleted -= HandleStorePurchaseCompleted;
+                storeManager.OnPurchaseFailed -= HandleStorePurchaseFailed;
+                storeManager.OnEquipped -= HandleStoreEquipped;
+                storeManager.OnError -= HandleStoreError;
+            }
+
             if (NetworkManager.Singleton != null)
             {
                 NetworkManager.Singleton.OnClientConnectedCallback -= HandleNetcodeConnected;
                 NetworkManager.Singleton.OnClientDisconnectCallback -= HandleNetcodeDisconnected;
+            }
+
+            runtimeUiFont = null;
+            if (runtimeGradientSprite != null)
+            {
+                Destroy(runtimeGradientSprite);
+                runtimeGradientSprite = null;
+            }
+            if (runtimeGradientTex != null)
+            {
+                Destroy(runtimeGradientTex);
+                runtimeGradientTex = null;
+            }
+            if (runtimeFallbackKeyArtSprite != null)
+            {
+                Destroy(runtimeFallbackKeyArtSprite);
+                runtimeFallbackKeyArtSprite = null;
+            }
+            if (runtimeVignetteSprite != null)
+            {
+                Destroy(runtimeVignetteSprite);
+                runtimeVignetteSprite = null;
+            }
+            if (runtimeVignetteTex != null)
+            {
+                Destroy(runtimeVignetteTex);
+                runtimeVignetteTex = null;
+            }
+            if (runtimeScanlineTex != null)
+            {
+                Destroy(runtimeScanlineTex);
+                runtimeScanlineTex = null;
+            }
+            if (runtimeBtnPlateSprite != null)
+            {
+                Destroy(runtimeBtnPlateSprite);
+                runtimeBtnPlateSprite = null;
+            }
+            if (runtimeBtnPlateTex != null)
+            {
+                Destroy(runtimeBtnPlateTex);
+                runtimeBtnPlateTex = null;
+            }
+            if (runtimeHoverSweepSprite != null)
+            {
+                Destroy(runtimeHoverSweepSprite);
+                runtimeHoverSweepSprite = null;
+            }
+            if (runtimeHoverSweepTex != null)
+            {
+                Destroy(runtimeHoverSweepTex);
+                runtimeHoverSweepTex = null;
+            }
+            if (runtimeCorridorGlowSprite != null)
+            {
+                Destroy(runtimeCorridorGlowSprite);
+                runtimeCorridorGlowSprite = null;
+            }
+            if (runtimeCorridorGlowTex != null)
+            {
+                Destroy(runtimeCorridorGlowTex);
+                runtimeCorridorGlowTex = null;
+            }
+            if (runtimeFogSprite != null)
+            {
+                Destroy(runtimeFogSprite);
+                runtimeFogSprite = null;
+            }
+            if (runtimeFogTex != null)
+            {
+                Destroy(runtimeFogTex);
+                runtimeFogTex = null;
+            }
+        }
+
+        private void Update()
+        {
+            if (!gameObject.activeInHierarchy || isBusy) return;
+
+            Keyboard kb = Keyboard.current;
+            if (kb == null) return;
+
+            if (currentView == MenuScreenView.MainMenu && mainMenuNavButtons.Count > 0)
+            {
+                var es = UnityEngine.EventSystems.EventSystem.current;
+                if (es != null)
+                {
+                    GameObject cur = es.currentSelectedGameObject;
+                    int curIdx = -1;
+                    for (int i = 0; i < mainMenuNavButtons.Count; i++)
+                    {
+                        if (mainMenuNavButtons[i] != null && mainMenuNavButtons[i].gameObject == cur)
+                        {
+                            curIdx = i;
+                            break;
+                        }
+                    }
+
+                    if (curIdx >= 0)
+                    {
+                        lastSelectedMainMenuIndex = curIdx;
+                    }
+                    else if (kb.downArrowKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame ||
+                             kb.sKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame)
+                    {
+                        int fallbackIdx = (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame)
+                            ? (lastSelectedMainMenuIndex >= 0 && lastSelectedMainMenuIndex < mainMenuNavButtons.Count
+                                ? lastSelectedMainMenuIndex
+                                : mainMenuNavButtons.Count - 1)
+                            : Mathf.Clamp(lastSelectedMainMenuIndex, 0, mainMenuNavButtons.Count - 1);
+                        if (mainMenuNavButtons[fallbackIdx] != null)
+                        {
+                            es.SetSelectedGameObject(mainMenuNavButtons[fallbackIdx].gameObject);
+                        }
+                    }
+                }
+            }
+
+            if (kb.escapeKey.wasPressedThisFrame)
+            {
+                var es = UnityEngine.EventSystems.EventSystem.current;
+                if (es != null && es.currentSelectedGameObject != null)
+                {
+                    TMP_InputField focusedInput = es.currentSelectedGameObject.GetComponent<TMP_InputField>();
+                    if (focusedInput != null && focusedInput.isFocused)
+                    {
+                        focusedInput.DeactivateInputField();
+                        es.SetSelectedGameObject(null);
+                        return;
+                    }
+                }
+
+                if (currentView == MenuScreenView.Settings)
+                {
+                    backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+                    CancelSettingsAndReturn();
+                }
+                else if (currentView == MenuScreenView.Guide ||
+                         currentView == MenuScreenView.OnlineMenu ||
+                         currentView == MenuScreenView.SoloSetup ||
+                         currentView == MenuScreenView.QuitConfirm)
+                {
+                    backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+                    ShowMainMenuView();
+                }
+                else if (currentView == MenuScreenView.MainMenu)
+                {
+                    backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+                    ShowQuitConfirmView();
+                }
+            }
+        }
+
+        private void LockLocalPlayerControl()
+        {
+            PlayerController target = PlayerController.Local ?? FindAnyObjectByType<PlayerController>();
+            if (lockedPlayer != null && lockedPlayer != target)
+            {
+                lockedPlayer = null;
+            }
+            if (lockedPlayer == null)
+            {
+                lockedPlayer = target;
+            }
+
+            if (lockedPlayer != null)
+            {
+                lockedPlayer.SetControlEnabled(false);
+            }
+        }
+
+        private void UnlockLocalPlayerControl()
+        {
+            if (lockedPlayer != null)
+            {
+                bool netRunning = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+                if (!netRunning)
+                {
+                    lockedPlayer.SetControlEnabled(true);
+                }
+                lockedPlayer = null;
             }
         }
 
@@ -192,14 +587,165 @@ namespace TheLastSignal.UI
         /// </summary>
         private void OnPlaySoloClicked()
         {
-            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying)
+            Debug.Log("[RoomLobbyUI] Chơi một mình (Offline): ẩn Menu và khởi tạo ván mới sạch sẽ.");
+            UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(null);
+            gameObject.SetActive(false);
+
+            bool netListening = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+            if (!netListening && GameManager.Instance != null)
             {
-                Debug.Log("[RoomLobbyUI] Chơi một mình (Offline): chưa có session nào chạy, tự khởi động StartSession().");
                 GameManager.Instance.StartSession();
             }
+        }
 
-            Debug.Log("[RoomLobbyUI] Chơi một mình (Offline): ẩn Lobby để lộ ra session local.");
-            gameObject.SetActive(false);
+        private static bool isIntentionalShutdown;
+
+        /// <summary>
+        /// Returns from an active or finished match back to the main lobby menu cleanly,
+        /// tearing down any network session if connected and locking survivor movement.
+        /// </summary>
+        public static void ReturnToMainMenu()
+        {
+            RoomLobbyUI lobby = activeInstance ?? FindAnyObjectByType<RoomLobbyUI>(FindObjectsInactive.Include);
+            if (lobby == null)
+            {
+                return;
+            }
+
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                isIntentionalShutdown = true;
+                try
+                {
+                    if (lobby.networkManagerExt != null)
+                    {
+                        lobby.networkManagerExt.Shutdown();
+                    }
+                    else
+                    {
+                        NetworkManager.Singleton.Shutdown();
+                    }
+                }
+                finally
+                {
+                    isIntentionalShutdown = false;
+                }
+            }
+
+            if (lobby.roomManager != null && lobby.roomManager.IsInRoom)
+            {
+                _ = lobby.roomManager.LeaveRoomAsync();
+            }
+
+            lobby.gameObject.SetActive(true);
+            lobby.SetBusy(false);
+            lobby.ClearErrorMessage();
+            lobby.ShowMainMenuView();
+            lobby.LockLocalPlayerControl();
+        }
+
+        private void OnQuitGameClicked()
+        {
+            Debug.Log("[RoomLobbyUI] Người chơi chọn Thoát Game.");
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        /// <summary>Syncs roomManager.BackendUrl from the input field (same pattern Create/Join Room
+        /// already use) and returns an AuthApiClient pointed at that exact URL, built fresh each call
+        /// so switching the Local/Tailscale preset always takes effect on the next login/register.</summary>
+        private AuthApiClient ResolveAuthApiClient()
+        {
+            if (authServerUrlInputField != null && !string.IsNullOrWhiteSpace(authServerUrlInputField.text) && roomManager != null)
+            {
+                roomManager.BackendUrl = authServerUrlInputField.text.Trim();
+            }
+
+            string url = roomManager != null ? roomManager.BackendUrl : "http://localhost:8080";
+            return new AuthApiClient(url, 5);
+        }
+
+        private async void OnLoginClicked()
+        {
+            if (authBusy) return;
+
+            string username = authUsernameField != null ? authUsernameField.text.Trim() : string.Empty;
+            string password = authPasswordField != null ? authPasswordField.text : string.Empty;
+
+            if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
+            {
+                ShowAuthStatus(L("Vui lòng nhập tên đăng nhập và mật khẩu.", "Please enter your username and password."));
+                return;
+            }
+
+            SetAuthBusy(true, L("Đang đăng nhập...", "Signing in..."));
+
+            try
+            {
+                authApiClient = ResolveAuthApiClient();
+                AuthResponse response = await authApiClient.LoginAsync(username, password);
+                AuthSession.SetSession(response);
+                Debug.Log($"[RoomLobbyUI] Đăng nhập thành công: {AuthSession.Username} (id={AuthSession.PlayerId})");
+                SyncPostAuthBackendData();
+                SetAuthBusy(false);
+                ShowMenuView();
+            }
+            catch (RoomApiException ex)
+            {
+                SetAuthBusy(false);
+                ShowAuthStatus(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[RoomLobbyUI] Sign-in failed: {ex.Message}");
+                SetAuthBusy(false);
+                ShowAuthStatus(L("Đăng nhập thất bại. Vui lòng thử lại.", "Sign-in failed. Please try again."));
+            }
+        }
+
+        private async void OnRegisterClicked()
+        {
+            if (authBusy) return;
+
+            string username = authUsernameField != null ? authUsernameField.text.Trim() : string.Empty;
+            string email = authEmailField != null ? authEmailField.text.Trim() : string.Empty;
+            string password = authPasswordField != null ? authPasswordField.text : string.Empty;
+
+            if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
+            {
+                ShowAuthStatus(L("Vui lòng nhập đầy đủ Tên đăng nhập, Email và Mật khẩu.", "Please enter Username, Email, and Password."));
+                return;
+            }
+
+            SetAuthBusy(true, L("Đang đăng ký tài khoản...", "Creating account..."));
+
+            try
+            {
+                authApiClient = ResolveAuthApiClient();
+                await authApiClient.RegisterAsync(username, email, password);
+
+                Debug.Log("[RoomLobbyUI] Đăng ký thành công, đang đăng nhập...");
+                AuthResponse response = await authApiClient.LoginAsync(username, password);
+                AuthSession.SetSession(response);
+                Debug.Log($"[RoomLobbyUI] Đăng nhập thành công: {AuthSession.Username} (id={AuthSession.PlayerId})");
+                SyncPostAuthBackendData();
+                SetAuthBusy(false);
+                ShowMenuView();
+            }
+            catch (RoomApiException ex)
+            {
+                SetAuthBusy(false);
+                ShowAuthStatus(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[RoomLobbyUI] Registration failed: {ex.Message}");
+                SetAuthBusy(false);
+                ShowAuthStatus(L("Đăng ký thất bại. Vui lòng thử lại.", "Registration failed. Please try again."));
+            }
         }
 
         private async void OnCreateRoomClicked()
@@ -214,12 +760,12 @@ namespace TheLastSignal.UI
             string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
             if (string.IsNullOrEmpty(displayName))
             {
-                ShowErrorMessage("Vui lòng nhập tên người chơi trước khi tạo phòng.");
+                ShowErrorMessage(L("Vui lòng nhập tên hiển thị trước khi tạo phòng.", "Please enter a display name before creating a room."));
                 return;
             }
 
             SaveDisplayName(displayName);
-            SetBusy(true, "Đang khởi tạo phòng mới...");
+            SetBusy(true, L("Đang khởi tạo phòng mới...", "Creating room..."));
 
             bool success = await roomManager.CreateRoomAsync(displayName);
             if (!success)
@@ -242,21 +788,70 @@ namespace TheLastSignal.UI
 
             if (string.IsNullOrEmpty(displayName))
             {
-                ShowErrorMessage("Vui lòng nhập tên người chơi trước khi vào phòng.");
+                ShowErrorMessage(L("Vui lòng nhập tên hiển thị trước khi vào phòng.", "Please enter a display name before joining."));
                 return;
             }
 
             if (string.IsNullOrEmpty(roomCode) || roomCode.Length != 6)
             {
-                ShowErrorMessage("Mã phòng phải gồm đúng 6 ký tự.");
+                ShowErrorMessage(L("Mã phòng phải gồm đúng 6 ký tự.", "Room code must be exactly 6 characters."));
                 return;
             }
 
             SaveDisplayName(displayName);
-            SetBusy(true, $"Đang tham gia phòng {roomCode}...");
+            SetBusy(true, L($"Đang tham gia phòng {roomCode}...", $"Joining room {roomCode}..."));
 
             bool success = await roomManager.JoinRoomAsync(roomCode, displayName);
             if (!success)
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async void OnQuickMatchClicked()
+        {
+            if (isBusy) return;
+
+            if (serverUrlInputField != null && !string.IsNullOrWhiteSpace(serverUrlInputField.text) && roomManager != null)
+            {
+                roomManager.BackendUrl = serverUrlInputField.text.Trim();
+            }
+
+            if (matchmakingManager == null || roomManager == null)
+            {
+                ShowErrorMessage(L("Dịch vụ ghép trận chưa sẵn sàng.", "Matchmaking service is not ready."));
+                return;
+            }
+
+            string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
+            if (string.IsNullOrEmpty(displayName))
+            {
+                ShowErrorMessage(L("Vui lòng nhập tên hiển thị trước khi tìm trận.", "Please enter a display name before matchmaking."));
+                return;
+            }
+
+            SaveDisplayName(displayName);
+            SetBusy(true, L("Đang tìm trận...", "Searching for match..."));
+            ShowQueueView();
+
+            bool success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
+            SetBusy(false);
+            if (!success)
+            {
+                ShowMenuView();
+            }
+        }
+
+        private async void OnCancelQueueClicked()
+        {
+            if (isBusy) return;
+
+            SetBusy(true, L("Đang hủy tìm trận...", "Cancelling matchmaking..."));
+            try
+            {
+                await matchmakingManager.CancelQueueAsync();
+            }
+            finally
             {
                 SetBusy(false);
             }
@@ -266,7 +861,7 @@ namespace TheLastSignal.UI
         {
             if (isBusy || !roomManager.IsInRoom) return;
 
-            SetBusy(true, "Đang cập nhật trạng thái...");
+            SetBusy(true, L("Đang cập nhật trạng thái...", "Updating ready status..."));
             await roomManager.ToggleReadyAsync();
             SetBusy(false);
         }
@@ -275,7 +870,7 @@ namespace TheLastSignal.UI
         {
             if (isBusy || !roomManager.IsInRoom || !roomManager.IsHost) return;
 
-            SetBusy(true, "Đang khởi động trận đấu...");
+            SetBusy(true, L("Đang khởi động trận đấu...", "Starting match..."));
             bool success = await roomManager.StartRoomAsync();
             if (!success)
             {
@@ -287,9 +882,24 @@ namespace TheLastSignal.UI
         {
             if (isBusy) return;
 
-            SetBusy(true, "Đang rời phòng...");
+            SetBusy(true, L("Đang rời phòng...", "Leaving room..."));
             await roomManager.LeaveRoomAsync();
             SetBusy(false);
+        }
+
+        private async void OnKickPlayerClicked(string targetPlayerId)
+        {
+            if (isBusy) return;
+
+            SetBusy(true, L("Đang mời người chơi khỏi phòng...", "Removing player..."));
+            try
+            {
+                await roomManager.KickPlayerAsync(targetPlayerId);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void OnCopyCodeClicked()
@@ -309,7 +919,7 @@ namespace TheLastSignal.UI
             if (copyButtonText != null)
             {
                 string original = copyButtonText.text;
-                copyButtonText.text = "Đã chép!";
+                copyButtonText.text = L("Đã sao chép!", "Copied!");
                 yield return new WaitForSeconds(2f);
                 copyButtonText.text = original;
             }
@@ -329,9 +939,11 @@ namespace TheLastSignal.UI
             RefreshRoomView(room);
         }
 
+        private Coroutine directConnectTimeoutCoroutine;
+
         private void HandleMatchStarting(RoomDto room)
         {
-            SetBusy(true, "Trận đấu đang bắt đầu! Đang kết nối vào máy chủ...");
+            SetBusy(true, L("Trận đấu đang bắt đầu! Đang kết nối vào máy chủ...", "Match starting! Connecting to game server..."));
 
             string host = !string.IsNullOrEmpty(room.serverHost) ? room.serverHost : "127.0.0.1";
             ushort port = (ushort)(room.serverPort > 0 ? room.serverPort : 7777);
@@ -341,7 +953,7 @@ namespace TheLastSignal.UI
             if (string.IsNullOrEmpty(room.yourJoinToken))
             {
                 Debug.LogError("[RoomLobbyUI] yourJoinToken is missing - cannot connect without a real join token.");
-                ShowErrorMessage("Không nhận được mã kết nối (join token) từ máy chủ. Vui lòng thử lại.");
+                ShowErrorMessage(L("Không thể xác thực kết nối tới máy chủ. Vui lòng thử lại.", "Could not authenticate server connection. Please try again."));
                 SetBusy(false);
                 return;
             }
@@ -353,19 +965,80 @@ namespace TheLastSignal.UI
                 bool started = networkManagerExt.ConnectDirect(host, port, tokenBytes);
                 if (!started)
                 {
-                    ShowErrorMessage($"Không thể kích hoạt kết nối tới {host}:{port}.");
+                    ShowErrorMessage(L($"Không thể kích hoạt kết nối tới {host}:{port}.", $"Failed to start connection to {host}:{port}."));
                     SetBusy(false);
                 }
+                else
+                {
+                    if (directConnectTimeoutCoroutine != null) StopCoroutine(directConnectTimeoutCoroutine);
+                    directConnectTimeoutCoroutine = StartCoroutine(DirectConnectTimeoutRoutine());
+                }
             }
-            else if (NetworkManager.Singleton != null)
+            else
             {
-                NetworkManager.Singleton.StartClient();
+                Debug.LogError("[RoomLobbyUI] NetworkManagerExt is missing in scene; cannot connect.");
+                ShowErrorMessage(L("Lỗi hệ thống mạng. Vui lòng khởi động lại trò chơi.", "Network system error. Please restart the game."));
+                SetBusy(false);
+            }
+        }
+
+        private IEnumerator DirectConnectTimeoutRoutine()
+        {
+            yield return new WaitForSecondsRealtime(15f);
+            directConnectTimeoutCoroutine = null;
+            if (isBusy)
+            {
+                Debug.LogWarning("[RoomLobbyUI] Direct connect timed out after 15s.");
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+                {
+                    isIntentionalShutdown = true;
+                    try { networkManagerExt?.Shutdown(); }
+                    finally { isIntentionalShutdown = false; }
+                }
+                SetBusy(false);
+                ShowErrorMessage(L("Hết thời gian kết nối tới máy chủ trận đấu.", "Connection to game server timed out."));
             }
         }
 
         private void HandleRoomLeft()
         {
             SetBusy(false);
+            ShowMenuView();
+        }
+
+        private void HandleTicketUpdated(MatchmakingTicketDto ticket)
+        {
+            if (queueStatusText != null && ticket != null && ticket.IsQueued)
+            {
+                queueStatusText.text = L(
+                    $"Đang tìm người chơi, vui lòng chờ...\n({ticket.displayName})",
+                    $"Searching for players, please wait...\n({ticket.displayName})");
+            }
+        }
+
+        private async void HandleMatchmakingMatched(string roomCode)
+        {
+            SetBusy(true, L("Đã ghép trận! Đang vào phòng...", "Match found! Entering room..."));
+
+            bool success = await roomManager.AttachToMatchedRoomAsync(roomCode);
+            if (!success)
+            {
+                SetBusy(false);
+                ShowMenuView();
+            }
+            // Thành công: roomManager.OnRoomJoined (đã subscribe ở trên) sẽ tự chuyển sang Room view.
+        }
+
+        private void HandleMatchmakingCancelled()
+        {
+            SetBusy(false);
+            ShowMenuView();
+        }
+
+        private void HandleMatchmakingError(string message)
+        {
+            SetBusy(false);
+            ShowErrorMessage(message);
             ShowMenuView();
         }
 
@@ -377,33 +1050,485 @@ namespace TheLastSignal.UI
 
         private void HandleNetcodeConnected(ulong clientId)
         {
+            if (NetworkManager.Singleton != null &&
+                clientId != NetworkManager.Singleton.LocalClientId &&
+                !NetworkManager.Singleton.IsServer)
+            {
+                return;
+            }
+
+            if (directConnectTimeoutCoroutine != null)
+            {
+                StopCoroutine(directConnectTimeoutCoroutine);
+                directConnectTimeoutCoroutine = null;
+            }
+
             Debug.Log($"[RoomLobbyUI] Netcode đã kết nối thành công! ClientId: {clientId}");
-            // Khi đã kết nối thành công vào game, ẩn toàn bộ UI Lobby để vào game
+            SetBusy(false);
+            lockedPlayer = null;
             gameObject.SetActive(false);
+
+            var gm = TheLastSignal.Core.GameManager.Instance;
+            if (TheLastSignal.Entities.Player.PlayerController.Local != null &&
+                gm != null &&
+                gm.IsPlaying &&
+                !PauseMenuUI.IsPaused &&
+                !HUDManager.IsEndMatchVisible)
+            {
+                TheLastSignal.Entities.Player.PlayerController.Local.SetControlEnabled(true);
+            }
         }
 
         private void HandleNetcodeDisconnected(ulong clientId)
         {
-            Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId}");
+            if (isIntentionalShutdown) return;
+            if (NetworkManager.Singleton != null &&
+                NetworkManager.Singleton.IsServer &&
+                clientId != NetworkManager.Singleton.LocalClientId)
+            {
+                return;
+            }
+            if (NetworkManager.Singleton != null &&
+                !NetworkManager.Singleton.IsServer &&
+                clientId != NetworkManager.Singleton.LocalClientId &&
+                clientId != 0)
+            {
+                return;
+            }
+
+            if (directConnectTimeoutCoroutine != null)
+            {
+                StopCoroutine(directConnectTimeoutCoroutine);
+                directConnectTimeoutCoroutine = null;
+            }
+
+            var gm = TheLastSignal.Core.GameManager.Instance;
+            bool matchAlreadyEnded = HUDManager.IsEndMatchVisible ||
+                (gm != null && (gm.CurrentState == GameSessionState.Win ||
+                                gm.CurrentState == GameSessionState.GameComplete ||
+                                gm.CurrentState == GameSessionState.Lose ||
+                                gm.CurrentState == GameSessionState.GameOver));
+
+            if (matchAlreadyEnded)
+            {
+                isIntentionalShutdown = true;
+                try { networkManagerExt?.Shutdown(); }
+                finally { isIntentionalShutdown = false; }
+
+                if (roomManager != null && roomManager.IsInRoom)
+                {
+                    _ = roomManager.LeaveRoomAsync();
+                }
+                SetBusy(false);
+                return;
+            }
+
+            string reason = NetworkManager.Singleton != null ? NetworkManager.Singleton.DisconnectReason : string.Empty;
+            Debug.LogWarning($"[RoomLobbyUI] Netcode ngắt kết nối: {clientId} ({reason})");
+
+            isIntentionalShutdown = true;
+            try { networkManagerExt?.Shutdown(); }
+            finally { isIntentionalShutdown = false; }
+
+            if (roomManager != null && roomManager.IsInRoom)
+            {
+                _ = roomManager.LeaveRoomAsync();
+            }
+
             gameObject.SetActive(true);
-            ShowErrorMessage("Đã mất kết nối tới máy chủ trận đấu.");
+            ShowOnlineMenuView();
+            ShowErrorMessage(string.IsNullOrEmpty(reason)
+                ? L("Đã mất kết nối tới máy chủ trận đấu.", "Disconnected from game server.")
+                : GameLocalization.LocalizeDisconnectReason(reason));
             SetBusy(false);
         }
 
         // ---------------------------------------------------------------- Quản lý giao diện
 
+        private void ShowMainMenuView()
+        {
+            RefreshMainMenuDynamicLabels();
+            ShowView(MenuScreenView.MainMenu);
+        }
+        private void ShowSoloSetupView()
+        {
+            lastSelectedMainMenuIndex = 0;
+            RefreshSoloSetupSelectionVisuals();
+            ShowView(MenuScreenView.SoloSetup);
+        }
         private void ShowMenuView()
         {
-            if (menuPanel != null) menuPanel.SetActive(true);
-            if (roomPanel != null) roomPanel.SetActive(false);
+            lastSelectedMainMenuIndex = 1;
+            ShowView(MenuScreenView.OnlineMenu);
+        }
+
+        /// <summary>WF-01 F-01 RF-01: room/matchmaking endpoints require a real account - gate entry
+        /// into Online specifically (not app startup, since Solo never needs an account) here, where
+        /// the MainMenu's "Online" button actually enters the multiplayer flow.</summary>
+        private void ShowOnlineMenuView()
+        {
+            if (!AuthSession.IsLoggedIn)
+            {
+                ShowView(MenuScreenView.Auth);
+                return;
+            }
+            lastSelectedMainMenuIndex = 1;
+            ShowView(MenuScreenView.OnlineMenu);
+        }
+
+        private void ShowAuthView() => ShowView(MenuScreenView.Auth);
+
+        private void ShowQueueView()
+        {
+            if (queueStatusText != null) queueStatusText.text = L("Đang tìm người chơi, vui lòng chờ...", "Searching for players, please wait...");
+            ShowView(MenuScreenView.Queue);
+        }
+
+        /// <summary>WF-01 F-04: opens the skin store - requires login same as Online, and kicks off a
+        /// catalog refresh so the list is never stale from a previous session/purchase.</summary>
+        private void SyncPostAuthBackendData()
+        {
+            string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
+                ? roomManager.BackendUrl
+                : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+            PlayerPrefs.SetString("TLS_LastBackendUrl", url);
+            PlayerPrefs.Save();
+            _ = GameBalanceRuntime.FetchActivePublicConfigAsync(url, 3);
+            if (storeManager != null)
+            {
+                _ = storeManager.RefreshCatalogAsync(url);
+            }
+        }
+
+        private void ShowStoreView()
+        {
+            if (!AuthSession.IsLoggedIn)
+            {
+                ShowView(MenuScreenView.Auth);
+                return;
+            }
+            ShowView(MenuScreenView.Store);
+            if (storeManager != null)
+            {
+                _ = storeManager.RefreshCatalogAsync(roomManager != null ? roomManager.BackendUrl : null);
+            }
+        }
+
+        private void ShowRoomView() => ShowView(MenuScreenView.RoomLobby);
+        private void ShowGuideView()
+        {
+            lastSelectedMainMenuIndex = 2;
+            ShowView(MenuScreenView.Guide);
+        }
+        private void ShowQuitConfirmView()
+        {
+            if (currentView == MenuScreenView.MainMenu) lastSelectedMainMenuIndex = 4;
+            ShowView(MenuScreenView.QuitConfirm);
+        }
+        private static string L(string vi, string en) => GameLocalization.Text(vi, en);
+
+        private void HandleLanguageChanged(GameLanguage _)
+        {
+            if (isRebuildingForLanguage) return;
+            RebuildUiForLanguageChange();
+        }
+
+        private void RebuildUiForLanguageChange()
+        {
+            isRebuildingForLanguage = true;
+            try
+            {
+                MenuScreenView prevView = currentView;
+                float savedVol = pendingVolume;
+                bool savedFs = pendingFullscreen;
+                string savedName = settingsNameInputField != null ? settingsNameInputField.text : null;
+                string savedServer = settingsServerInputField != null ? settingsServerInputField.text : null;
+                string savedJoinCode = joinCodeInputField != null ? joinCodeInputField.text : null;
+
+                mainMenuNavButtons.Clear();
+                soloRoleButtons.Clear();
+                soloDiffButtons.Clear();
+                spawnedPlayerRows.Clear();
+                spawnedSkinRows.Clear();
+
+                if (panelFadeCoroutine != null)
+                {
+                    StopCoroutine(panelFadeCoroutine);
+                    panelFadeCoroutine = null;
+                }
+                if (errorBannerCoroutine != null)
+                {
+                    StopCoroutine(errorBannerCoroutine);
+                    errorBannerCoroutine = null;
+                }
+                if (copyFeedbackCoroutine != null)
+                {
+                    StopCoroutine(copyFeedbackCoroutine);
+                    copyFeedbackCoroutine = null;
+                }
+
+                for (int i = transform.childCount - 1; i >= 0; i--)
+                {
+                    DestroyImmediate(transform.GetChild(i).gameObject);
+                }
+
+                BuildRuntimeUi();
+                pendingVolume = savedVol;
+                pendingFullscreen = savedFs;
+                if (prevView == MenuScreenView.Settings)
+                {
+                    AudioListener.volume = pendingVolume;
+                }
+                if (volumeSlider != null)
+                {
+                    volumeSlider.SetValueWithoutNotify(pendingVolume);
+                    if (volumeValueText != null) volumeValueText.text = $"{Mathf.RoundToInt(pendingVolume * 100f)}%";
+                }
+                RefreshFullscreenLabel(pendingFullscreen);
+                RefreshLanguageButtonLabel();
+                if (settingsNameInputField != null && !string.IsNullOrEmpty(savedName)) settingsNameInputField.text = savedName;
+                if (settingsServerInputField != null && !string.IsNullOrEmpty(savedServer)) settingsServerInputField.text = savedServer;
+                if (joinCodeInputField != null && !string.IsNullOrEmpty(savedJoinCode)) joinCodeInputField.text = savedJoinCode;
+                RefreshSoloSetupSelectionVisuals();
+                ShowView(prevView);
+                if (prevView == MenuScreenView.RoomLobby && roomManager != null && roomManager.CurrentRoom != null)
+                {
+                    RefreshRoomView(roomManager.CurrentRoom);
+                }
+                else if (prevView == MenuScreenView.Store && storeManager != null && storeManager.Catalog != null)
+                {
+                    HandleStoreCatalogUpdated(storeManager.Catalog);
+                }
+            }
+            finally
+            {
+                isRebuildingForLanguage = false;
+            }
+        }
+
+        private void ShowSettingsView()
+        {
+            lastSelectedMainMenuIndex = 3;
+            languageBeforeSettings = GameLocalization.CurrentLanguage;
+            SyncSettingsInputsFromState();
+            ShowView(MenuScreenView.Settings);
+        }
+
+        private void ShowView(MenuScreenView view)
+        {
+            currentView = view;
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(view == MenuScreenView.MainMenu);
+            if (soloSetupPanel != null) soloSetupPanel.SetActive(view == MenuScreenView.SoloSetup);
+            if (authPanel != null) authPanel.SetActive(view == MenuScreenView.Auth);
+            if (menuPanel != null) menuPanel.SetActive(view == MenuScreenView.OnlineMenu);
+            if (queuePanel != null) queuePanel.SetActive(view == MenuScreenView.Queue);
+            if (storePanel != null) storePanel.SetActive(view == MenuScreenView.Store);
+            if (roomPanel != null) roomPanel.SetActive(view == MenuScreenView.RoomLobby);
+            if (guidePanel != null) guidePanel.SetActive(view == MenuScreenView.Guide);
+            if (settingsPanel != null) settingsPanel.SetActive(view == MenuScreenView.Settings);
+            if (quitConfirmPanel != null) quitConfirmPanel.SetActive(view == MenuScreenView.QuitConfirm);
+
+            if (backdropDimmer != null)
+            {
+                Color c = backdropDimmer.color;
+                c.a = view == MenuScreenView.MainMenu ? 0.04f : 0.72f;
+                backdropDimmer.color = c;
+            }
+
+            if (UnityEngine.EventSystems.EventSystem.current != null)
+            {
+                if (view == MenuScreenView.MainMenu && mainMenuNavButtons.Count > 0)
+                {
+                    int targetIdx = Mathf.Clamp(lastSelectedMainMenuIndex, 0, mainMenuNavButtons.Count - 1);
+                    Button focusBtn = mainMenuNavButtons[targetIdx] != null ? mainMenuNavButtons[targetIdx] : mainMenuNavButtons[0];
+                    if (focusBtn != null)
+                    {
+                        backdropAudio?.SuppressSelectSfxForSeconds(0.12f);
+                        UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(focusBtn.gameObject);
+                    }
+                }
+                else
+                {
+                    UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+                }
+            }
+
+            if (backdropAudio != null)
+            {
+                backdropAudio.SetAmbienceActive(gameObject.activeInHierarchy);
+            }
+
+            GameObject activePanel = view switch
+            {
+                MenuScreenView.MainMenu => mainMenuPanel,
+                MenuScreenView.SoloSetup => soloSetupPanel,
+                MenuScreenView.Auth => authPanel,
+                MenuScreenView.OnlineMenu => menuPanel,
+                MenuScreenView.Queue => queuePanel,
+                MenuScreenView.Store => storePanel,
+                MenuScreenView.RoomLobby => roomPanel,
+                MenuScreenView.Guide => guidePanel,
+                MenuScreenView.Settings => settingsPanel,
+                MenuScreenView.QuitConfirm => quitConfirmPanel,
+                _ => null
+            };
+            StartPanelFadeIn(activePanel, subtleScale: view != MenuScreenView.MainMenu);
+
             SetStatus(string.Empty);
         }
 
-        private void ShowRoomView()
+        private void StartPanelFadeIn(GameObject targetPanel, bool subtleScale)
         {
-            if (menuPanel != null) menuPanel.SetActive(false);
-            if (roomPanel != null) roomPanel.SetActive(true);
-            SetStatus(string.Empty);
+            if (targetPanel == null || !gameObject.activeInHierarchy) return;
+
+            CanvasGroup cg = targetPanel.GetComponent<CanvasGroup>();
+            if (cg == null) cg = targetPanel.AddComponent<CanvasGroup>();
+
+            if (panelFadeCoroutine != null)
+            {
+                StopCoroutine(panelFadeCoroutine);
+            }
+            panelFadeCoroutine = StartCoroutine(FadePanelRoutine(targetPanel.transform, cg, subtleScale));
+        }
+
+        private IEnumerator FadePanelRoutine(Transform targetTransform, CanvasGroup cg, bool subtleScale)
+        {
+            const float duration = 0.16f;
+            float targetScale = subtleScale ? ModalPanelScale : 1f;
+            float elapsed = 0f;
+            cg.alpha = 0f;
+            if (subtleScale)
+            {
+                float startScale = targetScale * 0.97f;
+                targetTransform.localScale = new Vector3(startScale, startScale, 1f);
+            }
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float u = Mathf.Clamp01(elapsed / duration);
+                float eased = 1f - Mathf.Pow(1f - u, 3f);
+                cg.alpha = eased;
+                if (subtleScale)
+                {
+                    float s = Mathf.Lerp(targetScale * 0.97f, targetScale, eased);
+                    targetTransform.localScale = new Vector3(s, s, 1f);
+                }
+                yield return null;
+            }
+
+            cg.alpha = 1f;
+            targetTransform.localScale = new Vector3(targetScale, targetScale, 1f);
+            panelFadeCoroutine = null;
+        }
+
+        private void RefreshMainMenuDynamicLabels()
+        {
+            if (soloBtnSubtitleText != null)
+            {
+                string roleName = selectedSoloRole switch
+                {
+                    SurvivorRole.Engineer => L("Kỹ Sư", "Engineer"),
+                    SurvivorRole.DroneOperator => L("Điều Khiển Drone", "Drone Operator"),
+                    SurvivorRole.Logistics => L("Hậu Cần (EMP)", "Logistics (EMP)"),
+                    _ => L("Ngẫu nhiên", "Random")
+                };
+                string diffName = selectedSoloDifficulty switch
+                {
+                    SoloDifficulty.Easy => L("Dễ", "Easy"),
+                    SoloDifficulty.Hard => L("Khó", "Hard"),
+                    _ => L("Trung bình", "Normal")
+                };
+                soloBtnSubtitleText.text = L($"Thiết lập: {roleName} • {diffName}  //  Xuất kích", $"Setup: {roleName} • {diffName}  //  Deploy");
+            }
+
+            RefreshQuickMuteUi();
+        }
+
+        private void RefreshQuickMuteUi()
+        {
+            bool isMuted = backdropAudio != null && backdropAudio.IsMuted;
+            if (quickMuteBtnText != null)
+            {
+                quickMuteBtnText.text = isMuted
+                    ? L("ÂM THANH: TẮT", "AUDIO: OFF")
+                    : L("ÂM THANH: BẬT", "AUDIO: ON");
+                quickMuteBtnText.color = isMuted
+                    ? new Color(0.94f, 0.44f, 0.46f, 0.96f)
+                    : new Color(0.86f, 0.91f, 0.96f, 0.96f);
+            }
+            if (audioWaveBars != null)
+            {
+                for (int i = 0; i < audioWaveBars.Length; i++)
+                {
+                    if (audioWaveBars[i] != null) audioWaveBars[i].SetActive(!isMuted);
+                }
+            }
+            if (audioMuteSlash != null)
+            {
+                audioMuteSlash.SetActive(isMuted);
+            }
+            Color barIdle = isMuted
+                ? new Color(0.88f, 0.24f, 0.26f, 0.94f)
+                : new Color(0.24f, 0.72f, 0.88f, 0.85f);
+            Color plateHover = isMuted
+                ? new Color(0.085f, 0.024f, 0.030f, 0.86f)
+                : new Color(0.052f, 0.066f, 0.088f, 0.84f);
+            Color barHover = isMuted
+                ? new Color(0.96f, 0.28f, 0.30f, 1.0f)
+                : new Color(0.40f, 0.82f, 0.94f, 0.96f);
+            Color borderIdle = isMuted
+                ? new Color(0.62f, 0.24f, 0.26f, 0.32f)
+                : new Color(0.38f, 0.48f, 0.58f, 0.24f);
+            Color borderHover = isMuted
+                ? new Color(0.92f, 0.26f, 0.28f, 0.72f)
+                : new Color(0.42f, 0.74f, 0.88f, 0.62f);
+
+            if (quickMuteBar != null)
+            {
+                quickMuteBar.color = barIdle;
+            }
+            if (quickMuteVisual != null)
+            {
+                quickMuteVisual.SetDynamicAccentTheme(barIdle, plateHover, barHover, borderIdle, borderHover, barHover);
+            }
+        }
+
+        private void LoadSavedSoloPreferences()
+        {
+            int roleVal = PlayerPrefs.GetInt(SoloRolePrefKey, -1);
+            selectedSoloRole = Enum.IsDefined(typeof(SurvivorRole), roleVal)
+                ? (SurvivorRole)roleVal
+                : (SurvivorRole?)null;
+
+            int diffVal = PlayerPrefs.GetInt(SoloDifficultyPrefKey, (int)SoloDifficulty.Normal);
+            selectedSoloDifficulty = Enum.IsDefined(typeof(SoloDifficulty), diffVal)
+                ? (SoloDifficulty)diffVal
+                : SoloDifficulty.Normal;
+        }
+
+        private void SaveSoloPreferences()
+        {
+            PlayerPrefs.SetInt(SoloRolePrefKey, selectedSoloRole.HasValue ? (int)selectedSoloRole.Value : -1);
+            PlayerPrefs.SetInt(SoloDifficultyPrefKey, (int)selectedSoloDifficulty);
+            PlayerPrefs.Save();
+            RefreshMainMenuDynamicLabels();
+        }
+
+        private void SetAuthBusy(bool busy, string message = "")
+        {
+            authBusy = busy;
+            if (loginButton != null) loginButton.interactable = !busy;
+            if (registerButton != null) registerButton.interactable = !busy;
+            ShowAuthStatus(busy ? message : string.Empty);
+        }
+
+        private void ShowAuthStatus(string message)
+        {
+            if (authStatusText != null)
+            {
+                authStatusText.text = message;
+            }
         }
 
         private void RefreshRoomView(RoomDto room)
@@ -418,7 +1543,7 @@ namespace TheLastSignal.UI
             int count = room.players != null ? room.players.Count : 0;
             if (playerCountText != null)
             {
-                playerCountText.text = $"Người chơi: {count}/{room.maxPlayers}";
+                playerCountText.text = L($"Thành viên trong phòng: {count}/{room.maxPlayers}", $"Crew in Room: {count}/{room.maxPlayers}");
             }
 
             // Cập nhật danh sách người chơi
@@ -439,7 +1564,13 @@ namespace TheLastSignal.UI
             if (readyButtonText != null)
             {
                 bool isReady = roomManager.LocalPlayerIsReady;
-                readyButtonText.text = isReady ? "HỦY SẴN SÀNG" : "SẴN SÀNG";
+                readyButtonText.text = isReady ? L("HỦY SẴN SÀNG", "UNREADY") : L("SẴN SÀNG", "READY");
+                if (readyButton != null && readyButtonBg != null)
+                {
+                    ApplyButtonTint(readyButton, readyButtonBg, isReady
+                        ? new Color(0.56f, 0.38f, 0.12f, 1f)
+                        : new Color(0.13f, 0.58f, 0.36f, 1f));
+                }
             }
 
             // Nút Bắt đầu trận (Host)
@@ -455,10 +1586,133 @@ namespace TheLastSignal.UI
 
                     if (startButtonText != null)
                     {
-                        startButtonText.text = allReady ? "BẮT ĐẦU TRẬN" : "CHỜ SẴN SÀNG...";
+                        startButtonText.text = allReady ? L("BẮT ĐẦU TRẬN", "START MATCH") : L("CHỜ SẴN SÀNG...", "WAITING...");
                     }
                 }
             }
+        }
+
+        // ---------------------------------------------------------------- WF-01 F-04: Cửa hàng skin
+
+        private void ClearSpawnedSkinRows()
+        {
+            for (int i = 0; i < spawnedSkinRows.Count; i++)
+            {
+                if (spawnedSkinRows[i] != null)
+                {
+                    Destroy(spawnedSkinRows[i]);
+                }
+            }
+            spawnedSkinRows.Clear();
+        }
+
+        private GameObject CreateSkinRow(SkinDto skin)
+        {
+            GameObject row = new GameObject($"SkinRow_{skin.code}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            row.transform.SetParent(skinListContainer, false);
+
+            LayoutElement rowLe = row.GetComponent<LayoutElement>();
+            rowLe.minHeight = 56f;
+            rowLe.preferredHeight = 56f;
+
+            row.GetComponent<Image>().color = skin.equipped
+                ? new Color(0.10f, 0.30f, 0.16f, 0.92f)
+                : new Color(0.032f, 0.038f, 0.055f, 0.88f);
+            AddOutline(row, skin.owned
+                ? new Color(0.25f, 0.88f, 0.50f, 0.5f)
+                : new Color(0.28f, 0.34f, 0.42f, 0.42f), 1f);
+
+            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(12, 12, 6, 6);
+            layout.spacing = 10f;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            layout.childAlignment = TextAnchor.MiddleLeft;
+
+            TextMeshProUGUI nameLbl = CreateLabel(row.transform, $"{skin.name} ({GameLocalization.LocalizeRoleKey(skin.characterRole)})", 0f,
+                Color.white, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(nameLbl.gameObject, 1f);
+
+            CreateLabel(row.transform, L($"{skin.price:N0}đ", $"{skin.price:N0} VND"), 95f, new Color(1f, 0.85f, 0.3f, 1f),
+                13f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 24f);
+
+            if (skin.equipped)
+            {
+                CreateLabel(row.transform, L("ĐANG DÙNG", "EQUIPPED"), 100f, new Color(0.25f, 0.88f, 0.50f, 1f),
+                    12f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
+            }
+            else if (skin.owned)
+            {
+                string skinId = skin.skinId;
+                Button equipBtn = CreateStyledButton(row.transform, L("TRANG BỊ", "EQUIP"), new Color(0.15f, 0.45f, 0.65f, 1f), 100f, 34f, 12f);
+                equipBtn.onClick.AddListener(() => OnEquipSkinClicked(skinId));
+            }
+            else
+            {
+                string skinId = skin.skinId;
+                Button buyBtn = CreateStyledButton(row.transform, L("MUA", "BUY"), new Color(0.55f, 0.15f, 0.55f, 1f), 100f, 34f, 12f);
+                buyBtn.onClick.AddListener(() => OnBuySkinClicked(skinId));
+            }
+
+            return row;
+        }
+
+        private async void OnBuySkinClicked(string skinId)
+        {
+            if (storeManager == null || storeManager.IsAwaitingPayment) return;
+            SetStoreStatus(L("Đang tạo đơn thanh toán...", "Creating checkout order..."));
+            await storeManager.CheckoutAsync(skinId);
+        }
+
+        private async void OnEquipSkinClicked(string skinId)
+        {
+            if (storeManager == null) return;
+            SetStoreStatus(L("Đang trang bị trang phục...", "Equipping outfit..."));
+            await storeManager.EquipAsync(skinId);
+        }
+
+        private void SetStoreStatus(string message)
+        {
+            if (storeStatusText != null) storeStatusText.text = message;
+        }
+
+        private void HandleStoreCatalogUpdated(List<SkinDto> catalog)
+        {
+            ClearSpawnedSkinRows();
+            if (skinListContainer == null || catalog == null) return;
+            for (int i = 0; i < catalog.Count; i++)
+            {
+                spawnedSkinRows.Add(CreateSkinRow(catalog[i]));
+            }
+        }
+
+        private void HandleStoreCheckoutStarted(string checkoutUrl)
+        {
+            SetStoreStatus(L(
+                "Đã mở trang thanh toán PayOS trong trình duyệt. Đang chờ xác nhận...",
+                "Opened PayOS checkout in browser. Waiting for confirmation..."));
+        }
+
+        private void HandleStorePurchaseCompleted(string skinId)
+        {
+            SetStoreStatus(L("Thanh toán thành công! Trang phục đã được mở khóa.", "Payment completed! Outfit unlocked."));
+        }
+
+        private void HandleStorePurchaseFailed(string reason)
+        {
+            SetStoreStatus(reason);
+        }
+
+        private void HandleStoreEquipped(string skinId)
+        {
+            SetStoreStatus(L("Đã trang bị trang phục.", "Outfit equipped."));
+        }
+
+        private void HandleStoreError(string message)
+        {
+            SetStoreStatus(message);
         }
 
         private void ClearSpawnedPlayerRows()
@@ -475,34 +1729,70 @@ namespace TheLastSignal.UI
 
         private GameObject CreatePlayerRow(PlayerDto p, bool isLocal)
         {
-            GameObject row = new GameObject($"Row_{p.displayName}", typeof(RectTransform));
+            GameObject row = new GameObject($"Row_{p.displayName}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.transform.SetParent(playerListContainer, false);
-            row.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 36f);
+
+            LayoutElement rowLe = row.GetComponent<LayoutElement>();
+            rowLe.minHeight = 40f;
+            rowLe.preferredHeight = 40f;
+
+            Image rowBg = row.GetComponent<Image>();
+            rowBg.color = isLocal
+                ? new Color(0.14f, 0.045f, 0.060f, 0.92f)
+                : new Color(0.032f, 0.038f, 0.055f, 0.88f);
+
+            AddOutline(row, isLocal
+                ? new Color(0.90f, 0.26f, 0.28f, 0.58f)
+                : new Color(0.28f, 0.34f, 0.42f, 0.42f), 1f);
 
             HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
-            layout.childForceExpandWidth = false;
-            layout.childControlWidth = false;
+            layout.padding = new RectOffset(12, 12, 4, 4);
             layout.spacing = 10f;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
             layout.childAlignment = TextAnchor.MiddleLeft;
 
+            // Indicator chấm trạng thái (dùng Image thay ký tự Unicode để tránh lỗi font)
+            GameObject dotGo = new GameObject("ReadyDot", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            dotGo.transform.SetParent(row.transform, false);
+            LayoutElement dotLe = dotGo.GetComponent<LayoutElement>();
+            dotLe.minWidth = 10f;
+            dotLe.preferredWidth = 10f;
+            dotLe.minHeight = 10f;
+            dotLe.preferredHeight = 10f;
+            dotGo.GetComponent<Image>().color = p.isReady
+                ? new Color(0.20f, 0.85f, 0.48f, 1f)
+                : new Color(0.42f, 0.49f, 0.58f, 1f);
+
             // Tên người chơi
-            string nameStr = isLocal ? $"{p.displayName} (Bạn)" : p.displayName;
-            CreateLabel(row.transform, nameStr, 180f, isLocal ? new Color(0.4f, 0.9f, 1f) : Color.white, 16);
+            string nameStr = isLocal ? L($"{p.displayName} (Bạn)", $"{p.displayName} (You)") : p.displayName;
+            TextMeshProUGUI nameLbl = CreateLabel(row.transform, nameStr, 0f,
+                isLocal ? new Color(0.98f, 0.68f, 0.70f, 1f) : new Color(0.92f, 0.95f, 0.98f, 1f),
+                15f, isLocal ? FontStyles.Bold : FontStyles.Normal);
+            SetFlexibleWidth(nameLbl.gameObject, 1f);
 
             // Badge Host
-            if (p.isHost)
-            {
-                CreateLabel(row.transform, "[CHỦ PHÒNG]", 110f, new Color(1f, 0.85f, 0.2f), 14);
-            }
-            else
-            {
-                CreateLabel(row.transform, string.Empty, 110f, Color.clear, 14);
-            }
+            string hostBadge = p.isHost ? L("[CHỦ PHÒNG]", "[HOST]") : string.Empty;
+            CreateLabel(row.transform, hostBadge, 120f, new Color(0.98f, 0.76f, 0.22f, 1f),
+                12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
 
             // Trạng thái Ready
-            string readyStr = p.isReady ? "● SẴN SÀNG" : "○ CHƯA SẴN SÀNG";
-            Color readyColor = p.isReady ? new Color(0.3f, 1f, 0.4f) : new Color(0.7f, 0.7f, 0.7f);
-            CreateLabel(row.transform, readyStr, 140f, readyColor, 15);
+            string readyStr = p.isReady ? L("SẴN SÀNG", "READY") : L("CHƯA SẴN SÀNG", "NOT READY");
+            Color readyColor = p.isReady
+                ? new Color(0.25f, 0.88f, 0.50f, 1f)
+                : new Color(0.56f, 0.64f, 0.73f, 1f);
+            CreateLabel(row.transform, readyStr, 118f, readyColor,
+                13f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
+
+            // Nút Mời ra: WF-01 F-01, chỉ Host thấy, và không hiện trên dòng của chính Host
+            if (roomManager != null && roomManager.IsHost && !p.isHost)
+            {
+                string targetId = p.playerId;
+                Button kickBtn = CreateStyledButton(row.transform, L("MỜI RA", "KICK"), new Color(0.55f, 0.15f, 0.15f), 74f, 28f, 11f);
+                kickBtn.onClick.AddListener(() => OnKickPlayerClicked(targetId));
+            }
 
             return row;
         }
@@ -512,6 +1802,8 @@ namespace TheLastSignal.UI
             isBusy = busy;
             if (createRoomButton != null) createRoomButton.interactable = !busy;
             if (joinRoomButton != null) joinRoomButton.interactable = !busy;
+            if (quickMatchButton != null) quickMatchButton.interactable = !busy;
+            if (cancelQueueButton != null) cancelQueueButton.interactable = !busy;
             if (readyButton != null) readyButton.interactable = !busy;
             if (leaveButton != null) leaveButton.interactable = !busy;
             if (startMatchButton != null)
@@ -527,9 +1819,41 @@ namespace TheLastSignal.UI
 
         private void SetStatus(string message)
         {
+            bool hasMessage = !string.IsNullOrEmpty(message);
+
             if (statusText != null)
             {
                 statusText.text = message;
+                statusText.gameObject.SetActive(hasMessage);
+            }
+
+            if (roomStatusText != null)
+            {
+                roomStatusText.text = message;
+                roomStatusText.gameObject.SetActive(hasMessage);
+            }
+
+            if (menuPanel != null && menuPanel.activeInHierarchy)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(menuPanel.GetComponent<RectTransform>());
+            }
+
+            if (roomPanel != null && roomPanel.activeInHierarchy)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(roomPanel.GetComponent<RectTransform>());
+            }
+        }
+
+        private void ClearErrorMessage()
+        {
+            if (errorBannerCoroutine != null)
+            {
+                StopCoroutine(errorBannerCoroutine);
+                errorBannerCoroutine = null;
+            }
+            if (errorBanner != null)
+            {
+                errorBanner.SetActive(false);
             }
         }
 
@@ -538,7 +1862,7 @@ namespace TheLastSignal.UI
             if (errorBanner == null || errorBannerText == null)
             {
                 Debug.LogWarning($"[RoomLobbyUI] Lỗi: {errorMsg}");
-                SetStatus($"<color=#FF5555>{errorMsg}</color>");
+                SetStatus($"<color=#F87171>{errorMsg}</color>");
                 return;
             }
 
@@ -576,23 +1900,79 @@ namespace TheLastSignal.UI
             {
                 serverUrlInputField.text = roomManager.BackendUrl;
             }
+
+            UpdateServerSummaryText();
+        }
+
+        private void UpdateServerSummaryText()
+        {
+            string currentUrl = serverUrlInputField != null && !string.IsNullOrWhiteSpace(serverUrlInputField.text)
+                ? serverUrlInputField.text.Trim()
+                : (roomManager != null ? roomManager.BackendUrl : "http://localhost:8080");
+
+            if (serverSummaryText != null)
+            {
+                serverSummaryText.text = L($"Máy chủ: {currentUrl}", $"Server: {currentUrl}");
+            }
+
+            if (mainFooterText != null)
+            {
+                mainFooterText.text = FormatMainFooterServerText(currentUrl);
+            }
+        }
+
+        private static string FormatMainFooterServerText(string url)
+        {
+            bool isLocal = string.IsNullOrEmpty(url)
+                || url.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0
+                || url.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
+            string modeTag = isLocal ? L("CỤC BỘ", "LOCAL") : L("TRỰC TUYẾN", "ONLINE");
+            string hostLabel = url;
+            if (!string.IsNullOrEmpty(url) && Uri.TryCreate(url, UriKind.Absolute, out Uri parsed))
+            {
+                hostLabel = parsed.Authority;
+            }
+            return L($"PHIÊN BẢN v0.1   |   MÁY CHỦ [{modeTag}]: {hostLabel}", $"VERSION v0.1   |   SERVER [{modeTag}]: {hostLabel}");
+        }
+
+        private void ToggleServerSettingsDrawer()
+        {
+            if (serverSettingsDrawer == null) return;
+
+            bool nextState = !serverSettingsDrawer.activeSelf;
+            serverSettingsDrawer.SetActive(nextState);
+
+            if (serverToggleBtnText != null)
+            {
+                serverToggleBtnText.text = nextState ? L("Thu gọn", "Collapse") : L("Đổi máy chủ", "Change Server");
+            }
+
+            if (menuPanel != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(menuPanel.GetComponent<RectTransform>());
+            }
         }
 
         // ---------------------------------------------------------------- Dựng UI bằng Code Runtime
 
         private void BuildRuntimeUi()
         {
+            if (!VietnameseUiFontUtility.IsValid(runtimeUiFont))
+            {
+                runtimeUiFont = VietnameseUiFontUtility.GetSharedFont();
+            }
+
             Canvas canvas = GetComponentInParent<Canvas>();
             if (canvas == null)
             {
                 GameObject canvasGo = new GameObject("RoomLobbyCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
                 canvas = canvasGo.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                // Keep above HUD_Canvas (100), ShadeHUDOverlay (96), DroneHUDCanvas (95), etc.
+                canvas.sortingOrder = 200;
 
                 // Without this, CanvasScaler defaults to ConstantPixelSize (scale factor 1), so every
-                // fixed-pixel size below (panel 480x530, fonts in point sizes, etc.) renders tiny and
-                // blurry on anything above ~1080p/HiDPI - ScaleWithScreenSize keeps it crisp and at a
-                // consistent apparent size across resolutions instead.
+                // fixed-pixel size below renders tiny and blurry on anything above ~1080p/HiDPI.
                 CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
                 scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -609,87 +1989,202 @@ namespace TheLastSignal.UI
             rootRect.offsetMin = Vector2.zero;
             rootRect.offsetMax = Vector2.zero;
 
-            // ================= 1. MENU PANEL =================
-            menuPanel = new GameObject("MenuPanel", typeof(RectTransform), typeof(Image));
-            menuPanel.transform.SetParent(transform, false);
-            RectTransform menuRect = menuPanel.GetComponent<RectTransform>();
-            menuRect.anchorMin = new Vector2(0.5f, 0.5f);
-            menuRect.anchorMax = new Vector2(0.5f, 0.5f);
-            menuRect.sizeDelta = new Vector2(480f, 530f);
-            menuPanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+            // Root dark abyssal base so ultrawide/aspect transitions never show raw scene edges
+            Image scrimImg = gameObject.GetComponent<Image>();
+            if (scrimImg == null) scrimImg = gameObject.AddComponent<Image>();
+            scrimImg.color = new Color(0.010f, 0.013f, 0.020f, 1f);
+            scrimImg.raycastTarget = true;
 
-            VerticalLayoutGroup menuLayout = menuPanel.AddComponent<VerticalLayoutGroup>();
-            menuLayout.padding = new RectOffset(30, 30, 24, 24);
-            menuLayout.spacing = 12f;
-            menuLayout.childControlWidth = true;
-            menuLayout.childForceExpandWidth = true;
+            BuildBackdropLayer();
+            BuildAuthPanel();
+            BuildStorePanel();
 
-            CreateLabel(menuPanel.transform, "THE LAST SIGNAL", 0, new Color(0.3f, 0.8f, 1f), 24, FontStyles.Bold, TextAlignmentOptions.Center);
-            CreateLabel(menuPanel.transform, "Phòng Chờ Trận Đấu", 0, Color.gray, 14, FontStyles.Normal, TextAlignmentOptions.Center);
+            // Shared Option 1 Horror Theme across Main Menu & all connected Modals
+            Color cardSurface = new Color(0.024f, 0.028f, 0.042f, 0.96f);
+            Color subCardSurface = new Color(0.038f, 0.046f, 0.066f, 0.94f);
+            Color borderAlert = new Color(0.86f, 0.22f, 0.24f, 0.56f);
+            Color borderSubtle = new Color(0.38f, 0.45f, 0.54f, 0.38f);
+            Color accentHeader = new Color(0.92f, 0.30f, 0.32f, 1f);
+            Color textPrimary = new Color(0.94f, 0.96f, 0.98f, 1f);
+            Color textMuted = new Color(0.64f, 0.71f, 0.79f, 1f);
 
-            Button soloButton = CreateStyledButton(menuPanel.transform, "▶ CHƠI MỘT MÌNH (OFFLINE)", new Color(0.5f, 0.32f, 0.78f), 0, 44f, 16f);
-            soloButton.onClick.AddListener(OnPlaySoloClicked);
+            // ================= 0. MAIN MENU SCREEN =================
+            BuildMainMenuPanel(accentHeader, textPrimary, textMuted);
 
-            CreateLabel(menuPanel.transform, "─── HOẶC CHƠI ONLINE ───", 0, new Color(0.6f, 0.6f, 0.6f), 12, FontStyles.Normal, TextAlignmentOptions.Center);
+            // ================= 1. ONLINE CO-OP MENU PANEL =================
+            menuPanel = CreateModalCard("MenuPanel", transform, 700f, cardSurface, borderAlert);
 
-            CreateLabel(menuPanel.transform, "Tên người chơi:", 0, Color.white, 14);
-            nameInputField = CreateInputField(menuPanel.transform, "Nhập tên của bạn...", 24);
+            VerticalLayoutGroup menuLayout = ConfigureVerticalGroup(menuPanel, new RectOffset(28, 28, 24, 22), 12f);
 
-            CreateLabel(menuPanel.transform, "Địa chỉ Máy chủ Backend:", 0, new Color(0.75f, 0.75f, 0.75f), 12);
-            serverUrlInputField = CreateInputField(menuPanel.transform, "http://localhost:8080", 64);
+            // Header
+            GameObject headerBlock = CreateVerticalBlock("HeaderBlock", menuPanel.transform, 4f);
+            CreateLabel(headerBlock.transform, L("USS AETHELWULF  //  TRẠM ĐIỀU PHỐI PHI HÀNH ĐOÀN", "USS AETHELWULF  //  CREW DISPATCH TERMINAL"), 0f,
+                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(headerBlock.transform, L("CHƠI TRỰC TUYẾN (3 ĐẤU 1)", "ONLINE MULTIPLAYER (3V1)"), 0f,
+                textPrimary, 24f, FontStyles.Bold, TextAlignmentOptions.Center, 32f);
+            CreateLabel(headerBlock.transform, L("Tạo phòng mới hoặc nhập mã 6 ký tự để tham gia", "Create a new room or enter a 6-character code to join"), 0f,
+                textMuted, 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
+
+            // Thẻ Chơi Online (Tên + Tạo phòng + Vào phòng)
+            GameObject onlineCard = CreateSubCard("OnlineSectionCard", menuPanel.transform,
+                subCardSurface, borderSubtle, new RectOffset(16, 16, 14, 14), 10f);
+
+            CreateLabel(onlineCard.transform, L("Tên hiển thị:", "Display Name:"), 0f,
+                textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+
+            nameInputField = CreateInputField(onlineCard.transform, L("Nhập tên hiển thị...", "Enter display name..."), 24, 40f);
+
+            createRoomButton = CreateStyledButton(onlineCard.transform, L("TẠO PHÒNG MỚI (CHỦ PHÒNG)", "CREATE ROOM (HOST)"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f);
+            createRoomButton.onClick.AddListener(OnCreateRoomClicked);
+
+            // Hàng Vào bằng mã phòng: Input 6 ký tự + nút VÀO PHÒNG cùng 1 hàng cân đối
+            GameObject joinRow = new GameObject("JoinCodeRow", typeof(RectTransform), typeof(LayoutElement));
+            joinRow.transform.SetParent(onlineCard.transform, false);
+            LayoutElement joinRowLe = joinRow.GetComponent<LayoutElement>();
+            joinRowLe.minHeight = 42f;
+            joinRowLe.preferredHeight = 42f;
+
+            HorizontalLayoutGroup joinLayout = joinRow.AddComponent<HorizontalLayoutGroup>();
+            joinLayout.spacing = 10f;
+            joinLayout.childControlWidth = true;
+            joinLayout.childControlHeight = true;
+            joinLayout.childForceExpandWidth = false;
+            joinLayout.childForceExpandHeight = false;
+
+            joinCodeInputField = CreateInputField(joinRow.transform, L("MÃ PHÒNG (6 KÝ TỰ)", "ROOM CODE (6 CHARS)"), 6, 42f);
+            SetFlexibleWidth(joinCodeInputField.gameObject, 1f);
+            if (joinCodeInputField.textComponent != null)
+            {
+                joinCodeInputField.textComponent.alignment = TextAlignmentOptions.Center;
+                joinCodeInputField.textComponent.fontStyle = FontStyles.Bold;
+                joinCodeInputField.textComponent.fontSize = 16f;
+            }
+            if (joinCodeInputField.placeholder is TextMeshProUGUI joinPlaceholder)
+            {
+                joinPlaceholder.alignment = TextAlignmentOptions.Center;
+                joinPlaceholder.fontSize = 14f;
+            }
+            joinCodeInputField.onValueChanged.AddListener(val =>
+            {
+                if (val == null) return;
+                string upper = val.ToUpperInvariant();
+                if (!string.Equals(joinCodeInputField.text, upper, StringComparison.Ordinal))
+                {
+                    joinCodeInputField.SetTextWithoutNotify(upper);
+                }
+            });
+            joinCodeInputField.onSubmit.AddListener(_ => OnJoinRoomClicked());
+
+            joinRoomButton = CreateStyledButton(joinRow.transform, L("VÀO PHÒNG", "JOIN ROOM"),
+                new Color(0.14f, 0.36f, 0.28f, 1f), 175f, 42f, 15f);
+            joinRoomButton.onClick.AddListener(OnJoinRoomClicked);
+
+            // WF-01 F-03: ghép trận tự động, cùng hàng chức năng với Tạo/Vào phòng
+            quickMatchButton = CreateStyledButton(onlineCard.transform, L("TÌM TRẬN NHANH", "QUICK MATCH"),
+                new Color(0.62f, 0.38f, 0.08f, 1f), 0f, 42f, 15f);
+            quickMatchButton.onClick.AddListener(OnQuickMatchClicked);
+
+            // WF-01 F-04: cửa hàng trang phục
+            Button openStoreButton = CreateStyledButton(onlineCard.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"),
+                new Color(0.42f, 0.18f, 0.52f, 1f), 0f, 42f, 15f);
+            openStoreButton.onClick.AddListener(ShowStoreView);
+
+            Button reportBugButton = CreateStyledButton(onlineCard.transform, L("BÁO LỖI / PHẢN HỒI", "REPORT BUG"),
+                new Color(0.36f, 0.22f, 0.10f, 1f), 0f, 36f, 13.5f);
+            reportBugButton.onClick.AddListener(() =>
+            {
+                string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
+                    ? roomManager.BackendUrl
+                    : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+                BugReportUI.Open(url);
+            });
+
+            // Thanh gọn hiển thị server hiện tại + nút mở cài đặt nâng cao (thu gọn mặc định)
+            GameObject serverSummaryRow = new GameObject("ServerSummaryRow", typeof(RectTransform), typeof(LayoutElement));
+            serverSummaryRow.transform.SetParent(menuPanel.transform, false);
+            LayoutElement summaryRowLe = serverSummaryRow.GetComponent<LayoutElement>();
+            summaryRowLe.minHeight = 30f;
+            summaryRowLe.preferredHeight = 30f;
+
+            HorizontalLayoutGroup summaryLayout = serverSummaryRow.AddComponent<HorizontalLayoutGroup>();
+            summaryLayout.spacing = 8f;
+            summaryLayout.childControlWidth = true;
+            summaryLayout.childControlHeight = true;
+            summaryLayout.childForceExpandWidth = false;
+            summaryLayout.childForceExpandHeight = false;
+            summaryLayout.childAlignment = TextAnchor.MiddleLeft;
+
+            serverSummaryText = CreateLabel(serverSummaryRow.transform, L("Máy chủ: http://localhost:8080", "Server: http://localhost:8080"), 0f,
+                textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(serverSummaryText.gameObject, 1f);
+
+            Button toggleServerBtn = CreateStyledButton(serverSummaryRow.transform, L("Đổi máy chủ", "Change Server"),
+                new Color(0.10f, 0.13f, 0.19f, 1f), 115f, 28f, 12f);
+            serverToggleBtnText = toggleServerBtn.GetComponentInChildren<TextMeshProUGUI>();
+            toggleServerBtn.onClick.AddListener(ToggleServerSettingsDrawer);
+
+            // Drawer cài đặt server (ẩn mặc định để màn hình sạch sẽ)
+            serverSettingsDrawer = CreateSubCard("ServerSettingsDrawer", menuPanel.transform,
+                new Color(0.025f, 0.030f, 0.044f, 0.96f), borderSubtle, new RectOffset(14, 14, 10, 10), 8f);
+
+            CreateLabel(serverSettingsDrawer.transform, L("Địa chỉ Máy chủ:", "Server URL:"), 0f,
+                textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
+
+            serverUrlInputField = CreateInputField(serverSettingsDrawer.transform, "http://localhost:8080", 64, 36f);
             if (roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl))
             {
                 serverUrlInputField.text = roomManager.BackendUrl;
             }
+            serverUrlInputField.onValueChanged.AddListener(_ => UpdateServerSummaryText());
 
-            // Hàng nút chọn nhanh chế độ: Local (localhost) vs Online (Tailscale)
-            GameObject presetRow = new GameObject("PresetRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-            presetRow.transform.SetParent(menuPanel.transform, false);
-            HorizontalLayoutGroup presetLayout = presetRow.GetComponent<HorizontalLayoutGroup>();
+            GameObject presetRow = new GameObject("PresetRow", typeof(RectTransform), typeof(LayoutElement));
+            presetRow.transform.SetParent(serverSettingsDrawer.transform, false);
+            LayoutElement presetRowLe = presetRow.GetComponent<LayoutElement>();
+            presetRowLe.minHeight = 30f;
+            presetRowLe.preferredHeight = 30f;
+
+            HorizontalLayoutGroup presetLayout = presetRow.AddComponent<HorizontalLayoutGroup>();
             presetLayout.spacing = 8f;
             presetLayout.childControlWidth = true;
+            presetLayout.childControlHeight = true;
             presetLayout.childForceExpandWidth = true;
+            presetLayout.childForceExpandHeight = false;
 
-            Button btnLocal = CreateStyledButton(presetRow.transform, "⮞ Chế độ Local (localhost)", new Color(0.2f, 0.25f, 0.35f), 0, 28f, 12f);
+            Button btnLocal = CreateStyledButton(presetRow.transform, L("Máy chủ nội bộ", "Local Server"),
+                new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 30f, 12f);
             btnLocal.onClick.AddListener(() =>
             {
                 string url = "http://localhost:8080";
                 if (serverUrlInputField != null) serverUrlInputField.text = url;
                 if (roomManager != null) roomManager.BackendUrl = url;
+                UpdateServerSummaryText();
             });
 
-            Button btnTailscale = CreateStyledButton(presetRow.transform, "⮞ Chế độ Tailscale (Online)", new Color(0.18f, 0.42f, 0.58f), 0, 28f, 12f);
+            Button btnTailscale = CreateStyledButton(presetRow.transform, L("Máy chủ trực tuyến", "Online Server"),
+                new Color(0.24f, 0.10f, 0.12f, 1f), 0f, 30f, 12f);
             btnTailscale.onClick.AddListener(() =>
             {
                 string url = "http://100.124.99.89:8080";
                 if (serverUrlInputField != null) serverUrlInputField.text = url;
                 if (roomManager != null) roomManager.BackendUrl = url;
+                UpdateServerSummaryText();
             });
 
-            createRoomButton = CreateStyledButton(menuPanel.transform, "TẠO PHÒNG MỚI", new Color(0.18f, 0.45f, 0.85f));
-            createRoomButton.onClick.AddListener(OnCreateRoomClicked);
-
-            CreateLabel(menuPanel.transform, "─── HOẶC VÀO BẰNG MÃ PHÒNG ───", 0, new Color(0.6f, 0.6f, 0.6f), 12, FontStyles.Normal, TextAlignmentOptions.Center);
-
-            joinCodeInputField = CreateInputField(menuPanel.transform, "Nhập mã 6 ký tự...", 6);
-            joinCodeInputField.characterLimit = 6;
-            joinCodeInputField.onValueChanged.AddListener(val => {
-                if (val != null) joinCodeInputField.text = val.ToUpperInvariant();
-            });
-
-            joinRoomButton = CreateStyledButton(menuPanel.transform, "VÀO PHÒNG", new Color(0.15f, 0.65f, 0.35f));
-            joinRoomButton.onClick.AddListener(OnJoinRoomClicked);
+            serverSettingsDrawer.SetActive(false);
 
             if (legacyLobbyPanel != null)
             {
-                Button switchBtn = CreateStyledButton(menuPanel.transform, "⮂ Chuyển sang Direct/Relay Lobby", new Color(0.22f, 0.25f, 0.35f), 0, 32f);
+                Button switchBtn = CreateStyledButton(menuPanel.transform, L("Chuyển sang Phòng Chơi Nhanh", "Switch to Direct Lobby"),
+                    new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 34f, 13f);
                 switchBtn.onClick.AddListener(() =>
                 {
                     gameObject.SetActive(false);
                     legacyLobbyPanel.SetActive(true);
                 });
 
-                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, "★ Mở Phòng Chờ Backend (API Room)", new Color(0.18f, 0.45f, 0.85f), 0, 34f);
+                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, L("Mở Phòng Chờ Chính", "Open Main Room Lobby"),
+                    new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 34f, 13f);
                 backBtn.onClick.AddListener(() =>
                 {
                     legacyLobbyPanel.SetActive(false);
@@ -697,74 +2192,126 @@ namespace TheLastSignal.UI
                 });
             }
 
-            statusText = CreateLabel(menuPanel.transform, string.Empty, 0, new Color(1f, 0.85f, 0.3f), 13, FontStyles.Normal, TextAlignmentOptions.Center);
+            statusText = CreateLabel(menuPanel.transform, string.Empty, 0f,
+                new Color(1f, 0.82f, 0.32f, 1f), 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
+
+            Button backToMainBtn = CreateStyledButton(menuPanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            backToMainBtn.onClick.AddListener(ShowMainMenuView);
+
+            // ================= 1b. QUEUE PANEL (Tìm trận nhanh) =================
+            queuePanel = new GameObject("QueuePanel", typeof(RectTransform), typeof(Image));
+            queuePanel.transform.SetParent(transform, false);
+            RectTransform queueRect = queuePanel.GetComponent<RectTransform>();
+            queueRect.anchorMin = new Vector2(0.5f, 0.5f);
+            queueRect.anchorMax = new Vector2(0.5f, 0.5f);
+            queueRect.sizeDelta = new Vector2(420f, 260f);
+            queuePanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+
+            VerticalLayoutGroup queueLayout = queuePanel.AddComponent<VerticalLayoutGroup>();
+            queueLayout.padding = new RectOffset(30, 30, 24, 24);
+            queueLayout.spacing = 16f;
+            queueLayout.childControlWidth = true;
+            queueLayout.childForceExpandWidth = true;
+            queueLayout.childAlignment = TextAnchor.MiddleCenter;
+
+            CreateLabel(queuePanel.transform, L("TÌM TRẬN NHANH", "QUICK MATCH"), 0, new Color(0.3f, 0.8f, 1f), 20, FontStyles.Bold, TextAlignmentOptions.Center);
+            queueStatusText = CreateLabel(queuePanel.transform, L("Đang tìm người chơi, vui lòng chờ...", "Searching for players, please wait..."), 0, Color.white, 15, FontStyles.Normal, TextAlignmentOptions.Center);
+
+            cancelQueueButton = CreateStyledButton(queuePanel.transform, L("HỦY TÌM TRẬN", "CANCEL QUEUE"), new Color(0.6f, 0.18f, 0.18f));
+            cancelQueueButton.onClick.AddListener(OnCancelQueueClicked);
+
+            queuePanel.SetActive(false);
 
             // ================= 2. ROOM LOBBY PANEL =================
-            roomPanel = new GameObject("RoomLobbyPanel", typeof(RectTransform), typeof(Image));
-            roomPanel.transform.SetParent(transform, false);
-            RectTransform roomRect = roomPanel.GetComponent<RectTransform>();
-            roomRect.anchorMin = new Vector2(0.5f, 0.5f);
-            roomRect.anchorMax = new Vector2(0.5f, 0.5f);
-            roomRect.sizeDelta = new Vector2(520f, 480f);
-            roomPanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+            roomPanel = CreateModalCard("RoomLobbyPanel", transform, 720f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(roomPanel, new RectOffset(28, 28, 24, 22), 12f);
 
-            VerticalLayoutGroup roomLayout = roomPanel.AddComponent<VerticalLayoutGroup>();
-            roomLayout.padding = new RectOffset(30, 30, 24, 24);
-            roomLayout.spacing = 12f;
-            roomLayout.childControlWidth = true;
-            roomLayout.childForceExpandWidth = true;
+            GameObject roomHeader = CreateVerticalBlock("RoomHeader", roomPanel.transform, 4f);
+            CreateLabel(roomHeader.transform, L("USS AETHELWULF  //  PHÒNG CHỜ PHI HÀNH ĐOÀN", "USS AETHELWULF  //  CREW READY ROOM"), 0f,
+                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(roomHeader.transform, L("CHUẨN BỊ XUẤT KÍCH", "PREPARE FOR DEPLOYMENT"), 0f,
+                textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 28f);
 
-            // Header mã phòng
-            GameObject headerRow = new GameObject("HeaderRow", typeof(RectTransform));
-            headerRow.transform.SetParent(roomPanel.transform, false);
-            headerRow.GetComponent<RectTransform>().sizeDelta = new Vector2(0, 40);
-            HorizontalLayoutGroup headerLayout = headerRow.AddComponent<HorizontalLayoutGroup>();
-            headerLayout.spacing = 10f;
-            headerLayout.childControlWidth = false;
+            // Thẻ mã phòng nổi bật + nút SAO CHÉP
+            GameObject codeCard = new GameObject("RoomCodeCard", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            codeCard.transform.SetParent(roomPanel.transform, false);
+            codeCard.GetComponent<Image>().color = subCardSurface;
+            AddOutline(codeCard, borderSubtle, 1f);
+            LayoutElement codeCardLe = codeCard.GetComponent<LayoutElement>();
+            codeCardLe.minHeight = 56f;
+            codeCardLe.preferredHeight = 56f;
+
+            HorizontalLayoutGroup headerLayout = codeCard.AddComponent<HorizontalLayoutGroup>();
+            headerLayout.padding = new RectOffset(16, 12, 8, 8);
+            headerLayout.spacing = 12f;
+            headerLayout.childControlWidth = true;
+            headerLayout.childControlHeight = true;
             headerLayout.childForceExpandWidth = false;
+            headerLayout.childForceExpandHeight = false;
             headerLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            CreateLabel(headerRow.transform, "MÃ PHÒNG:", 100f, Color.white, 16, FontStyles.Bold);
-            roomCodeDisplay = CreateLabel(headerRow.transform, "------", 120f, new Color(0.3f, 0.85f, 1f), 22, FontStyles.Bold);
+            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 115f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
+            roomCodeDisplay = CreateLabel(codeCard.transform, "------", 0f, new Color(0.98f, 0.84f, 0.84f, 1f), 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 34f);
+            SetFlexibleWidth(roomCodeDisplay.gameObject, 1f);
 
-            copyCodeButton = CreateStyledButton(headerRow.transform, "Copy", new Color(0.25f, 0.35f, 0.5f), 70f, 32f);
+            copyCodeButton = CreateStyledButton(codeCard.transform, L("SAO CHÉP", "COPY"),
+                new Color(0.11f, 0.14f, 0.20f, 1f), 115f, 36f, 13f);
             copyButtonText = copyCodeButton.GetComponentInChildren<TextMeshProUGUI>();
             copyCodeButton.onClick.AddListener(OnCopyCodeClicked);
 
-            playerCountText = CreateLabel(roomPanel.transform, "Người chơi: 1/4", 0, Color.gray, 14);
+            playerCountText = CreateLabel(roomPanel.transform, L("Thành viên trong phòng: 1/4", "Crew in Room: 1/4"), 0f,
+                textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
 
-            // Danh sách người chơi container
-            GameObject listContainer = new GameObject("PlayerListContainer", typeof(RectTransform), typeof(Image));
+            // Khung danh sách người chơi
+            GameObject listContainer = new GameObject("PlayerListContainer", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             listContainer.transform.SetParent(roomPanel.transform, false);
-            listContainer.GetComponent<RectTransform>().sizeDelta = new Vector2(0, 180);
-            listContainer.GetComponent<Image>().color = new Color(0.04f, 0.06f, 0.1f, 0.8f);
+            listContainer.GetComponent<Image>().color = new Color(0.018f, 0.022f, 0.032f, 0.95f);
+            AddOutline(listContainer, borderSubtle, 1f);
+            LayoutElement listLe = listContainer.GetComponent<LayoutElement>();
+            listLe.minHeight = 185f;
+            listLe.preferredHeight = 185f;
 
             VerticalLayoutGroup listLayout = listContainer.AddComponent<VerticalLayoutGroup>();
-            listLayout.padding = new RectOffset(14, 14, 10, 10);
-            listLayout.spacing = 6f;
+            listLayout.padding = new RectOffset(10, 10, 10, 10);
+            listLayout.spacing = 8f;
             listLayout.childControlWidth = true;
+            listLayout.childControlHeight = true;
             listLayout.childForceExpandWidth = true;
+            listLayout.childForceExpandHeight = false;
             playerListContainer = listContainer.transform;
 
-            // Thanh nút điều khiển
-            GameObject actionsRow = new GameObject("ActionsRow", typeof(RectTransform));
+            // Thanh nút điều khiển chính
+            GameObject actionsRow = new GameObject("ActionsRow", typeof(RectTransform), typeof(LayoutElement));
             actionsRow.transform.SetParent(roomPanel.transform, false);
-            actionsRow.GetComponent<RectTransform>().sizeDelta = new Vector2(0, 44);
+            LayoutElement actionsLe = actionsRow.GetComponent<LayoutElement>();
+            actionsLe.minHeight = 44f;
+            actionsLe.preferredHeight = 44f;
+
             HorizontalLayoutGroup actionsLayout = actionsRow.AddComponent<HorizontalLayoutGroup>();
             actionsLayout.spacing = 12f;
             actionsLayout.childControlWidth = true;
+            actionsLayout.childControlHeight = true;
             actionsLayout.childForceExpandWidth = true;
+            actionsLayout.childForceExpandHeight = false;
 
-            readyButton = CreateStyledButton(actionsRow.transform, "SẴN SÀNG", new Color(0.18f, 0.65f, 0.35f));
+            readyButton = CreateStyledButton(actionsRow.transform, L("SẴN SÀNG", "READY"),
+                new Color(0.14f, 0.36f, 0.28f, 1f), 0f, 44f, 15f);
+            readyButtonBg = readyButton.GetComponent<Image>();
             readyButtonText = readyButton.GetComponentInChildren<TextMeshProUGUI>();
             readyButton.onClick.AddListener(OnReadyToggleClicked);
 
-            startMatchButton = CreateStyledButton(actionsRow.transform, "BẮT ĐẦU TRẬN", new Color(0.2f, 0.5f, 0.9f));
+            startMatchButton = CreateStyledButton(actionsRow.transform, L("BẮT ĐẦU TRẬN", "START MATCH"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 44f, 15f);
             startButtonText = startMatchButton.GetComponentInChildren<TextMeshProUGUI>();
             startMatchButton.onClick.AddListener(OnStartMatchClicked);
 
-            leaveButton = CreateStyledButton(roomPanel.transform, "RỜI PHÒNG", new Color(0.6f, 0.18f, 0.18f));
+            leaveButton = CreateStyledButton(roomPanel.transform, L("RỜI PHÒNG", "LEAVE ROOM"),
+                new Color(0.28f, 0.08f, 0.10f, 1f), 0f, 38f, 14f);
             leaveButton.onClick.AddListener(OnLeaveRoomClicked);
+
+            roomStatusText = CreateLabel(roomPanel.transform, string.Empty, 0f,
+                new Color(1f, 0.82f, 0.32f, 1f), 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
 
             // ================= 3. ERROR BANNER =================
             errorBanner = new GameObject("ErrorBanner", typeof(RectTransform), typeof(Image));
@@ -773,27 +2320,2345 @@ namespace TheLastSignal.UI
             ebRect.anchorMin = new Vector2(0.5f, 1f);
             ebRect.anchorMax = new Vector2(0.5f, 1f);
             ebRect.pivot = new Vector2(0.5f, 1f);
-            ebRect.anchoredPosition = new Vector2(0, -20);
-            ebRect.sizeDelta = new Vector2(560f, 50f);
-            errorBanner.GetComponent<Image>().color = new Color(0.75f, 0.15f, 0.15f, 0.95f);
+            ebRect.anchoredPosition = new Vector2(0f, -24f);
+            ebRect.sizeDelta = new Vector2(580f, 52f);
+            errorBanner.GetComponent<Image>().color = new Color(0.45f, 0.08f, 0.11f, 0.96f);
+            AddOutline(errorBanner, new Color(0.95f, 0.30f, 0.30f, 0.9f), 1.5f);
 
-            errorBannerText = CreateLabel(errorBanner.transform, string.Empty, 520f, Color.white, 14, FontStyles.Bold, TextAlignmentOptions.Center);
+            HorizontalLayoutGroup ebLayout = errorBanner.AddComponent<HorizontalLayoutGroup>();
+            ebLayout.padding = new RectOffset(18, 18, 8, 8);
+            ebLayout.childControlWidth = true;
+            ebLayout.childControlHeight = true;
+            ebLayout.childAlignment = TextAnchor.MiddleCenter;
+
+            errorBannerText = CreateLabel(errorBanner.transform, string.Empty, 0f,
+                Color.white, 14f, FontStyles.Bold, TextAlignmentOptions.Center, 32f);
+            SetFlexibleWidth(errorBannerText.gameObject, 1f);
             errorBanner.SetActive(false);
+
+            // ================= 4. SOLO SETUP, GUIDE, SETTINGS & QUIT CONFIRM MODALS =================
+            BuildSoloSetupPanel(cardSurface, subCardSurface, borderAlert, borderSubtle, accentHeader, textPrimary, textMuted);
+            BuildGuidePanel(cardSurface, subCardSurface, borderAlert, borderSubtle, accentHeader, textPrimary, textMuted);
+            BuildSettingsPanel(cardSurface, subCardSurface, borderAlert, borderSubtle, accentHeader, textPrimary, textMuted);
+            BuildQuitConfirmPanel(cardSurface, subCardSurface, borderAlert, borderSubtle, accentHeader, textPrimary, textMuted);
         }
 
-        private TextMeshProUGUI CreateLabel(Transform parent, string text, float width, Color color, float size = 16, FontStyles style = FontStyles.Normal, TextAlignmentOptions align = TextAlignmentOptions.MidlineLeft)
+        private void BuildBackdropLayer()
         {
-            GameObject go = new GameObject("Label", typeof(RectTransform));
+            GameObject artGo = new GameObject("BackdropKeyArt", typeof(RectTransform), typeof(Image), typeof(AspectRatioFitter));
+            artGo.transform.SetParent(transform, false);
+            backdropArtRect = artGo.GetComponent<RectTransform>();
+            backdropArtRect.anchorMin = Vector2.zero;
+            backdropArtRect.anchorMax = Vector2.one;
+            backdropArtRect.offsetMin = Vector2.zero;
+            backdropArtRect.offsetMax = Vector2.zero;
+
+            Image artImg = artGo.GetComponent<Image>();
+            Sprite keyArt = Resources.Load<Sprite>("UI/MainMenuKeyArt");
+            if (keyArt == null)
+            {
+                Texture2D tex = Resources.Load<Texture2D>("UI/MainMenuKeyArt");
+                if (tex != null)
+                {
+                    keyArt = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+                    runtimeFallbackKeyArtSprite = keyArt;
+                }
+            }
+            artImg.sprite = keyArt;
+            artImg.color = keyArt != null ? Color.white : new Color(0.03f, 0.04f, 0.06f, 1f);
+            artImg.raycastTarget = false;
+
+            AspectRatioFitter fitter = artGo.GetComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            fitter.aspectRatio = keyArt != null && keyArt.rect.height > 0f
+                ? keyArt.rect.width / keyArt.rect.height
+                : (16f / 9f);
+
+            // Softened obsidian gradient on the left: retains industrial bulkhead texture while keeping labels crisp
+            GameObject gradGo = CreateFullscreenOverlay("LeftReadabilityGradient");
+            Image gradImg = gradGo.AddComponent<Image>();
+            gradImg.sprite = CreateHorizontalGradientSprite();
+            gradImg.type = Image.Type.Simple;
+            gradImg.preserveAspect = false;
+            gradImg.raycastTarget = false;
+
+            // Radial dark vignette framing corridor + The Shade
+            GameObject vigGo = CreateFullscreenOverlay("ScreenVignetteOverlay");
+            Image vigImg = vigGo.AddComponent<Image>();
+            vigImg.sprite = CreateVignetteSprite();
+            vigImg.type = Image.Type.Simple;
+            vigImg.preserveAspect = false;
+            vigImg.raycastTarget = false;
+
+            // Subtle aged-CRT monitor scanlines
+            GameObject scanGo = CreateFullscreenOverlay("ScreenScanlineOverlay");
+            RawImage scanImg = scanGo.AddComponent<RawImage>();
+            scanImg.texture = CreateScanlineTexture();
+            scanImg.color = new Color(0f, 0f, 0f, 0.055f);
+            scanImg.uvRect = new Rect(0f, 0f, 1f, 270f);
+            scanImg.raycastTarget = false;
+
+            // Right-corridor living atmosphere: parented inside BackdropKeyArt so parallax & aspect scaling never detach glows/sparks/mist
+            GameObject glowGo = new GameObject("CorridorThreatGlow", typeof(RectTransform), typeof(Image));
+            glowGo.transform.SetParent(artGo.transform, false);
+            RectTransform glowRt = glowGo.GetComponent<RectTransform>();
+            glowRt.anchorMin = new Vector2(0.58f, 0.28f);
+            glowRt.anchorMax = new Vector2(0.90f, 0.84f);
+            glowRt.offsetMin = Vector2.zero;
+            glowRt.offsetMax = Vector2.zero;
+            Image corridorGlowImg = glowGo.GetComponent<Image>();
+            corridorGlowImg.sprite = CreateCorridorGlowSprite();
+            corridorGlowImg.color = new Color(0.86f, 0.14f, 0.16f, 0.03f);
+            corridorGlowImg.raycastTarget = false;
+
+            Sprite fogSprite = CreateCorridorFogSprite();
+            RectTransform[] fogRects = new RectTransform[2];
+            Image[] fogImgs = new Image[2];
+            Vector2[] fogMin = { new Vector2(0.50f, 0.08f), new Vector2(0.58f, 0.14f) };
+            Vector2[] fogMax = { new Vector2(0.94f, 0.42f), new Vector2(0.95f, 0.50f) };
+            for (int f = 0; f < 2; f++)
+            {
+                GameObject fogGo = new GameObject($"CorridorFog_{f}", typeof(RectTransform), typeof(Image));
+                fogGo.transform.SetParent(artGo.transform, false);
+                RectTransform fRt = fogGo.GetComponent<RectTransform>();
+                fRt.anchorMin = fogMin[f];
+                fRt.anchorMax = fogMax[f];
+                fRt.offsetMin = Vector2.zero;
+                fRt.offsetMax = Vector2.zero;
+                Image fImg = fogGo.GetComponent<Image>();
+                fImg.sprite = fogSprite;
+                fImg.color = new Color(0.58f, 0.72f, 0.80f, 0.045f);
+                fImg.raycastTarget = false;
+                fogRects[f] = fRt;
+                fogImgs[f] = fImg;
+            }
+
+            // Faint electrical flicker matched to exact UV coordinates on MainMenuKeyArt.png
+            GameObject wallFlickerGo = new GameObject("WallLightFlicker", typeof(RectTransform), typeof(Image));
+            wallFlickerGo.transform.SetParent(artGo.transform, false);
+            RectTransform wfRt = wallFlickerGo.GetComponent<RectTransform>();
+            wfRt.anchorMin = new Vector2(0.525f, 0.57f);
+            wfRt.anchorMax = new Vector2(0.630f, 0.76f);
+            wfRt.offsetMin = Vector2.zero;
+            wfRt.offsetMax = Vector2.zero;
+            Image wallFlickerImg = wallFlickerGo.GetComponent<Image>();
+            wallFlickerImg.sprite = corridorGlowImg.sprite;
+            wallFlickerImg.color = new Color(0.24f, 0.74f, 0.88f, 0.025f);
+            wallFlickerImg.raycastTarget = false;
+
+            GameObject sparkFlickerGo = new GameObject("SparkLightFlicker", typeof(RectTransform), typeof(Image));
+            sparkFlickerGo.transform.SetParent(artGo.transform, false);
+            RectTransform sfRt = sparkFlickerGo.GetComponent<RectTransform>();
+            sfRt.anchorMin = new Vector2(0.590f, 0.22f);
+            sfRt.anchorMax = new Vector2(0.680f, 0.36f);
+            sfRt.offsetMin = Vector2.zero;
+            sfRt.offsetMax = Vector2.zero;
+            Image sparkFlickerImg = sparkFlickerGo.GetComponent<Image>();
+            sparkFlickerImg.sprite = corridorGlowImg.sprite;
+            sparkFlickerImg.color = new Color(0.98f, 0.55f, 0.22f, 0.03f);
+            sparkFlickerImg.raycastTarget = false;
+
+            const int moteCount = 16;
+            RectTransform[] moteRects = new RectTransform[moteCount];
+            Image[] moteImgs = new Image[moteCount];
+            float[] moteAlphas = new float[moteCount];
+            float[] moteSpeeds = new float[moteCount];
+            float[] moteDrifts = new float[moteCount];
+            float[] motePhases = new float[moteCount];
+
+            GameObject moteRoot = new GameObject("AmbientDustMotes", typeof(RectTransform));
+            moteRoot.transform.SetParent(artGo.transform, false);
+            RectTransform mrRt = moteRoot.GetComponent<RectTransform>();
+            mrRt.anchorMin = Vector2.zero;
+            mrRt.anchorMax = Vector2.one;
+            mrRt.offsetMin = Vector2.zero;
+            mrRt.offsetMax = Vector2.zero;
+            for (int i = 0; i < moteCount; i++)
+            {
+                bool isWarmEmber = (i % 3 == 0);
+                float size = 2.0f + ((i * 7) % 5) * 0.45f;
+                GameObject mGo = new GameObject($"Mote_{i}", typeof(RectTransform), typeof(Image));
+                mGo.transform.SetParent(moteRoot.transform, false);
+                RectTransform mRt = mGo.GetComponent<RectTransform>();
+                float ax = 0.46f + (((i * 37) % 100) / 100f) * 0.50f;
+                float ay = 0.06f + (((i * 53) % 100) / 100f) * 0.88f;
+                mRt.anchorMin = new Vector2(ax, ay);
+                mRt.anchorMax = new Vector2(ax, ay);
+                mRt.pivot = new Vector2(0.5f, 0.5f);
+                mRt.sizeDelta = new Vector2(size, size);
+
+                Image mImg = mGo.GetComponent<Image>();
+                mImg.color = isWarmEmber
+                    ? new Color(0.98f, 0.52f, 0.24f, 0.45f)
+                    : new Color(0.68f, 0.82f, 0.92f, 0.28f);
+                mImg.raycastTarget = false;
+
+                moteRects[i] = mRt;
+                moteImgs[i] = mImg;
+                moteAlphas[i] = isWarmEmber ? 0.48f : 0.24f;
+                moteSpeeds[i] = 0.012f + ((i * 19) % 10) * 0.0022f;
+                moteDrifts[i] = ((i % 2 == 0) ? 1f : -1f) * (0.002f + (i % 4) * 0.0012f);
+                motePhases[i] = i * 1.17f;
+            }
+
+            // Modal dimmer overlay (minimal on Main Menu, deeper obsidian when Online / Guide / Settings modal is open)
+            GameObject dimGo = CreateFullscreenOverlay("ModalBackdropDimmer");
+            backdropDimmer = dimGo.AddComponent<Image>();
+            backdropDimmer.color = new Color(0.010f, 0.012f, 0.018f, 0.04f);
+            backdropDimmer.raycastTarget = false;
+
+            backdropAudio = GetComponent<MainMenuBackdropAudio>();
+            if (backdropAudio == null)
+            {
+                backdropAudio = gameObject.AddComponent<MainMenuBackdropAudio>();
+            }
+            backdropAudio.RegisterAtmosphereParticles(moteRects, moteImgs, moteAlphas, moteSpeeds, moteDrifts, motePhases, corridorGlowImg);
+            backdropAudio.RegisterEnvironmentMotion(fogRects, fogImgs, wallFlickerImg, sparkFlickerImg, hudStatusPulseDots);
+        }
+
+        private GameObject CreateFullscreenOverlay(string name)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(transform, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            return go;
+        }
+
+        private Sprite CreateHorizontalGradientSprite()
+        {
+            const int width = 64;
+            runtimeGradientTex = new Texture2D(width, 1, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            for (int x = 0; x < width; x++)
+            {
+                float t = (float)x / (width - 1);
+                float alpha = t < 0.34f
+                    ? Mathf.Lerp(0.76f, 0.44f, t / 0.34f)
+                    : Mathf.Lerp(0.44f, 0.03f, (t - 0.34f) / 0.66f);
+                runtimeGradientTex.SetPixel(x, 0, new Color(0.010f, 0.013f, 0.020f, alpha));
+            }
+            runtimeGradientTex.Apply();
+            runtimeGradientSprite = Sprite.Create(runtimeGradientTex, new Rect(0f, 0f, width, 1f), new Vector2(0.5f, 0.5f));
+            return runtimeGradientSprite;
+        }
+
+        private Sprite CreateVignetteSprite()
+        {
+            const int size = 128;
+            runtimeVignetteTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            for (int y = 0; y < size; y++)
+            {
+                float ny = ((float)y / (size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = ((float)x / (size - 1)) * 2f - 1f;
+                    // Slightly elongated horizontally for 16:9 screens
+                    float dist = Mathf.Sqrt((nx * nx * 0.78f) + (ny * ny * 1.15f));
+                    float edge = Mathf.Clamp01((dist - 0.56f) / 0.78f);
+                    float alpha = edge * edge * 0.68f;
+                    runtimeVignetteTex.SetPixel(x, y, new Color(0.008f, 0.010f, 0.016f, alpha));
+                }
+            }
+            runtimeVignetteTex.Apply();
+            runtimeVignetteSprite = Sprite.Create(runtimeVignetteTex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+            return runtimeVignetteSprite;
+        }
+
+        private Sprite CreateCorridorGlowSprite()
+        {
+            const int size = 64;
+            runtimeCorridorGlowTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            for (int y = 0; y < size; y++)
+            {
+                float ny = ((float)y / (size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = ((float)x / (size - 1)) * 2f - 1f;
+                    float d = Mathf.Clamp01(Mathf.Sqrt(nx * nx + ny * ny));
+                    float alpha = Mathf.Pow(1f - d, 2.2f);
+                    runtimeCorridorGlowTex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+                }
+            }
+            runtimeCorridorGlowTex.Apply();
+            runtimeCorridorGlowSprite = Sprite.Create(runtimeCorridorGlowTex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+            return runtimeCorridorGlowSprite;
+        }
+
+        private Sprite CreateCorridorFogSprite()
+        {
+            const int width = 96;
+            const int height = 48;
+            runtimeFogTex = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            for (int y = 0; y < height; y++)
+            {
+                float ny = ((float)y / (height - 1)) * 2f - 1f;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = ((float)x / (width - 1)) * 2f - 1f;
+                    float dist = Mathf.Clamp01(Mathf.Sqrt(nx * nx * 0.9f + ny * ny * 1.15f));
+                    float mask = Mathf.Pow(1f - dist, 2.0f);
+                    float wisps = 0.72f + 0.28f * Mathf.PerlinNoise(x * 0.09f + 2.3f, y * 0.14f + 5.1f);
+                    runtimeFogTex.SetPixel(x, y, new Color(1f, 1f, 1f, mask * wisps));
+                }
+            }
+            runtimeFogTex.Apply();
+            runtimeFogSprite = Sprite.Create(runtimeFogTex, new Rect(0f, 0f, width, height), new Vector2(0.5f, 0.5f));
+            return runtimeFogSprite;
+        }
+
+        private Texture2D CreateScanlineTexture()
+        {
+            runtimeScanlineTex = new Texture2D(2, 4, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Point
+            };
+            for (int y = 0; y < 4; y++)
+            {
+                Color c = y == 0 ? new Color(1f, 1f, 1f, 1f) : new Color(0f, 0f, 0f, 0f);
+                runtimeScanlineTex.SetPixel(0, y, c);
+                runtimeScanlineTex.SetPixel(1, y, c);
+            }
+            runtimeScanlineTex.Apply();
+            return runtimeScanlineTex;
+        }
+
+        private Sprite EnsureHorrorButtonPlateSprite()
+        {
+            if (runtimeBtnPlateSprite != null) return runtimeBtnPlateSprite;
+
+            const int width = 64;
+            runtimeBtnPlateTex = new Texture2D(width, 1, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            for (int x = 0; x < width; x++)
+            {
+                float t = (float)x / (width - 1);
+                float alpha = t < 0.52f
+                    ? Mathf.Lerp(1.0f, 0.88f, t / 0.52f)
+                    : Mathf.Lerp(0.88f, 0.42f, (t - 0.52f) / 0.48f);
+                runtimeBtnPlateTex.SetPixel(x, 0, new Color(1f, 1f, 1f, alpha));
+            }
+            runtimeBtnPlateTex.Apply();
+            runtimeBtnPlateSprite = Sprite.Create(runtimeBtnPlateTex, new Rect(0f, 0f, width, 1f), new Vector2(0.5f, 0.5f));
+            return runtimeBtnPlateSprite;
+        }
+
+        private Sprite EnsureHorrorHoverSweepSprite()
+        {
+            if (runtimeHoverSweepSprite != null) return runtimeHoverSweepSprite;
+
+            const int width = 64;
+            runtimeHoverSweepTex = new Texture2D(width, 1, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            for (int x = 0; x < width; x++)
+            {
+                float t = (float)x / (width - 1);
+                float alpha = Mathf.Pow(1f - t, 1.55f);
+                runtimeHoverSweepTex.SetPixel(x, 0, new Color(1f, 1f, 1f, alpha));
+            }
+            runtimeHoverSweepTex.Apply();
+            runtimeHoverSweepSprite = Sprite.Create(runtimeHoverSweepTex, new Rect(0f, 0f, width, 1f), new Vector2(0.5f, 0.5f));
+            return runtimeHoverSweepSprite;
+        }
+
+        /// <summary>WF-01 F-01 RF-01: login/register, shown whenever ShowOnlineMenuView() finds no
+        /// active account yet - Solo never routes through here, it has its own account-free path
+        /// straight from MainMenu (SoloSetup), so this panel only needs to cover the Online flow.</summary>
+        private void BuildAuthPanel()
+        {
+            authPanel = new GameObject("AuthPanel", typeof(RectTransform), typeof(Image));
+            authPanel.transform.SetParent(transform, false);
+            RectTransform authRect = authPanel.GetComponent<RectTransform>();
+            authRect.anchorMin = new Vector2(0.5f, 0.5f);
+            authRect.anchorMax = new Vector2(0.5f, 0.5f);
+            authRect.sizeDelta = new Vector2(480f, 560f);
+            authPanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+
+            VerticalLayoutGroup authLayout = authPanel.AddComponent<VerticalLayoutGroup>();
+            authLayout.padding = new RectOffset(30, 30, 24, 24);
+            authLayout.spacing = 10f;
+            authLayout.childControlWidth = true;
+            authLayout.childForceExpandWidth = true;
+
+            CreateLabel(authPanel.transform, "THE LAST SIGNAL", 0, new Color(0.3f, 0.8f, 1f), 24, FontStyles.Bold, TextAlignmentOptions.Center);
+            CreateLabel(authPanel.transform, L("Đăng Nhập / Đăng Ký (Trực Tuyến)", "Sign In / Register (Online)"), 0, Color.gray, 14, FontStyles.Normal, TextAlignmentOptions.Center);
+
+            CreateLabel(authPanel.transform, L("Địa chỉ Máy chủ:", "Server URL:"), 0, new Color(0.75f, 0.75f, 0.75f), 12);
+            authServerUrlInputField = CreateInputField(authPanel.transform, "http://localhost:8080", 64);
+            if (roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl))
+            {
+                authServerUrlInputField.text = roomManager.BackendUrl;
+            }
+            authServerUrlInputField.onValueChanged.AddListener(val =>
+            {
+                if (roomManager != null) roomManager.BackendUrl = val;
+                UpdateServerSummaryText();
+            });
+
+            GameObject authPresetRow = new GameObject("AuthPresetRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            authPresetRow.transform.SetParent(authPanel.transform, false);
+            HorizontalLayoutGroup authPresetLayout = authPresetRow.GetComponent<HorizontalLayoutGroup>();
+            authPresetLayout.spacing = 8f;
+            authPresetLayout.childControlWidth = true;
+            authPresetLayout.childControlHeight = true;
+            authPresetLayout.childForceExpandWidth = true;
+            authPresetLayout.childForceExpandHeight = false;
+
+            Button authBtnLocal = CreateStyledButton(authPresetRow.transform, L("Máy chủ nội bộ", "Local Server"),
+                new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 30f, 12f);
+            authBtnLocal.onClick.AddListener(() =>
+            {
+                string url = "http://localhost:8080";
+                if (authServerUrlInputField != null) authServerUrlInputField.text = url;
+                if (roomManager != null) roomManager.BackendUrl = url;
+                UpdateServerSummaryText();
+            });
+
+            Button authBtnTailscale = CreateStyledButton(authPresetRow.transform, L("Máy chủ trực tuyến", "Online Server"),
+                new Color(0.24f, 0.10f, 0.12f, 1f), 0f, 30f, 12f);
+            authBtnTailscale.onClick.AddListener(() =>
+            {
+                string url = "http://100.124.99.89:8080";
+                if (authServerUrlInputField != null) authServerUrlInputField.text = url;
+                if (roomManager != null) roomManager.BackendUrl = url;
+                UpdateServerSummaryText();
+            });
+
+            CreateLabel(authPanel.transform, L("Tên đăng nhập:", "Username:"), 0, Color.white, 14);
+            authUsernameField = CreateInputField(authPanel.transform, L("Tên đăng nhập (3-64 ký tự)...", "Username (3-64 chars)..."), 64);
+
+            CreateLabel(authPanel.transform, L("Email (chỉ cần khi Đăng Ký):", "Email (for Registration only):"), 0, new Color(0.75f, 0.75f, 0.75f), 12);
+            authEmailField = CreateInputField(authPanel.transform, L("email@example.com", "you@example.com"), 255);
+
+            CreateLabel(authPanel.transform, L("Mật khẩu:", "Password:"), 0, Color.white, 14);
+            authPasswordField = CreateInputField(authPanel.transform, L("Mật khẩu (tối thiểu 8 ký tự)...", "Password (min 8 chars)..."), 72, isPassword: true);
+
+            GameObject authActionsRow = new GameObject("AuthActionsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            authActionsRow.transform.SetParent(authPanel.transform, false);
+            HorizontalLayoutGroup authActionsLayout = authActionsRow.GetComponent<HorizontalLayoutGroup>();
+            authActionsLayout.spacing = 10f;
+            authActionsLayout.childControlWidth = true;
+            authActionsLayout.childForceExpandWidth = true;
+
+            loginButton = CreateStyledButton(authActionsRow.transform, L("ĐĂNG NHẬP", "SIGN IN"), new Color(0.18f, 0.45f, 0.85f));
+            loginButton.onClick.AddListener(OnLoginClicked);
+
+            registerButton = CreateStyledButton(authActionsRow.transform, L("ĐĂNG KÝ", "REGISTER"), new Color(0.15f, 0.65f, 0.35f));
+            registerButton.onClick.AddListener(OnRegisterClicked);
+
+            authStatusText = CreateLabel(authPanel.transform, string.Empty, 0, new Color(1f, 0.85f, 0.3f), 13, FontStyles.Normal, TextAlignmentOptions.Center);
+
+            Button authBackBtn = CreateStyledButton(authPanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"), new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f);
+            authBackBtn.onClick.AddListener(ShowMainMenuView);
+
+            authPanel.SetActive(false);
+        }
+
+        /// <summary>WF-01 F-04: skin catalog - a scrollable list of skin rows (name, price,
+        /// owned/equipped state, Buy/Equip button), filled by HandleStoreCatalogUpdated whenever
+        /// StoreManager's catalog changes.</summary>
+        private void BuildStorePanel()
+        {
+            storePanel = new GameObject("StorePanel", typeof(RectTransform), typeof(Image));
+            storePanel.transform.SetParent(transform, false);
+            RectTransform storeRect = storePanel.GetComponent<RectTransform>();
+            storeRect.anchorMin = new Vector2(0.5f, 0.5f);
+            storeRect.anchorMax = new Vector2(0.5f, 0.5f);
+            storeRect.sizeDelta = new Vector2(560f, 640f);
+            storePanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+
+            VerticalLayoutGroup storeLayout = storePanel.AddComponent<VerticalLayoutGroup>();
+            storeLayout.padding = new RectOffset(24, 24, 20, 20);
+            storeLayout.spacing = 10f;
+            storeLayout.childControlWidth = true;
+            storeLayout.childForceExpandWidth = true;
+
+            CreateLabel(storePanel.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"), 0, new Color(0.3f, 0.8f, 1f), 22, FontStyles.Bold, TextAlignmentOptions.Center);
+            storeStatusText = CreateLabel(storePanel.transform, string.Empty, 0, new Color(1f, 0.85f, 0.3f), 13, FontStyles.Normal, TextAlignmentOptions.Center);
+
+            GameObject scrollGo = new GameObject("SkinScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
+            scrollGo.transform.SetParent(storePanel.transform, false);
+            scrollGo.GetComponent<Image>().color = new Color(0.03f, 0.035f, 0.05f, 0.6f);
+            LayoutElement scrollLe = scrollGo.GetComponent<LayoutElement>();
+            scrollLe.minHeight = 420f;
+            scrollLe.preferredHeight = 420f;
+            scrollLe.flexibleHeight = 1f;
+
+            GameObject viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+            viewportGo.transform.SetParent(scrollGo.transform, false);
+            RectTransform viewportRect = viewportGo.GetComponent<RectTransform>();
+            viewportRect.anchorMin = Vector2.zero;
+            viewportRect.anchorMax = Vector2.one;
+            viewportRect.offsetMin = Vector2.zero;
+            viewportRect.offsetMax = Vector2.zero;
+
+            GameObject contentGo = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            contentGo.transform.SetParent(viewportGo.transform, false);
+            RectTransform contentRect = contentGo.GetComponent<RectTransform>();
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.anchoredPosition = Vector2.zero;
+            contentRect.sizeDelta = Vector2.zero;
+
+            VerticalLayoutGroup contentLayout = contentGo.GetComponent<VerticalLayoutGroup>();
+            contentLayout.padding = new RectOffset(6, 6, 6, 6);
+            contentLayout.spacing = 8f;
+            contentLayout.childControlWidth = true;
+            contentLayout.childControlHeight = true;
+            contentLayout.childForceExpandWidth = true;
+            contentLayout.childForceExpandHeight = false;
+
+            ContentSizeFitter contentFitter = contentGo.GetComponent<ContentSizeFitter>();
+            contentFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            ScrollRect scrollRect = scrollGo.GetComponent<ScrollRect>();
+            scrollRect.content = contentRect;
+            scrollRect.viewport = viewportRect;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+
+            skinListContainer = contentGo.transform;
+
+            Button storeBackBtn = CreateStyledButton(storePanel.transform, L("← QUAY LẠI MENU", "← BACK TO MENU"), new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f);
+            storeBackBtn.onClick.AddListener(ShowMenuView);
+
+            storePanel.SetActive(false);
+        }
+
+        private void BuildMainMenuPanel(Color accentCyan, Color textPrimary, Color textMuted)
+        {
+            mainMenuNavButtons.Clear();
+            mainMenuPanel = new GameObject("MainMenuPanel", typeof(RectTransform));
+            mainMenuPanel.transform.SetParent(transform, false);
+            RectTransform panelRt = mainMenuPanel.GetComponent<RectTransform>();
+            panelRt.anchorMin = Vector2.zero;
+            panelRt.anchorMax = Vector2.one;
+            panelRt.offsetMin = Vector2.zero;
+            panelRt.offsetMax = Vector2.zero;
+
+            Color crimsonAlert = new Color(0.92f, 0.22f, 0.24f, 1f);
+            Color crimsonGlow = new Color(0.96f, 0.26f, 0.28f, 1f);
+            Color boneWhite = new Color(0.95f, 0.97f, 0.99f, 1f);
+            Color steelIdle = new Color(0.76f, 0.82f, 0.89f, 0.94f);
+            Color steelMuted = new Color(0.62f, 0.69f, 0.77f, 0.90f);
+
+            // Far-left functional ship diagnostic monitor HUD framing the left edge subtly
+            BuildLeftTelemetryRuler(mainMenuPanel.transform);
+
+            // Unified Left Command Column (690px balanced for 16:9, cleanly clear of left HUD spine & right key art)
+            GameObject column = new GameObject("CommandColumn", typeof(RectTransform));
+            column.transform.SetParent(mainMenuPanel.transform, false);
+            RectTransform colRt = column.GetComponent<RectTransform>();
+            colRt.anchorMin = new Vector2(0f, 0.5f);
+            colRt.anchorMax = new Vector2(0f, 0.5f);
+            colRt.pivot = new Vector2(0f, 0.5f);
+            colRt.anchoredPosition = new Vector2(106f, 0f);
+            colRt.sizeDelta = new Vector2(690f, 0f);
+
+            ContentSizeFitter fitter = column.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            ConfigureVerticalGroup(column, new RectOffset(0, 0, 0, 0), 13f);
+
+            // Beacon distress header row
+            GameObject beaconRow = new GameObject("BeaconRow", typeof(RectTransform), typeof(LayoutElement));
+            beaconRow.transform.SetParent(column.transform, false);
+            LayoutElement brLe = beaconRow.GetComponent<LayoutElement>();
+            brLe.minHeight = 22f;
+            brLe.preferredHeight = 22f;
+
+            HorizontalLayoutGroup brLayout = beaconRow.AddComponent<HorizontalLayoutGroup>();
+            brLayout.spacing = 10f;
+            brLayout.childAlignment = TextAnchor.MiddleLeft;
+            brLayout.childControlWidth = true;
+            brLayout.childControlHeight = true;
+            brLayout.childForceExpandWidth = false;
+            brLayout.childForceExpandHeight = false;
+
+            GameObject dotGo = new GameObject("SignalDot", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            dotGo.transform.SetParent(beaconRow.transform, false);
+            LayoutElement dotLe = dotGo.GetComponent<LayoutElement>();
+            dotLe.minWidth = 10f;
+            dotLe.preferredWidth = 10f;
+            dotLe.minHeight = 10f;
+            dotLe.preferredHeight = 10f;
+            dotGo.GetComponent<RectTransform>().localRotation = Quaternion.Euler(0f, 0f, 45f);
+            signalPulseDot = dotGo.GetComponent<Image>();
+            signalPulseDot.color = crimsonAlert;
+            signalPulseDot.raycastTarget = false;
+
+            TextMeshProUGUI beaconLbl = CreateLabel(beaconRow.transform, L("USS AETHELWULF  //  TÍN HIỆU KHẨN 142.8 MHz", "USS AETHELWULF  //  DISTRESS SIGNAL 142.8 MHz"), 0f,
+                new Color(0.88f, 0.34f, 0.36f, 0.92f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            beaconLbl.characterSpacing = 1.4f;
+            SetFlexibleWidth(beaconLbl.gameObject, 1f);
+
+            // Title with restrained chromatic crimson afterimage + crisp readable Tagline
+            GameObject titleBlock = CreateVerticalBlock("TitleBlock", column.transform, 6f);
+            GameObject titleStack = new GameObject("TitleStack", typeof(RectTransform), typeof(LayoutElement));
+            titleStack.transform.SetParent(titleBlock.transform, false);
+            LayoutElement tsLe = titleStack.GetComponent<LayoutElement>();
+            tsLe.minHeight = 72f;
+            tsLe.preferredHeight = 72f;
+
+            mainTitleAfterimage = CreateStretchedTitleLabel(titleStack.transform, "TitleAfterimage", "THE LAST SIGNAL",
+                new Color(0.88f, 0.16f, 0.20f, 0.20f), 62f, new Vector2(-1.5f, 1.0f));
+            mainTitleAfterimage.characterSpacing = 1.8f;
+            TextMeshProUGUI titleMain = CreateStretchedTitleLabel(titleStack.transform, "TitleMain", "THE LAST SIGNAL",
+                boneWhite, 62f, Vector2.zero);
+            titleMain.characterSpacing = 1.8f;
+
+            CreateLabel(titleBlock.transform, L("Kích hoạt lò phản ứng. Giữ vững lý trí. Sống sót trở về.", "Restart the reactor. Hold your sanity. Survive and escape."), 0f,
+                new Color(0.80f, 0.86f, 0.92f, 0.94f), 18f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 28f);
+
+            // Segmented Distress Divider Bar
+            GameObject distressBar = new GameObject("DistressDivider", typeof(RectTransform), typeof(LayoutElement));
+            distressBar.transform.SetParent(column.transform, false);
+            LayoutElement dbLe = distressBar.GetComponent<LayoutElement>();
+            dbLe.minHeight = 6f;
+            dbLe.preferredHeight = 6f;
+
+            HorizontalLayoutGroup dbLayout = distressBar.AddComponent<HorizontalLayoutGroup>();
+            dbLayout.spacing = 6f;
+            dbLayout.childAlignment = TextAnchor.MiddleLeft;
+            dbLayout.childControlWidth = true;
+            dbLayout.childControlHeight = false;
+            dbLayout.childForceExpandWidth = false;
+
+            CreateBarSegment(distressBar.transform, "SegPrimary", 44f, 2.5f, crimsonAlert, null);
+            CreateBarSegment(distressBar.transform, "SegPip", 10f, 1.5f, new Color(0.92f, 0.22f, 0.24f, 0.42f), null);
+            GameObject trailSeg = CreateBarSegment(distressBar.transform, "SegTrail", 0f, 1.2f,
+                new Color(0.92f, 0.22f, 0.24f, 0.38f), EnsureHorrorHoverSweepSprite());
+            SetFlexibleWidth(trailSeg, 1f);
+
+            GameObject spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
+            spacer.transform.SetParent(column.transform, false);
+            LayoutElement spLe = spacer.GetComponent<LayoutElement>();
+            spLe.minHeight = 6f;
+            spLe.preferredHeight = 6f;
+
+            // Restrained sci-fi horror palette: Graphite idle, Restrained red Selected, Cold cyan-slate Hover
+            Color primaryPlateIdle = new Color(0.036f, 0.042f, 0.056f, 0.78f);
+            Color primaryPlateSel = new Color(0.085f, 0.024f, 0.030f, 0.86f);
+            Color primaryPlateHov = new Color(0.055f, 0.068f, 0.090f, 0.84f);
+
+            Color primaryBorderIdle = new Color(0.36f, 0.44f, 0.54f, 0.22f);
+            Color primaryBorderSel = new Color(0.90f, 0.26f, 0.28f, 0.72f);
+            Color primaryBorderHov = new Color(0.42f, 0.72f, 0.84f, 0.56f);
+
+            Color hoverCyanBar = new Color(0.36f, 0.74f, 0.88f, 0.94f);
+
+            // Tier 1: Primary Tactical Survival Actions (clean label hierarchy + right-aligned player tag)
+            Button btnSolo = CreateHorrorMenuButton(
+                column.transform,
+                null,
+                L("CHƠI ĐƠN (NGOẠI TUYẾN)", "SOLO PLAY (OFFLINE)"),
+                L("Thiết lập: Ngẫu nhiên • Trung bình  //  Xuất kích", "Setup: Random • Normal  //  Deploy"),
+                rightTag: L("[ 1 NGƯỜI ]", "[ 1P SOLO ]"),
+                plateIdle: primaryPlateIdle,
+                plateSelected: primaryPlateSel,
+                plateHover: primaryPlateHov,
+                barIdle: new Color(0.76f, 0.28f, 0.30f, 0.80f),
+                barSelected: crimsonGlow,
+                barHover: hoverCyanBar,
+                borderIdle: primaryBorderIdle,
+                borderSelected: primaryBorderSel,
+                borderHover: primaryBorderHov,
+                titleIdle: new Color(0.91f, 0.94f, 0.98f, 0.96f),
+                titleActive: Color.white,
+                subIdle: new Color(0.75f, 0.82f, 0.89f, 0.94f),
+                subActive: new Color(0.95f, 0.92f, 0.93f, 1f),
+                secondaryRow: false,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy,
+                out soloBtnSubtitleText);
+            btnSolo.onClick.AddListener(ShowSoloSetupView);
+
+            Button btnOnline = CreateHorrorMenuButton(
+                column.transform,
+                null,
+                L("CHƠI TRỰC TUYẾN (3 ĐẤU 1)", "ONLINE MULTIPLAYER (3V1)"),
+                L("3 thành viên phi hành đoàn đối đầu 1 The Shade", "3 Crew Survivors vs 1 player-controlled Shade"),
+                rightTag: L("[ 4 NGƯỜI • 3V1 ]", "[ 4P • 3V1 ]"),
+                plateIdle: new Color(0.030f, 0.036f, 0.050f, 0.72f),
+                plateSelected: primaryPlateSel,
+                plateHover: primaryPlateHov,
+                barIdle: new Color(0.48f, 0.58f, 0.68f, 0.58f),
+                barSelected: crimsonGlow,
+                barHover: hoverCyanBar,
+                borderIdle: primaryBorderIdle,
+                borderSelected: primaryBorderSel,
+                borderHover: primaryBorderHov,
+                titleIdle: new Color(0.88f, 0.92f, 0.97f, 0.95f),
+                titleActive: Color.white,
+                subIdle: new Color(0.72f, 0.79f, 0.87f, 0.92f),
+                subActive: new Color(0.95f, 0.92f, 0.93f, 1f),
+                secondaryRow: false,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy,
+                out _);
+            btnOnline.onClick.AddListener(ShowOnlineMenuView);
+
+            // System category tag separating Primary missions from System rows
+            GameObject tierRule = new GameObject("SystemSectionRow", typeof(RectTransform), typeof(LayoutElement));
+            tierRule.transform.SetParent(column.transform, false);
+            LayoutElement trLe = tierRule.GetComponent<LayoutElement>();
+            trLe.minHeight = 32f;
+            trLe.preferredHeight = 32f;
+
+            HorizontalLayoutGroup trLayout = tierRule.AddComponent<HorizontalLayoutGroup>();
+            trLayout.spacing = 10f;
+            trLayout.padding = new RectOffset(0, 0, 8, 2);
+            trLayout.childAlignment = TextAnchor.MiddleLeft;
+            trLayout.childControlWidth = true;
+            trLayout.childControlHeight = true;
+            trLayout.childForceExpandWidth = false;
+            trLayout.childForceExpandHeight = false;
+
+            CreateBarSegment(tierRule.transform, "SecTick", 16f, 1.5f, new Color(0.92f, 0.22f, 0.24f, 0.58f), null);
+            TextMeshProUGUI secLbl = CreateLabel(tierRule.transform, L("HỆ THỐNG TÀU  //  ĐIỀU KHIỂN", "SHIP SYSTEMS  //  CONTROLS"), 0f,
+                new Color(0.64f, 0.72f, 0.80f, 0.82f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            secLbl.characterSpacing = 1.1f;
+            secLbl.textWrappingMode = TextWrappingModes.NoWrap;
+            GameObject secTrail = CreateBarSegment(tierRule.transform, "SecRule", 0f, 1f,
+                new Color(0.62f, 0.70f, 0.78f, 0.24f), EnsureHorrorHoverSweepSprite());
+            SetFlexibleWidth(secTrail, 1f);
+
+            // Tier 2: Enlarged Consistent System Rows
+            GameObject secondaryStack = CreateVerticalBlock("SecondaryNavStack", column.transform, 10f);
+
+            Color secPlateIdle = new Color(0.022f, 0.028f, 0.040f, 0.46f);
+            Color secPlateSel = new Color(0.078f, 0.022f, 0.028f, 0.78f);
+            Color secPlateHov = new Color(0.045f, 0.058f, 0.078f, 0.72f);
+
+            Color secBorderIdle = new Color(0.32f, 0.40f, 0.50f, 0.16f);
+            Color secBorderSel = new Color(0.86f, 0.24f, 0.26f, 0.62f);
+            Color secBorderHov = new Color(0.38f, 0.68f, 0.82f, 0.48f);
+
+            Button btnGuide = CreateHorrorMenuButton(
+                secondaryStack.transform,
+                null,
+                L("HƯỚNG DẪN & VAI TRÒ", "GUIDE & ROLES"),
+                null,
+                rightTag: null,
+                plateIdle: secPlateIdle,
+                plateSelected: secPlateSel,
+                plateHover: secPlateHov,
+                barIdle: new Color(0.48f, 0.56f, 0.66f, 0.44f),
+                barSelected: crimsonGlow,
+                barHover: hoverCyanBar,
+                borderIdle: secBorderIdle,
+                borderSelected: secBorderSel,
+                borderHover: secBorderHov,
+                titleIdle: steelIdle,
+                titleActive: Color.white,
+                subIdle: steelMuted,
+                subActive: boneWhite,
+                secondaryRow: true,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.Standard,
+                out _);
+            btnGuide.onClick.AddListener(ShowGuideView);
+
+            Button btnSettings = CreateHorrorMenuButton(
+                secondaryStack.transform,
+                null,
+                L("CÀI ĐẶT HỆ THỐNG", "SETTINGS"),
+                null,
+                rightTag: null,
+                plateIdle: secPlateIdle,
+                plateSelected: secPlateSel,
+                plateHover: secPlateHov,
+                barIdle: new Color(0.48f, 0.56f, 0.66f, 0.44f),
+                barSelected: crimsonGlow,
+                barHover: hoverCyanBar,
+                borderIdle: secBorderIdle,
+                borderSelected: secBorderSel,
+                borderHover: secBorderHov,
+                titleIdle: steelIdle,
+                titleActive: Color.white,
+                subIdle: steelMuted,
+                subActive: boneWhite,
+                secondaryRow: true,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.Standard,
+                out _);
+            btnSettings.onClick.AddListener(ShowSettingsView);
+
+            Button btnQuit = CreateHorrorMenuButton(
+                secondaryStack.transform,
+                null,
+                L("THOÁT TRÒ CHƠI", "QUIT GAME"),
+                null,
+                rightTag: null,
+                plateIdle: new Color(0.042f, 0.020f, 0.026f, 0.50f),
+                plateSelected: new Color(0.105f, 0.024f, 0.030f, 0.82f),
+                plateHover: new Color(0.075f, 0.032f, 0.040f, 0.76f),
+                barIdle: new Color(0.76f, 0.26f, 0.28f, 0.60f),
+                barSelected: new Color(0.98f, 0.28f, 0.30f, 1f),
+                barHover: new Color(0.90f, 0.36f, 0.38f, 0.88f),
+                borderIdle: new Color(0.56f, 0.24f, 0.26f, 0.20f),
+                borderSelected: new Color(0.94f, 0.26f, 0.28f, 0.72f),
+                borderHover: new Color(0.82f, 0.34f, 0.36f, 0.50f),
+                titleIdle: new Color(0.88f, 0.64f, 0.66f, 0.95f),
+                titleActive: new Color(1.0f, 0.94f, 0.94f, 1f),
+                subIdle: steelMuted,
+                subActive: boneWhite,
+                secondaryRow: true,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.AlertCancel,
+                out _);
+            btnQuit.onClick.AddListener(ShowQuitConfirmView);
+
+            mainMenuNavButtons.Add(btnSolo);
+            mainMenuNavButtons.Add(btnOnline);
+            mainMenuNavButtons.Add(btnGuide);
+            mainMenuNavButtons.Add(btnSettings);
+            mainMenuNavButtons.Add(btnQuit);
+            WireVerticalNavigation(mainMenuNavButtons);
+
+            // Top-right quick language & mute/unmute utility toggles
+            BuildQuickLanguageControl(mainMenuPanel.transform);
+            BuildQuickMuteControl(mainMenuPanel.transform);
+
+            // Diegetic Telemetry Footer aligned to 106px grid margins: prominent gameplay controls left, subdued metadata right
+            GameObject footer = new GameObject("MainMenuFooter", typeof(RectTransform));
+            footer.transform.SetParent(mainMenuPanel.transform, false);
+            RectTransform fRt = footer.GetComponent<RectTransform>();
+            fRt.anchorMin = new Vector2(0f, 0f);
+            fRt.anchorMax = new Vector2(1f, 0f);
+            fRt.pivot = new Vector2(0.5f, 0f);
+            fRt.anchoredPosition = new Vector2(0f, 18f);
+            fRt.sizeDelta = new Vector2(-212f, 38f);
+
+            GameObject footerRule = new GameObject("FooterTopRule", typeof(RectTransform), typeof(Image));
+            footerRule.transform.SetParent(footer.transform, false);
+            RectTransform frRt = footerRule.GetComponent<RectTransform>();
+            frRt.anchorMin = new Vector2(0f, 1f);
+            frRt.anchorMax = new Vector2(1f, 1f);
+            frRt.pivot = new Vector2(0.5f, 1f);
+            frRt.anchoredPosition = Vector2.zero;
+            frRt.sizeDelta = new Vector2(0f, 1f);
+            Image frImg = footerRule.GetComponent<Image>();
+            frImg.color = new Color(0.62f, 0.70f, 0.78f, 0.22f);
+            frImg.raycastTarget = false;
+
+            GameObject footerRow = new GameObject("FooterRow", typeof(RectTransform));
+            footerRow.transform.SetParent(footer.transform, false);
+            RectTransform rowRt = footerRow.GetComponent<RectTransform>();
+            rowRt.anchorMin = Vector2.zero;
+            rowRt.anchorMax = Vector2.one;
+            rowRt.offsetMin = Vector2.zero;
+            rowRt.offsetMax = new Vector2(0f, -4f);
+
+            HorizontalLayoutGroup fLayout = footerRow.AddComponent<HorizontalLayoutGroup>();
+            fLayout.childControlWidth = true;
+            fLayout.childControlHeight = true;
+            fLayout.childForceExpandWidth = false;
+            fLayout.childForceExpandHeight = false;
+
+            TextMeshProUGUI leftFooter = CreateLabel(footerRow.transform,
+                L("[Mũi tên / W-S] Di chuyển   •   [Enter] Chọn   •   [Esc] Thoát", "[Arrows / W-S] Navigate   •   [Enter] Select   •   [Esc] Quit"), 0f,
+                new Color(0.84f, 0.89f, 0.94f, 0.95f), 15.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
+            SetFlexibleWidth(leftFooter.gameObject, 1f);
+
+            string initialUrl = roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl)
+                ? roomManager.BackendUrl
+                : "http://localhost:8080";
+            mainFooterText = CreateLabel(footerRow.transform,
+                FormatMainFooterServerText(initialUrl), 0f,
+                new Color(0.62f, 0.70f, 0.78f, 0.78f), 14f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 28f);
+            mainFooterText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            if (backdropAudio != null)
+            {
+                backdropAudio.Initialize(backdropArtRect, signalPulseDot, mainTitleAfterimage, hudStatusPulseDots);
+            }
+            RefreshMainMenuDynamicLabels();
+        }
+
+        private void BuildLeftTelemetryRuler(Transform parent)
+        {
+            GameObject ruler = new GameObject("LeftTelemetryRuler", typeof(RectTransform));
+            ruler.transform.SetParent(parent, false);
+            RectTransform rRt = ruler.GetComponent<RectTransform>();
+            rRt.anchorMin = new Vector2(0f, 0f);
+            rRt.anchorMax = new Vector2(0f, 1f);
+            rRt.offsetMin = new Vector2(20f, 84f);
+            rRt.offsetMax = new Vector2(102f, -80f);
+
+            // Crisp 1.5px vertical spine anchoring spacecraft subsystem diagnostics
+            GameObject spine = new GameObject("RulerSpine", typeof(RectTransform), typeof(Image));
+            spine.transform.SetParent(ruler.transform, false);
+            RectTransform sRt = spine.GetComponent<RectTransform>();
+            sRt.anchorMin = new Vector2(0f, 0f);
+            sRt.anchorMax = new Vector2(0f, 1f);
+            sRt.pivot = new Vector2(0f, 0.5f);
+            sRt.sizeDelta = new Vector2(1.5f, 0f);
+            Image sImg = spine.GetComponent<Image>();
+            sImg.color = new Color(0.54f, 0.64f, 0.74f, 0.28f);
+            sImg.raycastTarget = false;
+
+            const int tickCount = 19;
+            string[] sectorCodes = { "CORE", "MED", "SEC", "SYS" };
+            string[] sectorStates = { "ERR", "LOW", "02", "OK" };
+            Color[] sectorColors =
+            {
+                new Color(0.94f, 0.24f, 0.26f, 0.94f),
+                new Color(0.88f, 0.58f, 0.26f, 0.88f),
+                new Color(0.90f, 0.34f, 0.36f, 0.88f),
+                new Color(0.36f, 0.80f, 0.90f, 0.88f)
+            };
+            float[] sectorFillRatios = { 0.22f, 0.38f, 0.62f, 0.86f };
+
+            Image coreDot = null;
+            Image secDot = null;
+
+            for (int i = 0; i < tickCount; i++)
+            {
+                float yAnchor = (float)i / (tickCount - 1);
+                bool major = (i % 6 == 0);
+
+                GameObject tick = new GameObject($"Tick_{i}", typeof(RectTransform), typeof(Image));
+                tick.transform.SetParent(ruler.transform, false);
+                RectTransform tRt = tick.GetComponent<RectTransform>();
+                tRt.anchorMin = new Vector2(0f, yAnchor);
+                tRt.anchorMax = new Vector2(0f, yAnchor);
+                tRt.pivot = new Vector2(0f, 0.5f);
+                tRt.anchoredPosition = new Vector2(1.5f, 0f);
+                tRt.sizeDelta = new Vector2(major ? 9f : 5f, major ? 1.8f : 1.2f);
+                Image tImg = tick.GetComponent<Image>();
+                tImg.color = major
+                    ? new Color(0.78f, 0.84f, 0.90f, 0.54f)
+                    : new Color(0.56f, 0.64f, 0.74f, 0.26f);
+                tImg.raycastTarget = false;
+
+                if (major)
+                {
+                    int tagIdx = Mathf.Clamp(i / 6, 0, sectorCodes.Length - 1);
+                    Color statusCol = sectorColors[tagIdx];
+
+                    GameObject hudNode = new GameObject($"Hud_{sectorCodes[tagIdx]}", typeof(RectTransform));
+                    hudNode.transform.SetParent(ruler.transform, false);
+                    RectTransform nodeRt = hudNode.GetComponent<RectTransform>();
+                    nodeRt.anchorMin = new Vector2(0f, yAnchor);
+                    nodeRt.anchorMax = new Vector2(0f, yAnchor);
+                    nodeRt.pivot = new Vector2(0f, 0.5f);
+                    nodeRt.anchoredPosition = new Vector2(12f, 0f);
+                    nodeRt.sizeDelta = new Vector2(72f, 22f);
+
+                    GameObject dotObj = new GameObject("StatusDot", typeof(RectTransform), typeof(Image));
+                    dotObj.transform.SetParent(hudNode.transform, false);
+                    RectTransform dotRt = dotObj.GetComponent<RectTransform>();
+                    dotRt.anchorMin = new Vector2(0f, 0.5f);
+                    dotRt.anchorMax = new Vector2(0f, 0.5f);
+                    dotRt.pivot = new Vector2(0f, 0.5f);
+                    dotRt.anchoredPosition = new Vector2(0f, 4.5f);
+                    dotRt.sizeDelta = new Vector2(5.5f, 5.5f);
+                    Image dotImg = dotObj.GetComponent<Image>();
+                    dotImg.color = statusCol;
+                    dotImg.raycastTarget = false;
+                    if (tagIdx == 0) coreDot = dotImg;
+                    else if (tagIdx == 2) secDot = dotImg;
+
+                    GameObject tagGo = new GameObject($"Tag_{sectorCodes[tagIdx]}", typeof(RectTransform), typeof(TextMeshProUGUI));
+                    tagGo.transform.SetParent(hudNode.transform, false);
+                    RectTransform tagRt = tagGo.GetComponent<RectTransform>();
+                    tagRt.anchorMin = new Vector2(0f, 0.5f);
+                    tagRt.anchorMax = new Vector2(1f, 0.5f);
+                    tagRt.pivot = new Vector2(0f, 0.5f);
+                    tagRt.offsetMin = new Vector2(9f, -3.5f);
+                    tagRt.offsetMax = new Vector2(0f, 12.5f);
+                    TextMeshProUGUI tagTmp = tagGo.GetComponent<TextMeshProUGUI>();
+                    if (runtimeUiFont != null) tagTmp.font = runtimeUiFont;
+                    tagTmp.text = $"{sectorCodes[tagIdx]}:{sectorStates[tagIdx]}";
+                    tagTmp.fontSize = 11f;
+                    tagTmp.fontStyle = FontStyles.Bold;
+                    tagTmp.characterSpacing = 0.4f;
+                    tagTmp.color = tagIdx == 0
+                        ? new Color(0.96f, 0.52f, 0.54f, 0.94f)
+                        : new Color(0.76f, 0.83f, 0.90f, 0.88f);
+                    tagTmp.alignment = TextAlignmentOptions.MidlineLeft;
+                    tagTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                    tagTmp.raycastTarget = false;
+
+                    // Micro subsystem gauge bar under the readout
+                    GameObject trackGo = new GameObject("GaugeTrack", typeof(RectTransform), typeof(Image));
+                    trackGo.transform.SetParent(hudNode.transform, false);
+                    RectTransform trkRt = trackGo.GetComponent<RectTransform>();
+                    trkRt.anchorMin = new Vector2(0f, 0.5f);
+                    trkRt.anchorMax = new Vector2(0f, 0.5f);
+                    trkRt.pivot = new Vector2(0f, 0.5f);
+                    trkRt.anchoredPosition = new Vector2(9f, -6.5f);
+                    trkRt.sizeDelta = new Vector2(48f, 2.5f);
+                    Image trkImg = trackGo.GetComponent<Image>();
+                    trkImg.color = new Color(0.20f, 0.26f, 0.34f, 0.48f);
+                    trkImg.raycastTarget = false;
+
+                    GameObject fillGo = new GameObject("GaugeFill", typeof(RectTransform), typeof(Image));
+                    fillGo.transform.SetParent(trackGo.transform, false);
+                    RectTransform fillRt = fillGo.GetComponent<RectTransform>();
+                    fillRt.anchorMin = new Vector2(0f, 0f);
+                    fillRt.anchorMax = new Vector2(sectorFillRatios[tagIdx], 1f);
+                    fillRt.offsetMin = Vector2.zero;
+                    fillRt.offsetMax = Vector2.zero;
+                    Image fillImg = fillGo.GetComponent<Image>();
+                    fillImg.color = new Color(statusCol.r, statusCol.g, statusCol.b, 0.78f);
+                    fillImg.raycastTarget = false;
+                }
+            }
+
+            hudStatusPulseDots = new[] { secDot, coreDot };
+        }
+
+        private void BuildQuickLanguageControl(Transform parent)
+        {
+            GameObject go = new GameObject("QuickLanguageToggle", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(1f, 1f);
+            rt.anchoredPosition = new Vector2(-338f, -44f);
+            rt.sizeDelta = new Vector2(210f, 44f);
+
+            Color plateIdle = new Color(0.028f, 0.035f, 0.048f, 0.74f);
+            Color plateHover = new Color(0.052f, 0.066f, 0.088f, 0.84f);
+            Color barIdle = new Color(0.24f, 0.72f, 0.88f, 0.85f);
+            Color barHover = new Color(0.40f, 0.82f, 0.94f, 0.96f);
+            Color borderIdle = new Color(0.38f, 0.48f, 0.58f, 0.24f);
+            Color borderHover = new Color(0.42f, 0.74f, 0.88f, 0.62f);
+
+            Image basePlate = go.GetComponent<Image>();
+            basePlate.sprite = EnsureHorrorButtonPlateSprite();
+            basePlate.type = Image.Type.Simple;
+            basePlate.color = plateIdle;
+
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = basePlate;
+            btn.transition = Selectable.Transition.None;
+            Navigation nav = btn.navigation;
+            nav.mode = Navigation.Mode.None;
+            btn.navigation = nav;
+
+            GameObject sweepGo = new GameObject("HoverSweep", typeof(RectTransform), typeof(Image));
+            sweepGo.transform.SetParent(go.transform, false);
+            RectTransform swRt = sweepGo.GetComponent<RectTransform>();
+            swRt.anchorMin = Vector2.zero;
+            swRt.anchorMax = Vector2.one;
+            swRt.offsetMin = Vector2.zero;
+            swRt.offsetMax = Vector2.zero;
+            Image sweepImg = sweepGo.GetComponent<Image>();
+            sweepImg.sprite = EnsureHorrorHoverSweepSprite();
+            sweepImg.type = Image.Type.Simple;
+            sweepImg.color = new Color(barHover.r * 0.28f, barHover.g * 0.36f, barHover.b * 0.44f, 0f);
+            sweepImg.raycastTarget = false;
+
+            GameObject barGo = new GameObject("LangAccent", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(go.transform, false);
+            RectTransform barRt = barGo.GetComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0f, 0f);
+            barRt.anchorMax = new Vector2(0f, 1f);
+            barRt.pivot = new Vector2(0f, 0.5f);
+            barRt.sizeDelta = new Vector2(3.5f, 0f);
+            Image barImg = barGo.GetComponent<Image>();
+            barImg.color = barIdle;
+            barImg.raycastTarget = false;
+
+            Image topHairline = CreateEdgeHairline(go.transform, "TopHairline", isTop: true, borderIdle);
+            Image bottomHairline = CreateEdgeHairline(go.transform, "BottomHairline", isTop: false, borderIdle);
+            Image rightHairline = CreateRightHairline(go.transform, borderIdle);
+
+            Color bracketIdle = new Color(0.55f, 0.62f, 0.70f, 0.34f);
+            Color bracketSelected = new Color(barHover.r, barHover.g, barHover.b, 0.90f);
+            Image[] brackets = CreateCornerBrackets(go.transform, bracketIdle, omitLeftVerticalLegs: true);
+
+            GameObject slideGo = new GameObject("SlideContainer", typeof(RectTransform));
+            slideGo.transform.SetParent(go.transform, false);
+            RectTransform slideRt = slideGo.GetComponent<RectTransform>();
+            slideRt.anchorMin = Vector2.zero;
+            slideRt.anchorMax = Vector2.one;
+            slideRt.offsetMin = new Vector2(12f, 0f);
+            slideRt.offsetMax = new Vector2(-10f, 0f);
+
+            GameObject lblGo = new GameObject("LangLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+            lblGo.transform.SetParent(slideGo.transform, false);
+            RectTransform lblRt = lblGo.GetComponent<RectTransform>();
+            lblRt.anchorMin = Vector2.zero;
+            lblRt.anchorMax = Vector2.one;
+            lblRt.offsetMin = Vector2.zero;
+            lblRt.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) lblTxt.font = runtimeUiFont;
+            lblTxt.text = GameLocalization.IsEnglish ? "LANGUAGE: EN" : "NGÔN NGỮ: VI";
+            lblTxt.fontSize = 15f;
+            lblTxt.fontStyle = FontStyles.Bold;
+            lblTxt.color = new Color(0.88f, 0.92f, 0.97f, 0.96f);
+            lblTxt.alignment = TextAlignmentOptions.Center;
+            lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            lblTxt.raycastTarget = false;
+
+            HorrorMenuButtonVisual langVisual = go.AddComponent<HorrorMenuButtonVisual>();
+            langVisual.Configure(
+                btn,
+                basePlate,
+                sweepImg,
+                barImg,
+                topHairline,
+                bottomHairline,
+                rightHairline,
+                null,
+                brackets,
+                slideRt,
+                lblTxt,
+                null,
+                null,
+                null,
+                plateIdle,
+                plateIdle,
+                plateHover,
+                barIdle,
+                barHover,
+                barHover,
+                borderIdle,
+                borderHover,
+                borderHover,
+                bracketIdle,
+                bracketSelected,
+                lblTxt.color,
+                Color.white,
+                Color.white,
+                Color.white,
+                secondaryRow: true,
+                barIdleWidth: 3.5f,
+                barActiveWidth: 5.5f,
+                barIdleHeight: 0f,
+                barActiveHeight: 0f,
+                contentSlideDistance: 4f);
+
+            backdropAudio?.AttachButtonSfx(btn, includeSelectSfx: false, MainMenuBackdropAudio.MenuSfxKind.Standard);
+
+            btn.onClick.AddListener(() =>
+            {
+                GameLanguage next = GameLocalization.IsEnglish ? GameLanguage.Vietnamese : GameLanguage.English;
+                GameLocalization.SetLanguage(next);
+            });
+        }
+
+        private void BuildQuickMuteControl(Transform parent)
+        {
+            GameObject go = new GameObject("QuickAudioToggle", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(1f, 1f);
+            rt.anchoredPosition = new Vector2(-106f, -44f);
+            rt.sizeDelta = new Vector2(214f, 44f);
+
+            Color plateIdle = new Color(0.028f, 0.035f, 0.048f, 0.74f);
+            Color plateHover = new Color(0.052f, 0.066f, 0.088f, 0.84f);
+            Color barIdle = new Color(0.24f, 0.72f, 0.88f, 0.85f);
+            Color barHover = new Color(0.40f, 0.82f, 0.94f, 0.96f);
+            Color borderIdle = new Color(0.38f, 0.48f, 0.58f, 0.24f);
+            Color borderHover = new Color(0.42f, 0.74f, 0.88f, 0.62f);
+
+            Image basePlate = go.GetComponent<Image>();
+            basePlate.sprite = EnsureHorrorButtonPlateSprite();
+            basePlate.type = Image.Type.Simple;
+            basePlate.color = plateIdle;
+
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = basePlate;
+            btn.transition = Selectable.Transition.None;
+            Navigation muteNav = btn.navigation;
+            muteNav.mode = Navigation.Mode.None;
+            btn.navigation = muteNav;
+
+            GameObject sweepGo = new GameObject("HoverSweep", typeof(RectTransform), typeof(Image));
+            sweepGo.transform.SetParent(go.transform, false);
+            RectTransform swRt = sweepGo.GetComponent<RectTransform>();
+            swRt.anchorMin = Vector2.zero;
+            swRt.anchorMax = Vector2.one;
+            swRt.offsetMin = Vector2.zero;
+            swRt.offsetMax = Vector2.zero;
+            Image sweepImg = sweepGo.GetComponent<Image>();
+            sweepImg.sprite = EnsureHorrorHoverSweepSprite();
+            sweepImg.type = Image.Type.Simple;
+            sweepImg.color = new Color(barHover.r * 0.28f, barHover.g * 0.36f, barHover.b * 0.44f, 0f);
+            sweepImg.raycastTarget = false;
+
+            GameObject barGo = new GameObject("MuteAccent", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(go.transform, false);
+            RectTransform barRt = barGo.GetComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0f, 0f);
+            barRt.anchorMax = new Vector2(0f, 1f);
+            barRt.pivot = new Vector2(0f, 0.5f);
+            barRt.sizeDelta = new Vector2(3.5f, 0f);
+            quickMuteBar = barGo.GetComponent<Image>();
+            quickMuteBar.color = barIdle;
+            quickMuteBar.raycastTarget = false;
+
+            Image topHairline = CreateEdgeHairline(go.transform, "TopHairline", isTop: true, borderIdle);
+            Image bottomHairline = CreateEdgeHairline(go.transform, "BottomHairline", isTop: false, borderIdle);
+            Image rightHairline = CreateRightHairline(go.transform, borderIdle);
+
+            Color bracketIdle = new Color(0.55f, 0.62f, 0.70f, 0.34f);
+            Color bracketSelected = new Color(barHover.r, barHover.g, barHover.b, 0.90f);
+            Image[] brackets = CreateCornerBrackets(go.transform, bracketIdle, omitLeftVerticalLegs: true);
+
+            GameObject slideGo = new GameObject("SlideContainer", typeof(RectTransform));
+            slideGo.transform.SetParent(go.transform, false);
+            RectTransform slideRt = slideGo.GetComponent<RectTransform>();
+            slideRt.anchorMin = Vector2.zero;
+            slideRt.anchorMax = Vector2.one;
+            slideRt.offsetMin = new Vector2(12f, 0f);
+            slideRt.offsetMax = new Vector2(-10f, 0f);
+
+            // Procedural industrial speaker icon + ON waves / OFF crimson slash
+            GameObject iconGo = new GameObject("SpeakerIcon", typeof(RectTransform));
+            iconGo.transform.SetParent(slideGo.transform, false);
+            RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+            iconRt.anchorMin = new Vector2(0f, 0.5f);
+            iconRt.anchorMax = new Vector2(0f, 0.5f);
+            iconRt.pivot = new Vector2(0f, 0.5f);
+            iconRt.anchoredPosition = new Vector2(2f, 0f);
+            iconRt.sizeDelta = new Vector2(22f, 20f);
+
+            Color speakerTint = new Color(0.86f, 0.91f, 0.96f, 0.92f);
+            CreateUiBox(iconGo.transform, "SpeakerBody", new Vector2(1f, 0f), new Vector2(4.5f, 6.5f), speakerTint);
+            CreateUiBox(iconGo.transform, "SpeakerConeInner", new Vector2(5.5f, 0f), new Vector2(2.5f, 10.5f), speakerTint);
+            CreateUiBox(iconGo.transform, "SpeakerConeRim", new Vector2(7.5f, 0f), new Vector2(2.2f, 14f), speakerTint);
+
+            GameObject wave1 = CreateUiBox(iconGo.transform, "WaveBar1", new Vector2(12.5f, 0f), new Vector2(2f, 7.5f),
+                new Color(0.34f, 0.78f, 0.90f, 0.92f));
+            GameObject wave2 = CreateUiBox(iconGo.transform, "WaveBar2", new Vector2(16.5f, 0f), new Vector2(2f, 12.5f),
+                new Color(0.34f, 0.78f, 0.90f, 0.80f));
+            audioWaveBars = new[] { wave1, wave2 };
+
+            GameObject slash = CreateUiBox(iconGo.transform, "MuteSlash", new Vector2(10f, 0f), new Vector2(17f, 2f),
+                new Color(0.94f, 0.26f, 0.28f, 0.96f));
+            slash.GetComponent<RectTransform>().localRotation = Quaternion.Euler(0f, 0f, -40f);
+            slash.SetActive(false);
+            audioMuteSlash = slash;
+
+            GameObject lblGo = new GameObject("MuteLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+            lblGo.transform.SetParent(slideGo.transform, false);
+            RectTransform lblRt = lblGo.GetComponent<RectTransform>();
+            lblRt.anchorMin = Vector2.zero;
+            lblRt.anchorMax = Vector2.one;
+            lblRt.offsetMin = new Vector2(28f, 0f);
+            lblRt.offsetMax = Vector2.zero;
+
+            quickMuteBtnText = lblGo.GetComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) quickMuteBtnText.font = runtimeUiFont;
+            quickMuteBtnText.text = L("ÂM THANH: BẬT", "AUDIO: ON");
+            quickMuteBtnText.fontSize = 15f;
+            quickMuteBtnText.fontStyle = FontStyles.Bold;
+            quickMuteBtnText.color = new Color(0.88f, 0.92f, 0.97f, 0.96f);
+            quickMuteBtnText.alignment = TextAlignmentOptions.MidlineLeft;
+            quickMuteBtnText.textWrappingMode = TextWrappingModes.NoWrap;
+            quickMuteBtnText.raycastTarget = false;
+
+            quickMuteVisual = go.AddComponent<HorrorMenuButtonVisual>();
+            quickMuteVisual.Configure(
+                btn,
+                basePlate,
+                sweepImg,
+                quickMuteBar,
+                topHairline,
+                bottomHairline,
+                rightHairline,
+                null,
+                brackets,
+                slideRt,
+                null,
+                null,
+                null,
+                null,
+                plateIdle,
+                plateHover,
+                plateHover,
+                barIdle,
+                barHover,
+                barHover,
+                borderIdle,
+                borderHover,
+                borderHover,
+                bracketIdle,
+                bracketSelected,
+                new Color(0.88f, 0.92f, 0.97f, 0.96f),
+                Color.white,
+                Color.white,
+                Color.white,
+                secondaryRow: true,
+                barIdleWidth: 3.5f,
+                barActiveWidth: 5.5f,
+                barIdleHeight: 0f,
+                barActiveHeight: 0f,
+                contentSlideDistance: 4f);
+
+            backdropAudio?.AttachButtonSfx(btn, includeSelectSfx: false, MainMenuBackdropAudio.MenuSfxKind.Standard);
+            btn.onClick.AddListener(() =>
+            {
+                if (backdropAudio != null)
+                {
+                    backdropAudio.ToggleMute();
+                    RefreshQuickMuteUi();
+                }
+
+                // Return keyboard focus back to Main Menu navigation immediately so Arrow keys / Enter keep working
+                var es = UnityEngine.EventSystems.EventSystem.current;
+                if (es != null && mainMenuNavButtons.Count > 0)
+                {
+                    int restoreIdx = Mathf.Clamp(lastSelectedMainMenuIndex, 0, mainMenuNavButtons.Count - 1);
+                    Button restoreBtn = mainMenuNavButtons[restoreIdx];
+                    if (restoreBtn != null)
+                    {
+                        backdropAudio?.SuppressSelectSfxForSeconds(0.12f);
+                        es.SetSelectedGameObject(restoreBtn.gameObject);
+                    }
+                }
+            });
+        }
+
+        private static GameObject CreateUiBox(Transform parent, string name, Vector2 pos, Vector2 size, Color color)
+        {
+            GameObject box = new GameObject(name, typeof(RectTransform), typeof(Image));
+            box.transform.SetParent(parent, false);
+            RectTransform rt = box.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 0.5f);
+            rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            Image img = box.GetComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+            return box;
+        }
+
+        private Image CreateEdgeHairline(Transform parent, string name, bool isTop, Color color)
+        {
+            GameObject lineGo = new GameObject(name, typeof(RectTransform), typeof(Image));
+            lineGo.transform.SetParent(parent, false);
+            RectTransform lineRt = lineGo.GetComponent<RectTransform>();
+            float y = isTop ? 1f : 0f;
+            lineRt.anchorMin = new Vector2(0f, y);
+            lineRt.anchorMax = new Vector2(1f, y);
+            lineRt.pivot = new Vector2(0.5f, y);
+            lineRt.anchoredPosition = Vector2.zero;
+            lineRt.sizeDelta = new Vector2(0f, 1f);
+            Image img = lineGo.GetComponent<Image>();
+            img.sprite = EnsureHorrorButtonPlateSprite();
+            img.type = Image.Type.Simple;
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private Image CreateRightHairline(Transform parent, Color color)
+        {
+            GameObject lineGo = new GameObject("RightHairline", typeof(RectTransform), typeof(Image));
+            lineGo.transform.SetParent(parent, false);
+            RectTransform lineRt = lineGo.GetComponent<RectTransform>();
+            lineRt.anchorMin = new Vector2(1f, 0f);
+            lineRt.anchorMax = new Vector2(1f, 1f);
+            lineRt.pivot = new Vector2(1f, 0.5f);
+            lineRt.anchoredPosition = Vector2.zero;
+            lineRt.sizeDelta = new Vector2(1f, 0f);
+            Image img = lineGo.GetComponent<Image>();
+            img.sprite = EnsureHorrorButtonPlateSprite();
+            img.type = Image.Type.Simple;
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private TextMeshProUGUI CreateStretchedTitleLabel(Transform parent, string name, string text, Color color, float fontSize, Vector2 offset)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = offset;
+            rt.offsetMax = offset;
+
+            TextMeshProUGUI tmp = go.GetComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) tmp.font = runtimeUiFont;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.MidlineLeft;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
+        private static GameObject CreateBarSegment(Transform parent, string name, float width, float height, Color color, Sprite sprite)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            Image img = go.GetComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.type = Image.Type.Simple;
+            }
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (width > 0f)
+            {
+                le.minWidth = width;
+                le.preferredWidth = width;
+            }
+            le.minHeight = height;
+            le.preferredHeight = height;
+            go.GetComponent<RectTransform>().sizeDelta = new Vector2(width, height);
+            return go;
+        }
+
+        private Button CreateHorrorMenuButton(
+            Transform parent,
+            string indexCode,
+            string title,
+            string subtitle,
+            string rightTag,
+            Color plateIdle,
+            Color plateSelected,
+            Color plateHover,
+            Color barIdle,
+            Color barSelected,
+            Color barHover,
+            Color borderIdle,
+            Color borderSelected,
+            Color borderHover,
+            Color titleIdle,
+            Color titleActive,
+            Color subIdle,
+            Color subActive,
+            bool secondaryRow,
+            MainMenuBackdropAudio.MenuSfxKind clickKind,
+            out TextMeshProUGUI subtitleOut)
+        {
+            float rowHeight = secondaryRow ? 72f : 118f;
+            GameObject go = new GameObject($"MainBtn_{title}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
 
-            if (width > 0)
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            le.minHeight = rowHeight;
+            le.preferredHeight = rowHeight;
+
+            Image basePlate = go.GetComponent<Image>();
+            basePlate.sprite = EnsureHorrorButtonPlateSprite();
+            basePlate.type = Image.Type.Simple;
+            basePlate.color = plateIdle;
+
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = basePlate;
+            btn.transition = Selectable.Transition.None;
+
+            // Subtle left-to-right directional wash (cool slate on hover, restrained crimson on selected)
+            GameObject sweepGo = new GameObject("HoverSweep", typeof(RectTransform), typeof(Image));
+            sweepGo.transform.SetParent(go.transform, false);
+            RectTransform swRt = sweepGo.GetComponent<RectTransform>();
+            swRt.anchorMin = Vector2.zero;
+            swRt.anchorMax = Vector2.one;
+            swRt.offsetMin = Vector2.zero;
+            swRt.offsetMax = Vector2.zero;
+            Image sweepImg = sweepGo.GetComponent<Image>();
+            sweepImg.sprite = EnsureHorrorHoverSweepSprite();
+            sweepImg.type = Image.Type.Simple;
+            sweepImg.color = new Color(barSelected.r * 0.42f, barSelected.g * 0.14f, barSelected.b * 0.16f, 0f);
+            sweepImg.raycastTarget = false;
+
+            // Left indicator bar (full height on primary cards, taller marker on secondary rows)
+            GameObject barGo = new GameObject("LeftBar", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(go.transform, false);
+            RectTransform barRt = barGo.GetComponent<RectTransform>();
+            float idleBarW = secondaryRow ? 4f : 5f;
+            float activeBarW = secondaryRow ? 6.5f : 8f;
+            float idleBarH = secondaryRow ? 30f : 0f;
+            float activeBarH = secondaryRow ? 46f : 0f;
+            if (secondaryRow)
             {
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(width, 28f);
-                LayoutElement le = go.AddComponent<LayoutElement>();
+                barRt.anchorMin = new Vector2(0f, 0.5f);
+                barRt.anchorMax = new Vector2(0f, 0.5f);
+                barRt.pivot = new Vector2(0f, 0.5f);
+                barRt.anchoredPosition = Vector2.zero;
+                barRt.sizeDelta = new Vector2(idleBarW, idleBarH);
+            }
+            else
+            {
+                barRt.anchorMin = new Vector2(0f, 0f);
+                barRt.anchorMax = new Vector2(0f, 1f);
+                barRt.pivot = new Vector2(0f, 0.5f);
+                barRt.anchoredPosition = Vector2.zero;
+                barRt.sizeDelta = new Vector2(idleBarW, 0f);
+            }
+            Image barImg = barGo.GetComponent<Image>();
+            barImg.color = barIdle;
+            barImg.raycastTarget = false;
+
+            // Crisp perimeter hairlines (top, bottom, right) so selected/hover borders are unmistakable
+            Image topLineImg = CreateEdgeHairline(go.transform, "TopHairline", isTop: true, borderIdle);
+            Image bottomLineImg = CreateEdgeHairline(go.transform, "BottomHairline", isTop: false, borderIdle);
+            Image rightLineImg = CreateRightHairline(go.transform, borderIdle);
+
+            // Corner brackets on Primary tactical cards (omitting left vertical flanges cleanly)
+            Color bracketIdle = new Color(borderIdle.r, borderIdle.g, borderIdle.b, 0.34f);
+            Color bracketSelected = new Color(barSelected.r, barSelected.g, barSelected.b, 0.94f);
+            Image[] brackets = secondaryRow ? null : CreateCornerBrackets(go.transform, bracketIdle, omitLeftVerticalLegs: true);
+
+            // Sliding inner container (free from LayoutGroups for smooth transitions)
+            GameObject slideGo = new GameObject("SlideContainer", typeof(RectTransform));
+            slideGo.transform.SetParent(go.transform, false);
+            RectTransform slideRt = slideGo.GetComponent<RectTransform>();
+            slideRt.anchorMin = Vector2.zero;
+            slideRt.anchorMax = Vector2.one;
+            slideRt.offsetMin = new Vector2(18f, secondaryRow ? 6f : 12f);
+            slideRt.offsetMax = new Vector2(-18f, secondaryRow ? -6f : -12f);
+
+            bool hasIndexCode = !string.IsNullOrEmpty(indexCode);
+            TextMeshProUGUI idxTmp = null;
+            if (hasIndexCode)
+            {
+                GameObject idxGo = new GameObject("IndexTag", typeof(RectTransform), typeof(TextMeshProUGUI));
+                idxGo.transform.SetParent(slideGo.transform, false);
+                RectTransform idxRt = idxGo.GetComponent<RectTransform>();
+                idxRt.anchorMin = new Vector2(0f, secondaryRow ? 0f : 0.48f);
+                idxRt.anchorMax = new Vector2(0f, 1f);
+                idxRt.pivot = new Vector2(0f, 0.5f);
+                idxRt.anchoredPosition = Vector2.zero;
+                idxRt.sizeDelta = new Vector2(40f, 0f);
+                idxTmp = idxGo.GetComponent<TextMeshProUGUI>();
+                if (runtimeUiFont != null) idxTmp.font = runtimeUiFont;
+                idxTmp.text = $"{indexCode} //";
+                idxTmp.fontSize = secondaryRow ? 13f : 14f;
+                idxTmp.fontStyle = FontStyles.Bold;
+                idxTmp.color = new Color(barIdle.r, barIdle.g, barIdle.b, secondaryRow ? 0.72f : 0.88f);
+                idxTmp.alignment = TextAlignmentOptions.MidlineLeft;
+                idxTmp.raycastTarget = false;
+            }
+
+            // Lock-on diamond indicator (prominent on Selected, subtle ghost on Hover)
+            GameObject pGo = new GameObject("PointerDiamond", typeof(RectTransform), typeof(Image));
+            pGo.transform.SetParent(slideGo.transform, false);
+            RectTransform pRt = pGo.GetComponent<RectTransform>();
+            float diamondYAnchor = secondaryRow ? 0.5f : 0.74f;
+            pRt.anchorMin = new Vector2(0f, diamondYAnchor);
+            pRt.anchorMax = new Vector2(0f, diamondYAnchor);
+            pRt.pivot = new Vector2(0.5f, 0.5f);
+            pRt.anchoredPosition = new Vector2(hasIndexCode ? 46f : 6f, 0f);
+            pRt.sizeDelta = hasIndexCode ? new Vector2(7f, 7f) : new Vector2(8f, 8f);
+            pRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            Image pointerImg = pGo.GetComponent<Image>();
+            pointerImg.color = new Color(barSelected.r, barSelected.g, barSelected.b, 0f);
+            pointerImg.raycastTarget = false;
+
+            float textStartX = hasIndexCode ? 60f : 24f;
+            float titleRightReserved = string.IsNullOrEmpty(rightTag) ? 0f : -136f;
+
+            // Crisp Title text
+            GameObject titleGo = new GameObject("TitleLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+            titleGo.transform.SetParent(slideGo.transform, false);
+            RectTransform tRt = titleGo.GetComponent<RectTransform>();
+            tRt.anchorMin = new Vector2(0f, secondaryRow ? 0f : 0.48f);
+            tRt.anchorMax = new Vector2(1f, 1f);
+            tRt.offsetMin = new Vector2(textStartX, 0f);
+            tRt.offsetMax = new Vector2(titleRightReserved, 0f);
+            TextMeshProUGUI titleTmp = titleGo.GetComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) titleTmp.font = runtimeUiFont;
+            titleTmp.text = title;
+            titleTmp.fontSize = secondaryRow ? 21.5f : 25f;
+            titleTmp.fontStyle = FontStyles.Bold;
+            titleTmp.color = titleIdle;
+            titleTmp.alignment = TextAlignmentOptions.MidlineLeft;
+            titleTmp.textWrappingMode = TextWrappingModes.NoWrap;
+            titleTmp.raycastTarget = false;
+
+            TextMeshProUGUI subTmp = null;
+            if (!secondaryRow && !string.IsNullOrEmpty(subtitle))
+            {
+                GameObject subGo = new GameObject("SubtitleLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+                subGo.transform.SetParent(slideGo.transform, false);
+                RectTransform sRt = subGo.GetComponent<RectTransform>();
+                sRt.anchorMin = new Vector2(0f, 0f);
+                sRt.anchorMax = new Vector2(1f, 0.44f);
+                sRt.offsetMin = new Vector2(textStartX, 0f);
+                sRt.offsetMax = new Vector2(-8f, 0f);
+                subTmp = subGo.GetComponent<TextMeshProUGUI>();
+                if (runtimeUiFont != null) subTmp.font = runtimeUiFont;
+                subTmp.text = subtitle;
+                subTmp.fontSize = 17.5f;
+                subTmp.fontStyle = FontStyles.Normal;
+                subTmp.color = subIdle;
+                subTmp.alignment = TextAlignmentOptions.MidlineLeft;
+                subTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                subTmp.raycastTarget = false;
+            }
+            subtitleOut = subTmp;
+
+            TextMeshProUGUI rightTmp = null;
+            if (!string.IsNullOrEmpty(rightTag))
+            {
+                GameObject rGo = new GameObject("RightTag", typeof(RectTransform), typeof(TextMeshProUGUI));
+                rGo.transform.SetParent(slideGo.transform, false);
+                RectTransform rRt = rGo.GetComponent<RectTransform>();
+                rRt.anchorMin = new Vector2(1f, secondaryRow ? 0f : 0.48f);
+                rRt.anchorMax = new Vector2(1f, 1f);
+                rRt.pivot = new Vector2(1f, 0.5f);
+                rRt.anchoredPosition = new Vector2(-2f, 0f);
+                rRt.sizeDelta = new Vector2(130f, 0f);
+                rightTmp = rGo.GetComponent<TextMeshProUGUI>();
+                if (runtimeUiFont != null) rightTmp.font = runtimeUiFont;
+                rightTmp.text = rightTag;
+                rightTmp.fontSize = 15f;
+                rightTmp.fontStyle = FontStyles.Bold;
+                rightTmp.color = new Color(subIdle.r, subIdle.g, subIdle.b, 0.86f);
+                rightTmp.alignment = TextAlignmentOptions.MidlineRight;
+                rightTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                rightTmp.raycastTarget = false;
+            }
+
+            HorrorMenuButtonVisual visual = go.AddComponent<HorrorMenuButtonVisual>();
+            visual.Configure(
+                btn,
+                basePlate,
+                sweepImg,
+                barImg,
+                topLineImg,
+                bottomLineImg,
+                rightLineImg,
+                pointerImg,
+                brackets,
+                slideRt,
+                titleTmp,
+                subTmp,
+                idxTmp,
+                rightTmp,
+                plateIdle,
+                plateSelected,
+                plateHover,
+                barIdle,
+                barSelected,
+                barHover,
+                borderIdle,
+                borderSelected,
+                borderHover,
+                bracketIdle,
+                bracketSelected,
+                titleIdle,
+                titleActive,
+                subIdle,
+                subActive,
+                secondaryRow,
+                idleBarW,
+                activeBarW,
+                idleBarH,
+                activeBarH,
+                contentSlideDistance: secondaryRow ? 6f : 8f);
+
+            backdropAudio?.AttachButtonSfx(btn, includeSelectSfx: true, clickKind);
+            return btn;
+        }
+
+        private static Image[] CreateCornerBrackets(Transform parent, Color initialColor, bool omitLeftVerticalLegs = false)
+        {
+            const float armLen = 10f;
+            const float thickness = 1.5f;
+            var imgs = new List<Image>(8);
+
+            for (int i = 0; i < 4; i++)
+            {
+                bool isLeft = (i & 1) == 0;
+                float ax = isLeft ? 0f : 1f;
+                float ay = (i & 2) == 2 ? 0f : 1f;
+                Vector2 anchor = new Vector2(ax, ay);
+
+                GameObject hGo = new GameObject($"BracketH_{i}", typeof(RectTransform), typeof(Image));
+                hGo.transform.SetParent(parent, false);
+                RectTransform hRt = hGo.GetComponent<RectTransform>();
+                hRt.anchorMin = anchor;
+                hRt.anchorMax = anchor;
+                hRt.pivot = anchor;
+                hRt.anchoredPosition = Vector2.zero;
+                hRt.sizeDelta = new Vector2(armLen, thickness);
+                Image hImg = hGo.GetComponent<Image>();
+                hImg.color = initialColor;
+                hImg.raycastTarget = false;
+                imgs.Add(hImg);
+
+                if (!omitLeftVerticalLegs || !isLeft)
+                {
+                    GameObject vGo = new GameObject($"BracketV_{i}", typeof(RectTransform), typeof(Image));
+                    vGo.transform.SetParent(parent, false);
+                    RectTransform vRt = vGo.GetComponent<RectTransform>();
+                    vRt.anchorMin = anchor;
+                    vRt.anchorMax = anchor;
+                    vRt.pivot = anchor;
+                    vRt.anchoredPosition = Vector2.zero;
+                    vRt.sizeDelta = new Vector2(thickness, armLen);
+                    Image vImg = vGo.GetComponent<Image>();
+                    vImg.color = initialColor;
+                    vImg.raycastTarget = false;
+                    imgs.Add(vImg);
+                }
+            }
+
+            return imgs.ToArray();
+        }
+
+        private static void WireVerticalNavigation(List<Button> buttons)
+        {
+            int count = buttons.Count;
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                Button btn = buttons[i];
+                if (btn == null) continue;
+                Navigation nav = new Navigation
+                {
+                    mode = Navigation.Mode.Explicit,
+                    selectOnUp = buttons[(i - 1 + count) % count],
+                    selectOnDown = buttons[(i + 1) % count]
+                };
+                btn.navigation = nav;
+            }
+        }
+
+        private void BuildGuidePanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
+        {
+            guidePanel = CreateModalCard("GuideModalPanel", transform, 880f, cardSurface, borderCyan);
+            ConfigureVerticalGroup(guidePanel, new RectOffset(26, 26, 20, 20), 10f);
+
+            GameObject hdr = CreateVerticalBlock("GuideHeader", guidePanel.transform, 4f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  //  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            TextMeshProUGUI guideHdrTxt = CreateLabel(hdr.transform, L("HƯỚNG DẪN & VAI TRÒ PHI HÀNH ĐOÀN", "GUIDE & CREW ROLES"), 0f, textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 38f);
+            guideHdrTxt.enableAutoSizing = true;
+            guideHdrTxt.fontSizeMin = 15f;
+            guideHdrTxt.fontSizeMax = 22f;
+
+            GameObject missionBox = CreateSubCard("MissionBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
+            CreateLabel(missionBox.transform, L("1. MỤC TIÊU SINH TỒN (3 GIAI ĐOẠN)", "1. SURVIVAL OBJECTIVES (3 PHASES)"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 1: Xuống Tầng Dưới và sửa đủ các trạm máy.", "• Phase 1: Head to the Lower Deck and repair all required stations."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 2: Gạt cần kích hoạt Lò Phản Ứng để mở lối thoát.", "• Phase 2: Pull the Reactor Core lever to unlock the exit."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 3: Chạy về Phòng An Toàn (Khoang Khí Áp) trước khi phát nổ (00:00).", "• Phase 3: Escape to Safe Room (Airlock) before meltdown hits 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+
+            GameObject controlsBox = CreateSubCard("ControlsBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
+            CreateLabel(controlsBox.transform, L("2. PHÍM TẮT ĐIỀU KHIỂN", "2. CONTROLS"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(controlsBox.transform, L("• WASD / Shift: Di chuyển & Chạy   |   E: Tương tác / Sửa / Cứu đồng đội", "• WASD / Shift: Move & Sprint   |   E: Interact / Repair / Revive"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("• F: Đèn pin   |   M: Bản đồ   |   G: Đánh dấu   |   H: Bảng phím tắt", "• F: Flashlight   |   M: Map   |   G: Ping   |   H: Controls"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(controlsBox.transform, L("• Q: Xung EMP (Hậu Cần)   |   Enter / V: Nhắn đội & Bộ đàm   |   Esc: Tạm dừng", "• Q: EMP Pulse (Logistics)   |   Enter / V: Chat & Radio   |   Esc: Pause"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+
+            GameObject rolesBox = CreateSubCard("RolesBox", guidePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
+            CreateLabel(rolesBox.transform, L("3. VAI TRÒ & MỐI ĐE DỌA", "3. ROLES & THREAT"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            CreateLabel(rolesBox.transform, L("• Kỹ Sư: Sửa trạm chỉ 3 bước & 140 Thể lực.   • Điều Khiển Drone: Lái Drone quét radar ở Khoang Khí Áp.", "• Engineer: 3-step repairs & 140 Stamina.   • Drone Operator: Pilot radar Drone at Airlock."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(rolesBox.transform, L("• Hậu Cần: Xung EMP làm choáng The Shade.   • The Shade: Săn mồi bằng [M1/F] Chém & [M2/Space] Lướt — yếu đi dưới ánh đèn & trạm điện Node A!", "• Logistics: EMP shockwave stuns The Shade.   • The Shade: Hunt with [LMB/F] Slash & [RMB/Space] Dash — weakened by lights & Node A power!"), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+
+            Button closeBtn = CreateStyledButton(guidePanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            closeBtn.onClick.AddListener(ShowMainMenuView);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(guidePanel.GetComponent<RectTransform>());
+        }
+
+        private void BuildSettingsPanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
+        {
+            settingsPanel = CreateModalCard("SettingsModalPanel", transform, 720f, cardSurface, borderCyan);
+            ConfigureVerticalGroup(settingsPanel, new RectOffset(26, 26, 20, 20), 10f);
+
+            GameObject hdr = CreateVerticalBlock("SettingsHeader", settingsPanel.transform, 4f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  //  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            TextMeshProUGUI setHdrTxt = CreateLabel(hdr.transform, L("CÀI ĐẶT TRÒ CHƠI", "GAME SETTINGS"), 0f, textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 38f);
+            setHdrTxt.enableAutoSizing = true;
+            setHdrTxt.fontSizeMin = 15f;
+            setHdrTxt.fontSizeMax = 22f;
+
+            GameObject avCard = CreateSubCard("AudioVideoCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 10f);
+
+            // Volume row
+            GameObject volHdrRow = new GameObject("VolHdrRow", typeof(RectTransform), typeof(LayoutElement));
+            volHdrRow.transform.SetParent(avCard.transform, false);
+            volHdrRow.GetComponent<LayoutElement>().minHeight = 22f;
+            volHdrRow.GetComponent<LayoutElement>().preferredHeight = 22f;
+            HorizontalLayoutGroup vhl = volHdrRow.AddComponent<HorizontalLayoutGroup>();
+            vhl.childControlWidth = true;
+            vhl.childControlHeight = true;
+            TextMeshProUGUI volLbl = CreateLabel(volHdrRow.transform, L("Âm lượng tổng:", "Master Audio Volume:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+            SetFlexibleWidth(volLbl.gameObject, 1f);
+            volumeValueText = CreateLabel(volHdrRow.transform, "85%", 70f, accentCyan, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 22f);
+
+            volumeSlider = CreateVolumeSlider(avCard.transform);
+            volumeSlider.onValueChanged.AddListener(v =>
+            {
+                pendingVolume = Mathf.Clamp01(v);
+                AudioListener.volume = pendingVolume;
+                if (volumeValueText != null) volumeValueText.text = $"{Mathf.RoundToInt(pendingVolume * 100f)}%";
+            });
+
+            // Fullscreen row
+            GameObject fsRow = new GameObject("FullscreenRow", typeof(RectTransform), typeof(LayoutElement));
+            fsRow.transform.SetParent(avCard.transform, false);
+            fsRow.GetComponent<LayoutElement>().minHeight = 36f;
+            fsRow.GetComponent<LayoutElement>().preferredHeight = 36f;
+            HorizontalLayoutGroup fsl = fsRow.AddComponent<HorizontalLayoutGroup>();
+            fsl.spacing = 10f;
+            fsl.childControlWidth = true;
+            fsl.childControlHeight = true;
+            fsl.childAlignment = TextAnchor.MiddleLeft;
+            TextMeshProUGUI fsLbl = CreateLabel(fsRow.transform, L("Chế độ hiển thị màn hình:", "Display Mode:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(fsLbl.gameObject, 1f);
+
+            fullscreenToggleButton = CreateStyledButton(fsRow.transform, L("TOÀN MÀN HÌNH", "FULLSCREEN"),
+                new Color(0.10f, 0.13f, 0.19f, 1f), 175f, 34f, 13f);
+            fullscreenToggleText = fullscreenToggleButton.GetComponentInChildren<TextMeshProUGUI>();
+            fullscreenToggleButton.onClick.AddListener(() =>
+            {
+                pendingFullscreen = !pendingFullscreen;
+                RefreshFullscreenLabel(pendingFullscreen);
+            });
+
+            // Language row
+            GameObject langRow = new GameObject("LanguageRow", typeof(RectTransform), typeof(LayoutElement));
+            langRow.transform.SetParent(avCard.transform, false);
+            langRow.GetComponent<LayoutElement>().minHeight = 36f;
+            langRow.GetComponent<LayoutElement>().preferredHeight = 36f;
+            HorizontalLayoutGroup lgl = langRow.AddComponent<HorizontalLayoutGroup>();
+            lgl.spacing = 10f;
+            lgl.childControlWidth = true;
+            lgl.childControlHeight = true;
+            lgl.childAlignment = TextAnchor.MiddleLeft;
+            TextMeshProUGUI langLbl = CreateLabel(langRow.transform, L("Ngôn ngữ:", "Language:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(langLbl.gameObject, 1f);
+
+            languageToggleButton = CreateStyledButton(langRow.transform, GameLocalization.IsEnglish ? "ENGLISH" : "TIẾNG VIỆT",
+                new Color(0.12f, 0.22f, 0.30f, 1f), 175f, 34f, 13f);
+            languageToggleText = languageToggleButton.GetComponentInChildren<TextMeshProUGUI>();
+            languageToggleButton.onClick.AddListener(() =>
+            {
+                GameLanguage nextLang = GameLocalization.IsEnglish ? GameLanguage.Vietnamese : GameLanguage.English;
+                GameLocalization.SetLanguage(nextLang);
+            });
+
+            // Profile & Server card
+            GameObject netCard = CreateSubCard("ProfileNetCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
+            CreateLabel(netCard.transform, L("Tên hiển thị:", "Display Name:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            settingsNameInputField = CreateInputField(netCard.transform, L("Nhập tên hiển thị...", "Enter display name..."), 24, 38f);
+
+            CreateLabel(netCard.transform, L("Địa chỉ Máy chủ Trực tuyến:", "Online Server URL:"), 0f, textMuted, 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            settingsServerInputField = CreateInputField(netCard.transform, "http://localhost:8080", 64, 38f);
+
+            GameObject settingsActionsRow = new GameObject("SettingsActionsRow", typeof(RectTransform), typeof(LayoutElement));
+            settingsActionsRow.transform.SetParent(settingsPanel.transform, false);
+            LayoutElement sarLe = settingsActionsRow.GetComponent<LayoutElement>();
+            sarLe.minHeight = 42f;
+            sarLe.preferredHeight = 42f;
+            HorizontalLayoutGroup sarLayout = settingsActionsRow.AddComponent<HorizontalLayoutGroup>();
+            sarLayout.spacing = 12f;
+            sarLayout.childControlWidth = true;
+            sarLayout.childControlHeight = true;
+            sarLayout.childForceExpandWidth = true;
+            sarLayout.childForceExpandHeight = false;
+
+            Button cancelBtn = CreateStyledButton(settingsActionsRow.transform, L("HỦY (ESC)", "CANCEL (ESC)"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 42f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            cancelBtn.onClick.AddListener(CancelSettingsAndReturn);
+
+            Button saveBackBtn = CreateStyledButton(settingsActionsRow.transform, L("LƯU & ĐÓNG", "SAVE & CLOSE"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            saveBackBtn.onClick.AddListener(ApplyAndCloseSettings);
+        }
+
+        private Slider CreateVolumeSlider(Transform parent)
+        {
+            GameObject go = new GameObject("VolumeSlider", typeof(RectTransform), typeof(Slider), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            le.minHeight = 24f;
+            le.preferredHeight = 24f;
+
+            GameObject bg = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            bg.transform.SetParent(go.transform, false);
+            RectTransform bgRt = bg.GetComponent<RectTransform>();
+            bgRt.anchorMin = new Vector2(0f, 0.25f);
+            bgRt.anchorMax = new Vector2(1f, 0.75f);
+            bgRt.offsetMin = Vector2.zero;
+            bgRt.offsetMax = Vector2.zero;
+            bg.GetComponent<Image>().color = new Color(0.02f, 0.04f, 0.08f, 1f);
+
+            GameObject fillArea = new GameObject("Fill Area", typeof(RectTransform));
+            fillArea.transform.SetParent(go.transform, false);
+            RectTransform faRt = fillArea.GetComponent<RectTransform>();
+            faRt.anchorMin = new Vector2(0f, 0.25f);
+            faRt.anchorMax = new Vector2(1f, 0.75f);
+            faRt.offsetMin = Vector2.zero;
+            faRt.offsetMax = Vector2.zero;
+
+            GameObject fill = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fill.transform.SetParent(fillArea.transform, false);
+            fill.GetComponent<Image>().color = new Color(0.88f, 0.22f, 0.24f, 1f);
+            RectTransform fillRt = fill.GetComponent<RectTransform>();
+            fillRt.offsetMin = Vector2.zero;
+            fillRt.offsetMax = Vector2.zero;
+
+            GameObject handleArea = new GameObject("Handle Slide Area", typeof(RectTransform));
+            handleArea.transform.SetParent(go.transform, false);
+            RectTransform haRt = handleArea.GetComponent<RectTransform>();
+            haRt.anchorMin = Vector2.zero;
+            haRt.anchorMax = Vector2.one;
+            haRt.offsetMin = new Vector2(8f, 0f);
+            haRt.offsetMax = new Vector2(-8f, 0f);
+
+            GameObject handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+            handle.transform.SetParent(handleArea.transform, false);
+            RectTransform hRt = handle.GetComponent<RectTransform>();
+            hRt.sizeDelta = new Vector2(18f, 24f);
+            handle.GetComponent<Image>().color = Color.white;
+
+            Slider slider = go.GetComponent<Slider>();
+            slider.minValue = 0f;
+            slider.maxValue = 1f;
+            slider.fillRect = fillRt;
+            slider.handleRect = hRt;
+            slider.targetGraphic = handle.GetComponent<Image>();
+            return slider;
+        }
+
+        private void SyncSettingsInputsFromState()
+        {
+            pendingVolume = backdropAudio != null ? backdropAudio.SavedVolume : AudioListener.volume;
+            if (volumeSlider != null)
+            {
+                volumeSlider.SetValueWithoutNotify(pendingVolume);
+                if (volumeValueText != null) volumeValueText.text = $"{Mathf.RoundToInt(pendingVolume * 100f)}%";
+            }
+
+            pendingFullscreen = backdropAudio != null ? backdropAudio.SavedFullscreen : Screen.fullScreen;
+            RefreshFullscreenLabel(pendingFullscreen);
+
+            if (settingsNameInputField != null && nameInputField != null)
+            {
+                settingsNameInputField.text = nameInputField.text;
+            }
+
+            if (settingsServerInputField != null && serverUrlInputField != null)
+            {
+                settingsServerInputField.text = serverUrlInputField.text;
+            }
+        }
+
+        private void RefreshFullscreenLabel(bool isFullscreen)
+        {
+            if (fullscreenToggleText != null)
+            {
+                fullscreenToggleText.text = isFullscreen
+                    ? L("TOÀN MÀN HÌNH", "FULLSCREEN")
+                    : L("CỬA SỔ", "WINDOWED");
+            }
+        }
+
+        private void RefreshLanguageButtonLabel()
+        {
+            if (languageToggleText != null)
+            {
+                languageToggleText.text = GameLocalization.IsEnglish ? "ENGLISH" : "TIẾNG VIỆT";
+            }
+        }
+
+        private void CancelSettingsAndReturn()
+        {
+            if (backdropAudio != null)
+            {
+                AudioListener.volume = backdropAudio.SavedVolume;
+            }
+            if (GameLocalization.CurrentLanguage != languageBeforeSettings)
+            {
+                GameLocalization.SetLanguage(languageBeforeSettings);
+            }
+            ShowMainMenuView();
+        }
+
+        private void ApplyAndCloseSettings()
+        {
+            if (backdropAudio != null)
+            {
+                backdropAudio.SetMasterVolume(pendingVolume);
+                backdropAudio.SetFullscreen(pendingFullscreen);
+            }
+
+            if (settingsNameInputField != null && !string.IsNullOrWhiteSpace(settingsNameInputField.text))
+            {
+                string trimmed = settingsNameInputField.text.Trim();
+                SaveDisplayName(trimmed);
+                if (nameInputField != null) nameInputField.text = trimmed;
+            }
+
+            if (settingsServerInputField != null && !string.IsNullOrWhiteSpace(settingsServerInputField.text))
+            {
+                string url = settingsServerInputField.text.Trim();
+                if (serverUrlInputField != null) serverUrlInputField.text = url;
+                if (roomManager != null) roomManager.BackendUrl = url;
+                UpdateServerSummaryText();
+            }
+
+            ShowMainMenuView();
+        }
+
+        private void BuildSoloSetupPanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
+        {
+            soloSetupPanel = CreateModalCard("SoloSetupModalPanel", transform, 800f, cardSurface, borderCyan);
+            ConfigureVerticalGroup(soloSetupPanel, new RectOffset(28, 28, 24, 24), 12f);
+
+            GameObject hdr = CreateVerticalBlock("SoloHeader", soloSetupPanel.transform, 4f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  NHIỆM VỤ ĐỘC LẬP", "USS AETHELWULF  //  SOLO DEPLOYMENT"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("CHUẨN BỊ XUẤT KÍCH (CHƠI ĐƠN)", "SOLO MISSION SETUP"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+
+            // Role / Skin selector card
+            GameObject roleBox = CreateSubCard("SoloRoleBox", soloSetupPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
+            CreateLabel(roleBox.transform, L("1. CHỌN NHÂN VẬT", "1. SELECT CHARACTER"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+
+            GameObject roleRow = new GameObject("RoleChipsRow", typeof(RectTransform), typeof(LayoutElement));
+            roleRow.transform.SetParent(roleBox.transform, false);
+            roleRow.GetComponent<LayoutElement>().minHeight = 38f;
+            roleRow.GetComponent<LayoutElement>().preferredHeight = 38f;
+            HorizontalLayoutGroup rLayout = roleRow.AddComponent<HorizontalLayoutGroup>();
+            rLayout.spacing = 8f;
+            rLayout.childControlWidth = true;
+            rLayout.childControlHeight = true;
+            rLayout.childForceExpandWidth = true;
+
+            soloRoleButtons.Clear();
+            AddSoloRoleOption(roleRow.transform, L("Ngẫu nhiên", "Random"), null);
+            AddSoloRoleOption(roleRow.transform, L("Kỹ Sư", "Engineer"), SurvivorRole.Engineer);
+            AddSoloRoleOption(roleRow.transform, L("Điều Khiển Drone", "Drone Operator"), SurvivorRole.DroneOperator);
+            AddSoloRoleOption(roleRow.transform, L("Hậu Cần (EMP)", "Logistics (EMP)"), SurvivorRole.Logistics);
+
+            soloRoleDescText = CreateLabel(roleBox.transform, string.Empty, 0f, textMuted, 12.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+
+            // Difficulty selector card
+            GameObject diffBox = CreateSubCard("SoloDiffBox", soloSetupPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
+            CreateLabel(diffBox.transform, L("2. ĐỘ KHÓ AI THE SHADE", "2. THE SHADE AI DIFFICULTY"), 0f, accentCyan, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+
+            GameObject diffRow = new GameObject("DiffChipsRow", typeof(RectTransform), typeof(LayoutElement));
+            diffRow.transform.SetParent(diffBox.transform, false);
+            diffRow.GetComponent<LayoutElement>().minHeight = 38f;
+            diffRow.GetComponent<LayoutElement>().preferredHeight = 38f;
+            HorizontalLayoutGroup dLayout = diffRow.AddComponent<HorizontalLayoutGroup>();
+            dLayout.spacing = 8f;
+            dLayout.childControlWidth = true;
+            dLayout.childControlHeight = true;
+            dLayout.childForceExpandWidth = true;
+
+            soloDiffButtons.Clear();
+            AddSoloDifficultyOption(diffRow.transform, L("Dễ", "Easy"), SoloDifficulty.Easy);
+            AddSoloDifficultyOption(diffRow.transform, L("Trung bình", "Normal"), SoloDifficulty.Normal);
+            AddSoloDifficultyOption(diffRow.transform, L("Khó", "Hard"), SoloDifficulty.Hard);
+
+            soloDiffDescText = CreateLabel(diffBox.transform, string.Empty, 0f, textMuted, 12.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+
+            GameObject actions = new GameObject("SoloActionsRow", typeof(RectTransform), typeof(LayoutElement));
+            actions.transform.SetParent(soloSetupPanel.transform, false);
+            actions.GetComponent<LayoutElement>().minHeight = 44f;
+            actions.GetComponent<LayoutElement>().preferredHeight = 44f;
+            HorizontalLayoutGroup aLayout = actions.AddComponent<HorizontalLayoutGroup>();
+            aLayout.spacing = 12f;
+            aLayout.childControlWidth = true;
+            aLayout.childControlHeight = true;
+            aLayout.childForceExpandWidth = true;
+
+            Button backBtn = CreateStyledButton(actions.transform, L("← QUAY LẠI", "← BACK"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 44f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            backBtn.onClick.AddListener(ShowMainMenuView);
+
+            Button launchBtn = CreateStyledButton(actions.transform, L("BẮT ĐẦU NHIỆM VỤ", "LAUNCH MISSION"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 44f, 15.5f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            launchBtn.onClick.AddListener(OnConfirmSoloLaunchClicked);
+
+            RefreshSoloSetupSelectionVisuals();
+        }
+
+        private void AddSoloRoleOption(Transform parent, string label, SurvivorRole? role)
+        {
+            Button btn = CreateStyledButton(parent, label, new Color(0.06f, 0.08f, 0.12f, 1f), 0f, 38f, 13.5f);
+            Image bg = btn.GetComponent<Image>();
+            soloRoleButtons.Add((btn, bg, role));
+            btn.onClick.AddListener(() =>
+            {
+                selectedSoloRole = role;
+                SaveSoloPreferences();
+                RefreshSoloSetupSelectionVisuals();
+            });
+        }
+
+        private void AddSoloDifficultyOption(Transform parent, string label, SoloDifficulty difficulty)
+        {
+            Button btn = CreateStyledButton(parent, label, new Color(0.06f, 0.08f, 0.12f, 1f), 0f, 38f, 13.5f);
+            Image bg = btn.GetComponent<Image>();
+            soloDiffButtons.Add((btn, bg, difficulty));
+            btn.onClick.AddListener(() =>
+            {
+                selectedSoloDifficulty = difficulty;
+                SaveSoloPreferences();
+                RefreshSoloSetupSelectionVisuals();
+            });
+        }
+
+        private void RefreshSoloSetupSelectionVisuals()
+        {
+            Color activeCol = new Color(0.52f, 0.09f, 0.11f, 1f);
+            Color idleCol = new Color(0.06f, 0.08f, 0.12f, 1f);
+
+            for (int i = 0; i < soloRoleButtons.Count; i++)
+            {
+                var item = soloRoleButtons[i];
+                bool selected = item.role == selectedSoloRole;
+                ApplyButtonTint(item.btn, item.bg, selected ? activeCol : idleCol);
+                AddOutline(item.btn.gameObject, selected ? new Color(0.96f, 0.30f, 0.32f, 0.95f) : new Color(0.32f, 0.38f, 0.46f, 0.40f), selected ? 1.5f : 1f);
+            }
+
+            if (soloRoleDescText != null)
+            {
+                soloRoleDescText.text = selectedSoloRole switch
+                {
+                    SurvivorRole.Engineer => L("Kỹ Sư — Chơi đơn mở khóa mọi kỹ năng: Sửa +40%, Drone, EMP [Q] • 140 Thể lực (+40).", "Engineer — Solo unlocks all abilities: +40% Repair, Drone, EMP [Q] • 140 Stamina (+40 bonus)."),
+                    SurvivorRole.DroneOperator => L("Điều Khiển Drone — Chơi đơn mở khóa mọi kỹ năng: Sửa +40%, Drone, EMP [Q] • 100 Thể lực.", "Drone Operator — Solo unlocks all abilities: +40% Repair, Drone, EMP [Q] • 100 Stamina."),
+                    SurvivorRole.Logistics => L("Hậu Cần — Chơi đơn mở khóa mọi kỹ năng: Sửa +40%, Drone, EMP [Q] • 100 Thể lực.", "Logistics — Solo unlocks all abilities: +40% Repair, Drone, EMP [Q] • 100 Stamina."),
+                    _ => L("Ngẫu nhiên — Chơi đơn mở khóa mọi kỹ năng: Sửa +40%, Drone, EMP [Q] (Kỹ Sư có 140 Thể lực).", "Random — Solo unlocks all abilities: +40% Repair, Drone, EMP [Q] (Engineer has 140 Stamina).")
+                };
+            }
+
+            for (int i = 0; i < soloDiffButtons.Count; i++)
+            {
+                var item = soloDiffButtons[i];
+                bool selected = item.diff == selectedSoloDifficulty;
+                Color diffActive = item.diff == SoloDifficulty.Hard
+                    ? new Color(0.62f, 0.09f, 0.11f, 1f)
+                    : (item.diff == SoloDifficulty.Easy ? new Color(0.12f, 0.36f, 0.26f, 1f) : new Color(0.46f, 0.24f, 0.08f, 1f));
+                ApplyButtonTint(item.btn, item.bg, selected ? diffActive : idleCol);
+                AddOutline(item.btn.gameObject, selected ? new Color(0.96f, 0.84f, 0.84f, 0.90f) : new Color(0.32f, 0.38f, 0.46f, 0.40f), selected ? 1.5f : 1f);
+            }
+
+            if (soloDiffDescText != null)
+            {
+                soloDiffDescText.text = selectedSoloDifficulty switch
+                {
+                    SoloDifficulty.Easy => L("Dễ: The Shade di chuyển chậm hơn, tầm nhìn hẹp hơn & hồi chiêu lâu hơn.", "Easy: The Shade moves slower, has shorter sight range & longer cooldowns."),
+                    SoloDifficulty.Hard => L("Khó: The Shade săn đuổi nhanh hơn, sát thương cao & tung kỹ năng liên tục.", "Hard: The Shade hunts faster, deals high damage & casts abilities aggressively."),
+                    _ => L("Trung bình: Nhịp độ cân bằng giữa sinh tồn, trinh sát và chạy thoát.", "Normal: Balanced pace between survival, recon and escape.")
+                };
+            }
+        }
+
+        private void OnConfirmSoloLaunchClicked()
+        {
+            SaveSoloPreferences();
+            GameManager.PreferredSoloRole = selectedSoloRole;
+            GameManager.SelectedSoloDifficulty = selectedSoloDifficulty;
+            OnPlaySoloClicked();
+        }
+
+        private void BuildQuitConfirmPanel(Color cardSurface, Color subCardSurface, Color borderAlert, Color borderSubtle, Color accentHeader, Color textPrimary, Color textMuted)
+        {
+            quitConfirmPanel = CreateModalCard("QuitConfirmModalPanel", transform, 560f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(quitConfirmPanel, new RectOffset(28, 28, 24, 24), 14f);
+
+            GameObject hdr = CreateVerticalBlock("QuitHeader", quitConfirmPanel.transform, 4f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  //  XÁC NHẬN NGẮT KẾT NỐI", "USS AETHELWULF  //  CONFIRM DISCONNECT"), 0f, accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("RỜI KHỎI TÀU?", "ABANDON SHIP?"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+
+            GameObject infoBox = CreateSubCard("QuitInfoBox", quitConfirmPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 4f);
+            CreateLabel(infoBox.transform, L("Kết nối với trạm chỉ huy sẽ bị ngắt và trò chơi sẽ đóng lại.", "The command link will close and the game will exit."), 0f,
+                textMuted, 13.5f, FontStyles.Normal, TextAlignmentOptions.Center, 0f);
+
+            GameObject actions = new GameObject("QuitActionsRow", typeof(RectTransform), typeof(LayoutElement));
+            actions.transform.SetParent(quitConfirmPanel.transform, false);
+            actions.GetComponent<LayoutElement>().minHeight = 42f;
+            actions.GetComponent<LayoutElement>().preferredHeight = 42f;
+            HorizontalLayoutGroup aLayout = actions.AddComponent<HorizontalLayoutGroup>();
+            aLayout.spacing = 12f;
+            aLayout.childControlWidth = true;
+            aLayout.childControlHeight = true;
+            aLayout.childForceExpandWidth = true;
+
+            Button cancelBtn = CreateStyledButton(actions.transform, L("HỦY BỎ (ESC)", "CANCEL (ESC)"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 42f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            cancelBtn.onClick.AddListener(ShowMainMenuView);
+
+            Button confirmQuitBtn = CreateStyledButton(actions.transform, L("XÁC NHẬN THOÁT", "CONFIRM QUIT"),
+                new Color(0.62f, 0.09f, 0.11f, 1f), 0f, 42f, 14.5f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            confirmQuitBtn.onClick.AddListener(OnQuitGameClicked);
+        }
+
+        private const float ModalPanelScale = 1.72f;
+
+        private static GameObject CreateModalCard(string name, Transform parent, float width, Color bgColor, Color borderColor)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(ContentSizeFitter));
+            go.transform.SetParent(parent, false);
+
+            RectTransform rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(width, 0f);
+            rect.localScale = new Vector3(ModalPanelScale, ModalPanelScale, 1f);
+
+            go.GetComponent<Image>().color = bgColor;
+            AddOutline(go, borderColor, 1.5f);
+
+            ContentSizeFitter fitter = go.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            return go;
+        }
+
+        private static GameObject CreateSubCard(string name, Transform parent, Color bgColor, Color borderColor, RectOffset padding, float spacing)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<Image>().color = bgColor;
+            AddOutline(go, borderColor, 1f);
+            ConfigureVerticalGroup(go, padding, spacing);
+            return go;
+        }
+
+        private static GameObject CreateVerticalBlock(string name, Transform parent, float spacing)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            ConfigureVerticalGroup(go, new RectOffset(0, 0, 0, 0), spacing);
+            return go;
+        }
+
+        private static VerticalLayoutGroup ConfigureVerticalGroup(GameObject go, RectOffset padding, float spacing)
+        {
+            VerticalLayoutGroup layout = go.GetComponent<VerticalLayoutGroup>();
+            if (layout == null) layout = go.AddComponent<VerticalLayoutGroup>();
+            layout.padding = padding;
+            layout.spacing = spacing;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return layout;
+        }
+
+        private static void AddOutline(GameObject go, Color color, float thickness)
+        {
+            Outline outline = go.GetComponent<Outline>();
+            if (outline == null) outline = go.AddComponent<Outline>();
+            outline.effectColor = color;
+            outline.effectDistance = new Vector2(thickness, -thickness);
+        }
+
+        private static void SetFlexibleWidth(GameObject go, float flex)
+        {
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (le == null) le = go.AddComponent<LayoutElement>();
+            le.flexibleWidth = flex;
+        }
+
+        private static void ApplyButtonTint(Button btn, Image bg, Color bgColor)
+        {
+            bg.color = Color.white;
+            ColorBlock cb = btn.colors;
+            cb.normalColor = bgColor;
+            Color hoverTarget = bgColor.r > bgColor.b + 0.06f
+                ? new Color(0.94f, 0.24f, 0.26f, Mathf.Max(bgColor.a, 0.96f))
+                : new Color(0.24f, 0.72f, 0.94f, Mathf.Max(bgColor.a, 0.96f));
+            cb.highlightedColor = Color.Lerp(bgColor, hoverTarget, 0.30f);
+            cb.pressedColor = new Color(bgColor.r * 0.74f, bgColor.g * 0.74f, bgColor.b * 0.74f, bgColor.a);
+            cb.selectedColor = cb.highlightedColor;
+            cb.disabledColor = new Color(0.38f, 0.42f, 0.48f, 0.55f);
+            btn.colors = cb;
+        }
+
+        private void CreateDividerWithLabel(Transform parent, string labelText, Color textColor)
+        {
+            GameObject row = new GameObject("DividerRow", typeof(RectTransform), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+            LayoutElement rowLe = row.GetComponent<LayoutElement>();
+            rowLe.minHeight = 18f;
+            rowLe.preferredHeight = 18f;
+
+            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 10f;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+
+            CreateLineImage(row.transform);
+            TextMeshProUGUI lbl = CreateLabel(row.transform, labelText, 0f, textColor, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            LayoutElement lblLe = lbl.GetComponent<LayoutElement>();
+            lblLe.preferredWidth = -1f;
+            lblLe.minWidth = 10f;
+            CreateLineImage(row.transform);
+        }
+
+        private static void CreateLineImage(Transform parent)
+        {
+            GameObject line = new GameObject("Line", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            line.transform.SetParent(parent, false);
+            line.GetComponent<Image>().color = new Color(0.84f, 0.24f, 0.26f, 0.50f);
+            LayoutElement le = line.GetComponent<LayoutElement>();
+            le.flexibleWidth = 1f;
+            le.minHeight = 1f;
+            le.preferredHeight = 1f;
+        }
+
+        private TextMeshProUGUI CreateLabel(Transform parent, string text, float width, Color color, float size = 16f, FontStyles style = FontStyles.Normal, TextAlignmentOptions align = TextAlignmentOptions.MidlineLeft, float height = 22f)
+        {
+            GameObject go = new GameObject("Label", typeof(RectTransform), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (height > 0f)
+            {
+                le.minHeight = height;
+                le.preferredHeight = height;
+            }
+            else
+            {
+                le.minHeight = 0f;
+                le.preferredHeight = -1f;
+            }
+            if (width > 0f)
+            {
+                le.minWidth = width;
                 le.preferredWidth = width;
             }
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) tmp.font = runtimeUiFont;
             tmp.text = text;
             tmp.fontSize = size;
             tmp.fontStyle = style;
@@ -803,23 +4668,35 @@ namespace TheLastSignal.UI
             return tmp;
         }
 
-        private TMP_InputField CreateInputField(Transform parent, string placeholder, int charLimit)
+        private TMP_InputField CreateInputField(Transform parent, string placeholder, int charLimit, float height = 40f, bool isPassword = false)
         {
-            GameObject go = new GameObject("InputField", typeof(RectTransform), typeof(Image));
+            GameObject go = new GameObject("InputField", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(0, 38f);
-            go.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.08f);
+
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            le.minHeight = height;
+            le.preferredHeight = height;
+
+            go.GetComponent<Image>().color = new Color(0.018f, 0.022f, 0.032f, 1f);
+            AddOutline(go, new Color(0.45f, 0.52f, 0.62f, 0.52f), 1f);
 
             TMP_InputField input = go.AddComponent<TMP_InputField>();
             input.characterLimit = charLimit;
+            input.selectionColor = new Color(0.92f, 0.24f, 0.26f, 0.35f);
+            input.customCaretColor = true;
+            input.caretColor = new Color(0.94f, 0.30f, 0.32f, 1f);
+            if (isPassword)
+            {
+                input.contentType = TMP_InputField.ContentType.Password;
+            }
 
-            GameObject textArea = new GameObject("Text Area", typeof(RectTransform));
+            GameObject textArea = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D));
             textArea.transform.SetParent(go.transform, false);
             RectTransform taRect = textArea.GetComponent<RectTransform>();
             taRect.anchorMin = Vector2.zero;
             taRect.anchorMax = Vector2.one;
-            taRect.offsetMin = new Vector2(10f, 4f);
-            taRect.offsetMax = new Vector2(-10f, -4f);
+            taRect.offsetMin = new Vector2(12f, 4f);
+            taRect.offsetMax = new Vector2(-12f, -4f);
 
             GameObject textGo = new GameObject("Text", typeof(RectTransform));
             textGo.transform.SetParent(textArea.transform, false);
@@ -830,8 +4707,9 @@ namespace TheLastSignal.UI
             tRect.offsetMax = Vector2.zero;
 
             TextMeshProUGUI textComp = textGo.AddComponent<TextMeshProUGUI>();
-            textComp.fontSize = 16;
-            textComp.color = Color.white;
+            if (runtimeUiFont != null) textComp.font = runtimeUiFont;
+            textComp.fontSize = 15f;
+            textComp.color = new Color(0.92f, 0.96f, 1.0f, 1f);
             textComp.alignment = TextAlignmentOptions.MidlineLeft;
 
             GameObject placeholderGo = new GameObject("Placeholder", typeof(RectTransform));
@@ -843,57 +4721,59 @@ namespace TheLastSignal.UI
             pRect.offsetMax = Vector2.zero;
 
             TextMeshProUGUI placeholderComp = placeholderGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) placeholderComp.font = runtimeUiFont;
             placeholderComp.text = placeholder;
-            placeholderComp.fontSize = 16;
+            placeholderComp.fontSize = 15f;
             placeholderComp.fontStyle = FontStyles.Italic;
-            placeholderComp.color = new Color(0.6f, 0.6f, 0.6f, 0.5f);
+            placeholderComp.color = new Color(0.45f, 0.55f, 0.66f, 0.75f);
             placeholderComp.alignment = TextAlignmentOptions.MidlineLeft;
 
             input.textViewport = taRect;
             input.textComponent = textComp;
             input.placeholder = placeholderComp;
+            if (runtimeUiFont != null) input.fontAsset = runtimeUiFont;
 
             return input;
         }
 
-        private Button CreateStyledButton(Transform parent, string label, Color bgColor, float width = 0, float height = 40f, float fontSize = 15f)
+        private Button CreateStyledButton(Transform parent, string label, Color bgColor, float width = 0f, float height = 40f, float fontSize = 15f, MainMenuBackdropAudio.MenuSfxKind clickKind = MainMenuBackdropAudio.MenuSfxKind.Standard)
         {
-            GameObject go = new GameObject($"Btn_{label}", typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject go = new GameObject($"Btn_{label}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
 
-            if (width > 0)
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (height > 0f)
             {
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(width, height);
-                LayoutElement le = go.AddComponent<LayoutElement>();
-                le.preferredWidth = width;
+                le.minHeight = height;
                 le.preferredHeight = height;
             }
             else
             {
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0, height);
+                le.minHeight = 0f;
+                le.preferredHeight = -1f;
+            }
+            if (width > 0f)
+            {
+                le.minWidth = width;
+                le.preferredWidth = width;
             }
 
             Image img = go.GetComponent<Image>();
-            img.color = bgColor;
-
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
-
-            ColorBlock cb = btn.colors;
-            cb.highlightedColor = Color.Lerp(bgColor, Color.white, 0.2f);
-            cb.pressedColor = Color.Lerp(bgColor, Color.black, 0.2f);
-            cb.disabledColor = new Color(0.3f, 0.3f, 0.3f, 0.5f);
-            btn.colors = cb;
+            ApplyButtonTint(btn, img, bgColor);
+            backdropAudio?.AttachButtonSfx(btn, includeSelectSfx: false, clickKind);
 
             GameObject textGo = new GameObject("Text", typeof(RectTransform));
             textGo.transform.SetParent(go.transform, false);
             RectTransform tRect = textGo.GetComponent<RectTransform>();
             tRect.anchorMin = Vector2.zero;
             tRect.anchorMax = Vector2.one;
-            tRect.offsetMin = Vector2.zero;
-            tRect.offsetMax = Vector2.zero;
+            tRect.offsetMin = new Vector2(8f, 2f);
+            tRect.offsetMax = new Vector2(-8f, -2f);
 
             TextMeshProUGUI tmp = textGo.AddComponent<TextMeshProUGUI>();
+            if (runtimeUiFont != null) tmp.font = runtimeUiFont;
             tmp.text = label;
             tmp.fontSize = fontSize;
             tmp.fontStyle = FontStyles.Bold;

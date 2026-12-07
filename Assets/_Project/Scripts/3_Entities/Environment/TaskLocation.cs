@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core.Audio;
+using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.UI.Tasks;
@@ -56,31 +59,67 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private Color activeColor = Color.white;
         [SerializeField] private Color completedColor = new Color(0.3f, 1f, 0.5f, 0.8f);
 
+        private bool isActiveForMatch = true;
+        private bool hasStationRepair;
+        private GameObject worldIconObject;
+        private SpriteRenderer worldIconRenderer;
+        private Light2D worldIconLight;
+
+        private static Sprite cachedWrenchSprite;
+        private static Sprite cachedCheckSprite;
+
+        public static readonly List<TaskLocation> AllStations = new List<TaskLocation>();
+
         public string StationId => stationId;
         public string StationDisplayName => stationDisplayName;
         public TaskStationType StationType => stationType;
         public bool IsCompleted => isCompleted;
+        public bool IsActiveForMatch => isActiveForMatch;
+        public bool HasStationRepair => hasStationRepair;
+
+        public string LocalizedStationName => TheLastSignal.Core.GameLocalization.LocalizeStationName(stationDisplayName);
 
         public string InteractionPrompt
         {
             get
             {
-                if (isCompleted) return $"{stationDisplayName} (Finished)";
+                if (!isActiveForMatch) return string.Empty;
+                string localizedName = LocalizedStationName;
+                if (isCompleted) return TheLastSignal.Core.GameLocalization.Text($"{localizedName} (Đã hoàn thành)", $"{localizedName} (Completed)");
 
                 if (TryGetComponent(out StationRepair repair))
                 {
+                    if (PlayerController.Local != null && PlayerController.Local.IsMonster)
+                    {
+                        if (repair.CanMonsterSabotage(out float sabCd))
+                        {
+                            return TheLastSignal.Core.GameLocalization.Text(
+                                $"[E] Phá hoại {localizedName} (-1 bước)",
+                                $"[E] Sabotage {localizedName} (-1 step)");
+                        }
+                        if (repair.CompletedSteps > 0 && sabCd > 0.05f)
+                        {
+                            return TheLastSignal.Core.GameLocalization.Text(
+                                $"{localizedName} (Hồi phá hoại {sabCd:0}s)",
+                                $"{localizedName} (Sabotage CD {sabCd:0}s)");
+                        }
+                        return string.Empty;
+                    }
+
                     if (repair.IsLocked)
                     {
-                        return $"{stationDisplayName} (In use)";
+                        return TheLastSignal.Core.GameLocalization.Text($"{localizedName} (Đang có người sửa)", $"{localizedName} (In Use)");
                     }
 
                     int steps = repair.CompletedSteps;
                     if (steps > 0)
                     {
-                        return $"Repair {stationDisplayName} [Stage {steps}/5]";
+                        int targetSteps = repair.GetTargetStepsForPlayer(PlayerController.Local);
+                        return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {localizedName} [Bước {steps}/{targetSteps}]", $"[E] Repair {localizedName} [Step {steps}/{targetSteps}]");
                     }
+                    return TheLastSignal.Core.GameLocalization.Text($"[E] Sửa {localizedName}", $"[E] Repair {localizedName}");
                 }
-                return $"Interact with {stationDisplayName}";
+                return TheLastSignal.Core.GameLocalization.Text($"[E] Kiểm Tra {localizedName}", $"[E] Inspect {localizedName}");
             }
         }
 
@@ -88,7 +127,15 @@ namespace TheLastSignal.Entities.Environment
 
         public bool CanInteract(PlayerController player)
         {
-            if (isCompleted) return false;
+            if (!hasStationRepair || !isActiveForMatch || isCompleted || player == null) return false;
+
+            if (player.IsMonster)
+            {
+                if (player.TryGetComponent(out PlayerHealth monsterHealth) && !monsterHealth.IsAlive) return false;
+                return TryGetComponent(out StationRepair sabRepair) && sabRepair.CanMonsterSabotage(out _);
+            }
+
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive) return false;
             if (TryGetComponent(out StationRepair repair))
             {
                 if (repair.IsStationLockedByOther(player, out _))
@@ -99,13 +146,253 @@ namespace TheLastSignal.Entities.Environment
             return true;
         }
 
+        private void OnEnable()
+        {
+            if (!AllStations.Contains(this))
+            {
+                AllStations.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            AllStations.Remove(this);
+            if (pendingCloseCoroutine != null)
+            {
+                StopCoroutine(pendingCloseCoroutine);
+                pendingCloseCoroutine = null;
+            }
+        }
+
         private void Awake()
         {
+            hasStationRepair = GetComponent<StationRepair>() != null;
             if (markerRenderer == null)
             {
                 markerRenderer = GetComponentInChildren<SpriteRenderer>();
             }
             EnsureSubTasksPlaylist(forceReshuffle: true);
+            EnsureWorldRepairIcon();
+        }
+
+        private void Update()
+        {
+            UpdateWorldRepairIconVisual();
+        }
+
+        private void EnsureWorldRepairIcon()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer || !hasStationRepair || worldIconObject != null)
+            {
+                return;
+            }
+
+            worldIconObject = new GameObject("RepairObjectiveIcon");
+            worldIconObject.transform.SetParent(transform, false);
+            worldIconObject.transform.localPosition = new Vector3(0f, 0.72f, -0.05f);
+
+            worldIconRenderer = worldIconObject.AddComponent<SpriteRenderer>();
+            worldIconRenderer.sprite = GetWrenchIconSprite();
+            worldIconRenderer.sortingLayerName = SortingLayer.NameToID("OverheadUI") != 0 ? "OverheadUI" : "Characters";
+            worldIconRenderer.sortingOrder = 450;
+
+            worldIconLight = worldIconObject.AddComponent<Light2D>();
+            worldIconLight.lightType = Light2D.LightType.Point;
+            worldIconLight.color = new Color(1.0f, 0.72f, 0.12f, 1.0f);
+            worldIconLight.intensity = 0.55f;
+            worldIconLight.pointLightInnerRadius = 0.15f;
+            worldIconLight.pointLightOuterRadius = 1.65f;
+            worldIconLight.falloffIntensity = 0.75f;
+
+            UpdateWorldRepairIconVisual();
+        }
+
+        private void UpdateWorldRepairIconVisual()
+        {
+            if (worldIconObject == null || GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
+            {
+                return;
+            }
+
+            bool shouldShow = hasStationRepair && isActiveForMatch;
+            if (worldIconObject.activeSelf != shouldShow)
+            {
+                worldIconObject.SetActive(shouldShow);
+            }
+
+            if (!shouldShow) return;
+
+            if (isCompleted)
+            {
+                if (worldIconRenderer != null)
+                {
+                    worldIconRenderer.sprite = GetCheckIconSprite();
+                    worldIconRenderer.color = new Color(0.25f, 1.0f, 0.50f, 0.92f);
+                }
+                worldIconObject.transform.localPosition = new Vector3(0f, 0.64f, -0.05f);
+                worldIconObject.transform.localScale = Vector3.one * 0.90f;
+                if (worldIconLight != null)
+                {
+                    worldIconLight.color = new Color(0.20f, 1.0f, 0.45f, 1.0f);
+                    worldIconLight.intensity = 0.35f;
+                }
+            }
+            else
+            {
+                float bob = Mathf.Sin(Time.time * 3.4f) * 0.08f;
+                float pulse = 0.94f + 0.08f * Mathf.Sin(Time.time * 4.5f);
+                worldIconObject.transform.localPosition = new Vector3(0f, 0.72f + bob, -0.05f);
+                worldIconObject.transform.localScale = Vector3.one * pulse;
+
+                if (worldIconRenderer != null)
+                {
+                    worldIconRenderer.sprite = GetWrenchIconSprite();
+                    worldIconRenderer.color = Color.white;
+                }
+                if (worldIconLight != null)
+                {
+                    worldIconLight.color = new Color(1.0f, 0.72f, 0.12f, 1.0f);
+                    worldIconLight.intensity = 0.45f + 0.22f * Mathf.Sin(Time.time * 4.5f);
+                }
+            }
+        }
+
+        public static Sprite GetWrenchIconSprite()
+        {
+            if (cachedWrenchSprite != null) return cachedWrenchSprite;
+
+            const int size = 24;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+
+            Color clear = new Color(0, 0, 0, 0);
+            Color outline = new Color(0.10f, 0.08f, 0.02f, 0.95f);
+            Color badgeBg = new Color(0.12f, 0.14f, 0.18f, 0.92f);
+            Color amber = new Color(1.0f, 0.76f, 0.10f, 1.0f);
+            Color goldHighlight = new Color(1.0f, 0.95f, 0.65f, 1.0f);
+
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float manhattan = Mathf.Abs(x - half) + Mathf.Abs(y - half);
+                    if (manhattan <= 11.2f && manhattan >= 9.6f)
+                    {
+                        tex.SetPixel(x, y, amber);
+                    }
+                    else if (manhattan < 9.6f)
+                    {
+                        tex.SetPixel(x, y, badgeBg);
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, clear);
+                    }
+                }
+            }
+
+            // Crisp diagonal wrench glyph inside badge
+            string[] glyph = new string[]
+            {
+                "............",
+                ".......###..",
+                "......##.##.",
+                "......##....",
+                ".....####...",
+                "....###.....",
+                "...###......",
+                "..###.......",
+                ".###........",
+                ".##.........",
+                "..#.........",
+                "............"
+            };
+            int offset = (size - 12) / 2;
+            for (int row = 0; row < 12; row++)
+            {
+                string line = glyph[11 - row];
+                for (int col = 0; col < 12; col++)
+                {
+                    if (line[col] == '#')
+                    {
+                        int px = offset + col;
+                        int py = offset + row;
+                        tex.SetPixel(px, py, (row >= 8) ? goldHighlight : amber);
+                        if (px > 0 && tex.GetPixel(px - 1, py).a < 0.99f) tex.SetPixel(px - 1, py, outline);
+                    }
+                }
+            }
+
+            tex.Apply();
+            cachedWrenchSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 28f);
+            return cachedWrenchSprite;
+        }
+
+        public static Sprite GetCheckIconSprite()
+        {
+            if (cachedCheckSprite != null) return cachedCheckSprite;
+
+            const int size = 24;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+
+            Color clear = new Color(0, 0, 0, 0);
+            Color badgeBg = new Color(0.06f, 0.16f, 0.10f, 0.92f);
+            Color green = new Color(0.18f, 0.92f, 0.45f, 1.0f);
+
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x, y), new Vector2(half, half));
+                    if (dist <= 11f && dist >= 9.2f)
+                    {
+                        tex.SetPixel(x, y, green);
+                    }
+                    else if (dist < 9.2f)
+                    {
+                        tex.SetPixel(x, y, badgeBg);
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, clear);
+                    }
+                }
+            }
+
+            string[] glyph = new string[]
+            {
+                "............",
+                "..........#.",
+                ".........##.",
+                "........##..",
+                ".......##...",
+                ".#....##....",
+                ".##..##.....",
+                "..####......",
+                "...##.......",
+                "............",
+                "............",
+                "............"
+            };
+            int offset = (size - 12) / 2;
+            for (int row = 0; row < 12; row++)
+            {
+                string line = glyph[11 - row];
+                for (int col = 0; col < 12; col++)
+                {
+                    if (line[col] == '#')
+                    {
+                        tex.SetPixel(offset + col, offset + row, green);
+                    }
+                }
+            }
+
+            tex.Apply();
+            cachedCheckSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 28f);
+            return cachedCheckSprite;
         }
 
         public void Initialize(string id, string displayName, TaskStationType type)
@@ -118,9 +405,36 @@ namespace TheLastSignal.Entities.Environment
         }
 
         /// <summary>
-        /// Generates a deterministic non-repeating sequence of 5 minigames for this station.
+        /// Applies per-match active state (selected among random active stations) and reshuffles minigames cleanly.
         /// </summary>
-        private void EnsureSubTasksPlaylist(bool forceReshuffle = false)
+        public void ApplyMatchConfiguration(bool active, int randomSeed)
+        {
+            isActiveForMatch = active;
+            if (markerRenderer == null)
+            {
+                markerRenderer = GetComponentInChildren<SpriteRenderer>();
+            }
+
+            if (markerRenderer != null)
+            {
+                markerRenderer.enabled = active;
+                if (active)
+                {
+                    markerRenderer.color = isCompleted ? completedColor : activeColor;
+                }
+            }
+
+            if (active && randomSeed != 0)
+            {
+                EnsureSubTasksPlaylist(forceReshuffle: true, customSeed: randomSeed);
+            }
+        }
+
+        /// <summary>
+        /// Generates a randomized non-repeating sequence across all 8 minigames for this station.
+        /// Uses the provided match seed (for multiplayer sync) or a fresh true random seed per session.
+        /// </summary>
+        private void EnsureSubTasksPlaylist(bool forceReshuffle = false, int? customSeed = null)
         {
             if (!forceReshuffle && subTasksPlaylist != null && subTasksPlaylist.Count >= 8) return;
 
@@ -136,27 +450,15 @@ namespace TheLastSignal.Entities.Environment
                 TaskMinigameType.CipherRingAlignment
             };
 
-            // Deterministic stable shuffle based on stationId polynomial hash
-            int seed = GetStableHash(!string.IsNullOrEmpty(stationId) ? stationId : stationDisplayName);
+            int seed = (customSeed.HasValue && customSeed.Value != 0)
+                ? customSeed.Value
+                : unchecked(System.Environment.TickCount ^ Guid.NewGuid().GetHashCode());
+
             System.Random rng = new System.Random(seed);
             for (int i = 0; i < subTasksPlaylist.Count; i++)
             {
                 int r = rng.Next(i, subTasksPlaylist.Count);
                 (subTasksPlaylist[i], subTasksPlaylist[r]) = (subTasksPlaylist[r], subTasksPlaylist[i]);
-            }
-        }
-
-        private static int GetStableHash(string str)
-        {
-            if (string.IsNullOrEmpty(str)) return 42;
-            unchecked
-            {
-                int hash = 17;
-                for (int i = 0; i < str.Length; i++)
-                {
-                    hash = hash * 31 + str[i];
-                }
-                return Mathf.Abs(hash);
             }
         }
 
@@ -169,19 +471,31 @@ namespace TheLastSignal.Entities.Environment
 
             if (!CanInteract(player)) return;
 
+            if (player.IsMonster)
+            {
+                if (TryGetComponent(out StationRepair sabRepair))
+                {
+                    sabRepair.RequestMonsterSabotage(player);
+                }
+                return;
+            }
+
             Debug.Log($"<color=yellow>[TaskLocation]</color> Player interacted with {stationDisplayName} ({stationId} - {stationType})!");
 
             if (TryGetComponent(out StationRepair repair))
             {
+                BindLockDeniedHandler(repair);
                 if (!repair.TryClaimRepairLock(player, out string lockReason))
                 {
                     Debug.LogWarning($"<color=orange>[TaskLocation]</color> Cannot interact: {lockReason}");
+                    GameAudioDirector.PlayStationInteract(false);
                     return;
                 }
             }
 
             if (useMinigame && !isCompleted)
             {
+                GameAudioDirector.PlayStationInteract(true);
                 OpenCurrentSubTask(player);
                 return;
             }
@@ -233,55 +547,219 @@ namespace TheLastSignal.Entities.Environment
             return subTasksPlaylist[currentStep % subTasksPlaylist.Count];
         }
 
+        private PlayerController monitoredPlayer;
+        private PlayerHealth monitoredHealth;
+        private MonoBehaviour activeOpenMinigameUI;
+        private StationRepair subscribedRepairLock;
+
+        private void BindLockDeniedHandler(StationRepair repair)
+        {
+            if (subscribedRepairLock == repair) return;
+            UnbindLockDeniedHandler();
+            subscribedRepairLock = repair;
+            if (subscribedRepairLock != null)
+            {
+                subscribedRepairLock.OnLockDenied += HandleRepairLockDenied;
+            }
+        }
+
+        private void UnbindLockDeniedHandler()
+        {
+            if (subscribedRepairLock != null)
+            {
+                subscribedRepairLock.OnLockDenied -= HandleRepairLockDenied;
+                subscribedRepairLock = null;
+            }
+        }
+
+        private void HandleRepairLockDenied(string reason)
+        {
+            PlayerController operatorPlayer = monitoredPlayer;
+            MonoBehaviour uiToClose = activeOpenMinigameUI;
+            StopLifeStateMonitor();
+
+            if (uiToClose != null)
+            {
+                CloseMinigame(uiToClose);
+            }
+            if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen)
+            {
+                TaskIntermissionUI.Instance.TriggerExit();
+            }
+            if (operatorPlayer != null && (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying))
+            {
+                operatorPlayer.SetControlEnabled(true);
+            }
+            TheLastSignal.Core.Audio.GameAudioDirector.PlayStationInteract(false);
+            string toast = reason switch
+            {
+                "unavailable" => TheLastSignal.Core.GameLocalization.Text("Trạm này hiện không khả dụng!", "Station is unavailable."),
+                "out_of_range" => TheLastSignal.Core.GameLocalization.Text("Bạn đứng quá xa hoặc không thể sửa trạm lúc này!", "Too far away or unable to repair right now."),
+                _ => TheLastSignal.Core.GameLocalization.Text("Trạm đang có người khác sửa!", "Station is currently occupied!")
+            };
+            TheLastSignal.UI.HUDManager.ShowToast(toast, new Color(1f, 0.55f, 0.2f, 1f), 2.5f);
+        }
+
         /// <summary>
-        /// Opens the appropriate minigame for the current sub-task.
+        /// Opens the appropriate minigame for the current sub-task and monitors the Survivor's health
+        /// so the minigame automatically closes and releases locks if the Survivor becomes Downed/Dead.
         /// </summary>
         public void OpenCurrentSubTask(PlayerController player)
         {
+            if (player == null || player.IsMonster) return;
+            if (player.TryGetComponent(out PlayerHealth h) && !h.IsAlive) return;
+
             TaskMinigameType activeType = GetCurrentSubTaskType();
+            MonoBehaviour openedUI = null;
 
             switch (activeType)
             {
                 case TaskMinigameType.TimingCalibration:
                     var calibUI = CalibrationTaskUI.Instance ?? CalibrationTaskUI.GetOrCreateInstance();
                     calibUI?.Open(player, this);
+                    openedUI = calibUI;
                     break;
 
                 case TaskMinigameType.WaveformTuning:
                     var waveUI = WaveformTaskUI.Instance ?? WaveformTaskUI.GetOrCreateInstance();
                     waveUI?.Open(player, this);
+                    openedUI = waveUI;
                     break;
 
                 case TaskMinigameType.MemorySequence:
                     var memUI = MemoryTaskUI.Instance ?? MemoryTaskUI.GetOrCreateInstance();
                     memUI?.Open(player, this);
+                    openedUI = memUI;
                     break;
 
                 case TaskMinigameType.ValveBalancing:
                     var valveUI = ValveTaskUI.Instance ?? ValveTaskUI.GetOrCreateInstance();
                     valveUI?.Open(player, this);
+                    openedUI = valveUI;
                     break;
 
                 case TaskMinigameType.PowerGridRouting:
-                    var gridUI = PowerGridTaskUI.Instance ?? PowerGridTaskUI.GetOrCreateInstance();
+                    var gridUI = PowerGridTaskUI.GetOrCreateInstance();
                     gridUI?.Open(player, this);
+                    openedUI = gridUI;
                     break;
 
                 case TaskMinigameType.IsotopeDecryption:
-                    var isoUI = IsotopeTaskUI.Instance ?? IsotopeTaskUI.GetOrCreateInstance();
+                    var isoUI = IsotopeTaskUI.GetOrCreateInstance();
                     isoUI?.Open(player, this);
+                    openedUI = isoUI;
                     break;
 
                 case TaskMinigameType.CipherRingAlignment:
-                    var cipherUI = CipherRingTaskUI.Instance ?? CipherRingTaskUI.GetOrCreateInstance();
+                    var cipherUI = CipherRingTaskUI.GetOrCreateInstance();
                     cipherUI?.Open(player, this);
+                    openedUI = cipherUI;
                     break;
 
                 case TaskMinigameType.WireBridging:
                 default:
                     var wireUI = WireTaskUI.Instance ?? WireTaskUI.GetOrCreateInstance();
                     wireUI?.Open(player, this);
+                    openedUI = wireUI;
                     break;
+            }
+
+            StartLifeStateMonitor(player, openedUI);
+        }
+
+        private void StartLifeStateMonitor(PlayerController player, MonoBehaviour minigameUI)
+        {
+            StopLifeStateMonitor();
+            monitoredPlayer = player;
+            activeOpenMinigameUI = minigameUI;
+
+            if (player != null && player.TryGetComponent(out PlayerHealth health))
+            {
+                monitoredHealth = health;
+                monitoredHealth.OnLifeStateChanged += HandleOperatorLifeStateChanged;
+            }
+        }
+
+        private void StopLifeStateMonitor()
+        {
+            if (monitoredHealth != null)
+            {
+                monitoredHealth.OnLifeStateChanged -= HandleOperatorLifeStateChanged;
+                monitoredHealth = null;
+            }
+            monitoredPlayer = null;
+            activeOpenMinigameUI = null;
+        }
+
+        public void NotifyMinigameClosed()
+        {
+            StopLifeStateMonitor();
+            if (TryGetComponent(out StationRepair repair))
+            {
+                repair.CancelPendingClientStepCallback();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            UnbindLockDeniedHandler();
+            StopLifeStateMonitor();
+        }
+
+        private void HandleOperatorLifeStateChanged(PlayerLifeState newState)
+        {
+            if (newState == PlayerLifeState.Alive) return;
+
+            // Survivor was struck Downed or Dead while repairing — immediately close UI and release station lock
+            PlayerController operatorPlayer = monitoredPlayer;
+            MonoBehaviour uiToClose = activeOpenMinigameUI;
+            StopLifeStateMonitor();
+
+            if (uiToClose != null)
+            {
+                CloseMinigame(uiToClose);
+            }
+
+            if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen)
+            {
+                TaskIntermissionUI.Instance.TriggerExit();
+            }
+
+            if (TryGetComponent(out StationRepair repair) && operatorPlayer != null)
+            {
+                repair.ReleaseRepairLock(operatorPlayer);
+            }
+
+            bool canRestoreControl = newState == PlayerLifeState.Downed &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                !TheLastSignal.Entities.Drone.DroneController.IsLocalOperatorFlying;
+
+            if (operatorPlayer != null && canRestoreControl)
+            {
+                operatorPlayer.SetControlEnabled(true);
+            }
+
+            Debug.Log($"<color=orange>[TaskLocation]</color> Force-closed repair session on '{stationDisplayName}' because operator became {newState}.");
+        }
+
+        private Coroutine pendingCloseCoroutine;
+
+        /// <summary>
+        /// Emits a localized (and networked in multiplayer) acoustic fault alert so The Shade
+        /// (AI or human player) hears the error and can pinpoint the station's location.
+        /// </summary>
+        public void ReportMinigameFault(PlayerController player, float hearingRadius = 24f)
+        {
+            if (TryGetComponent(out StationRepair repair))
+            {
+                repair.ReportMinigameFault(player, hearingRadius);
+            }
+            else
+            {
+                Vector2 faultPos = player != null ? (Vector2)player.transform.position : (Vector2)transform.position;
+                TheLastSignal.Systems.NoiseAlertSystem.EmitMinigameFault(faultPos, hearingRadius, stationDisplayName);
             }
         }
 
@@ -293,44 +771,87 @@ namespace TheLastSignal.Entities.Environment
         {
             if (TryGetComponent(out StationRepair repair))
             {
-                repair.AdvanceRepairStep(player, out bool isStationCompleted);
-
-                if (isStationCompleted)
+                repair.AdvanceRepairStepAsync(player, (accepted, currentSteps, isStationCompleted) =>
                 {
-                    SetCompleted(true);
-                    repair.ReleaseRepairLock(player);
-                    StartCoroutine(CloseMinigameRoutine(currentMinigameUI, 0.85f, player));
-                    return;
-                }
-
-                // Station requires more sub-tasks!
-                // Close current minigame UI
-                CloseMinigame(currentMinigameUI);
-
-                // Show Intermission screen
-                int current = repair.CompletedSteps;
-                int target = repair.GetTargetStepsForPlayer(player);
-                TaskMinigameType nextType = subTasksPlaylist[current % subTasksPlaylist.Count];
-                string nextName = GetMinigameDisplayName(nextType);
-
-                var intermission = TaskIntermissionUI.Instance ?? TaskIntermissionUI.GetOrCreateInstance();
-                if (intermission != null)
-                {
-                    intermission.ShowIntermission(player, this, current, target, nextName,
-                        onContinue: () =>
+                    if (!accepted)
+                    {
+                        StopLifeStateMonitor();
+                        repair.ReleaseRepairLock(player);
+                        CloseMinigame(currentMinigameUI);
+                        PlayerController target = player != null ? player : PlayerController.Local;
+                        if (target != null &&
+                            (!target.TryGetComponent(out PlayerHealth th) || th.IsAlive) &&
+                            (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying) &&
+                            !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                            !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
                         {
-                            OpenCurrentSubTask(player);
-                        },
-                        onExit: () =>
+                            target.SetControlEnabled(true);
+                        }
+                        return;
+                    }
+
+                    if (isStationCompleted)
+                    {
+                        StopLifeStateMonitor();
+                        SetCompleted(true);
+                        repair.ReleaseRepairLock(player);
+                        CloseMinigame(currentMinigameUI);
+
+                        PlayerController targetPlayer = player != null ? player : PlayerController.Local;
+                        if (targetPlayer != null &&
+                            (!targetPlayer.TryGetComponent(out PlayerHealth th2) || th2.IsAlive) &&
+                            (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                            !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                            !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
                         {
-                            repair.ReleaseRepairLock(player);
-                        });
-                }
-                else
-                {
-                    // Fallback if intermission UI not in scene: proceed directly
-                    OpenCurrentSubTask(player);
-                }
+                            targetPlayer.SetControlEnabled(true);
+                        }
+                        return;
+                    }
+
+                    // Abort async intermission if player cancelled, wandered away, paused, died, or match ended during RTT
+                    if (player == null ||
+                        (player.TryGetComponent(out PlayerHealth opHealth) && !opHealth.IsAlive) ||
+                        (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying) ||
+                        TheLastSignal.UI.PauseMenuUI.IsPaused ||
+                        TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible ||
+                        Vector2.Distance(player.transform.position, transform.position) > 3.5f)
+                    {
+                        StopLifeStateMonitor();
+                        repair.ReleaseRepairLock(player);
+                        CloseMinigame(currentMinigameUI);
+                        return;
+                    }
+
+                    // Station requires more sub-tasks!
+                    CloseMinigame(currentMinigameUI);
+
+                    int current = Mathf.Max(currentSteps, repair.CompletedSteps);
+                    int targetQuota = repair.GetTargetStepsForPlayer(player);
+                    EnsureSubTasksPlaylist();
+                    TaskMinigameType nextType = subTasksPlaylist[current % subTasksPlaylist.Count];
+                    string nextName = GetMinigameDisplayName(nextType);
+
+                    var intermission = TaskIntermissionUI.Instance ?? TaskIntermissionUI.GetOrCreateInstance();
+                    if (intermission != null)
+                    {
+                        StartLifeStateMonitor(player, null);
+                        intermission.ShowIntermission(player, this, current, targetQuota, nextName,
+                            onContinue: () =>
+                            {
+                                OpenCurrentSubTask(player);
+                            },
+                            onExit: () =>
+                            {
+                                StopLifeStateMonitor();
+                                repair.ReleaseRepairLock(player);
+                            });
+                    }
+                    else
+                    {
+                        OpenCurrentSubTask(player);
+                    }
+                });
             }
             else
             {
@@ -355,38 +876,57 @@ namespace TheLastSignal.Entities.Environment
             else if (minigameUI is CipherRingTaskUI cipher) cipher.CloseMinigame();
         }
 
-        private IEnumerator CloseMinigameRoutine(MonoBehaviour minigameUI, float delay, PlayerController player)
-        {
-            yield return new WaitForSeconds(delay);
-            CloseMinigame(minigameUI);
-            if (player != null)
-            {
-                player.SetControlEnabled(true);
-            }
-        }
-
         public string GetMinigameDisplayName(TaskMinigameType type)
         {
             switch (type)
             {
-                case TaskMinigameType.WireBridging: return "ELECTRICAL WIRE BRIDGING";
-                case TaskMinigameType.ValveBalancing: return "PRESSURE VALVE BALANCING";
-                case TaskMinigameType.MemorySequence: return "REACTOR MEMORY CORE KEYPAD";
-                case TaskMinigameType.WaveformTuning: return "RADIO WAVEFORM SYNCHRONIZER";
-                case TaskMinigameType.TimingCalibration: return "POWER SURGE PULSE CALIBRATION";
-                case TaskMinigameType.PowerGridRouting: return "HIGH-VOLTAGE POWER GRID ROUTING";
-                case TaskMinigameType.IsotopeDecryption: return "REACTOR ISOTOPE DECRYPTION";
-                case TaskMinigameType.CipherRingAlignment: return "CONCENTRIC CIPHER RING ALIGNMENT";
-                default: return "SYSTEM MAINTENANCE";
+                case TaskMinigameType.WireBridging:
+                    return TheLastSignal.Core.GameLocalization.Text("ĐẤU NỐI MẠCH ĐIỆN", "WIRE BRIDGING");
+                case TaskMinigameType.ValveBalancing:
+                    return TheLastSignal.Core.GameLocalization.Text("ĐIỀU CHỈNH ÁP SUẤT VAN", "PRESSURE REGULATOR");
+                case TaskMinigameType.MemorySequence:
+                    return TheLastSignal.Core.GameLocalization.Text("GHI NHỚ MÃ LÒ PHẢN ỨNG", "REACTOR MEMORY CORE");
+                case TaskMinigameType.WaveformTuning:
+                    return TheLastSignal.Core.GameLocalization.Text("ĐỒNG BỘ SÓNG RADIO", "RADIO WAVEFORM TUNING");
+                case TaskMinigameType.TimingCalibration:
+                    return TheLastSignal.Core.GameLocalization.Text("HIỆU CHUẨN XUNG ĐIỆN", "POWER PULSE CALIBRATION");
+                case TaskMinigameType.PowerGridRouting:
+                    return TheLastSignal.Core.GameLocalization.Text("ĐỊNH TUYẾN LƯỚI ĐIỆN", "POWER GRID ROUTING");
+                case TaskMinigameType.IsotopeDecryption:
+                    return TheLastSignal.Core.GameLocalization.Text("GIẢI MÃ ĐỒNG VỊ LÒ PHẢN ỨNG", "REACTOR ISOTOPE DECRYPTION");
+                case TaskMinigameType.CipherRingAlignment:
+                    return TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ", "CIPHER RING ALIGNMENT");
+                default:
+                    return TheLastSignal.Core.GameLocalization.Text("BẢO TRÌ HỆ THỐNG", "SYSTEM MAINTENANCE");
             }
         }
 
         public void SetCompleted(bool completed)
         {
+            bool wasCompleted = isCompleted;
             isCompleted = completed;
             if (markerRenderer != null)
             {
+                markerRenderer.enabled = isActiveForMatch;
                 markerRenderer.color = completed ? completedColor : activeColor;
+            }
+            if (completed && !wasCompleted)
+            {
+                GameAudioDirector.PlayStationRestored(transform.position);
+            }
+        }
+
+        public void ResetTask()
+        {
+            if (pendingCloseCoroutine != null)
+            {
+                StopCoroutine(pendingCloseCoroutine);
+                pendingCloseCoroutine = null;
+            }
+            SetCompleted(false);
+            if (TryGetComponent(out StationRepair repair))
+            {
+                repair.ResetRepairState();
             }
         }
 

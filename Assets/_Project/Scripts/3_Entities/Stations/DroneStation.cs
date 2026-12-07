@@ -19,7 +19,7 @@ namespace TheLastSignal.Entities.Stations
     {
         [Header("Clearance & Prompt Settings")]
         [SerializeField] private string authorizedPrompt = "<color=#00FFCC>[E]</color> Pilot Recon Drone";
-        [SerializeField] private string restrictedPrompt = "<color=#FF4444>[RESTRICTED]</color> Drone Operator Clearance Required";
+        [SerializeField] private string restrictedPrompt = "<color=#FF4444>[RESTRICTED]</color> Requires Drone Operator role";
         [SerializeField] private bool bypassRoleCheckInEditor = false;
 
         [Header("Drone Binding")]
@@ -39,21 +39,15 @@ namespace TheLastSignal.Entities.Stations
         private Coroutine alertFlashRoutine;
         private Coroutine terminalPulseRoutine;
         private bool hasInitialDockAligned = false;
+        private float lastDeniedSfxTime = -10f;
 
         private void Awake()
         {
             promptMessage = authorizedPrompt;
 
-            if (audioSource == null)
-            {
-                audioSource = GetComponent<AudioSource>();
-                if (audioSource == null)
-                {
-                    audioSource = gameObject.AddComponent<AudioSource>();
-                    audioSource.playOnAwake = false;
-                    audioSource.spatialBlend = 0.5f;
-                }
-            }
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
+            if (audioSource == null) audioSource = gameObject.AddComponent<AudioSource>();
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(audioSource, 2.0f, 16.0f);
 
             FindOrCreateConsoleLight();
             FindOrCreateDockStation();
@@ -136,6 +130,7 @@ namespace TheLastSignal.Entities.Stations
             {
                 GameObject dockGo = new GameObject("Prop_Drone_Dock_Station");
                 dockGo.transform.position = (Vector2)transform.position + dockPositionOffset;
+                dockGo.transform.localScale = new Vector3(0.75f, 0.75f, 1f); // Reduced by 1/4 (0.75x)
                 if (transform.parent != null) dockGo.transform.SetParent(transform.parent, true);
 
                 dockStation = dockGo.AddComponent<DroneDockStation>();
@@ -158,6 +153,7 @@ namespace TheLastSignal.Entities.Stations
 
                 GameObject droneGo = new GameObject("ReconDrone_Spectre");
                 droneGo.transform.position = initialSpawnPos;
+                droneGo.transform.localScale = new Vector3(0.75f, 0.75f, 1f); // Reduced by 1/4 (0.75x)
                 droneController = droneGo.AddComponent<DroneController>();
                 droneGo.AddComponent<DroneView>();
             }
@@ -170,34 +166,83 @@ namespace TheLastSignal.Entities.Stations
 
             if (localPlayer != null && localPlayer.TryGetComponent(out PlayerRole role))
             {
-                bool canUse = RoleAbilityValidator.CanUseDroneAbility(role.Role);
+                bool canUse = RoleAbilityValidator.CanUseDroneAbility(role.Role, allowSoloAllRoles: true);
 #if UNITY_EDITOR || DEBUG
                 if (bypassRoleCheckInEditor) canUse = true;
 #endif
                 if (canUse)
                 {
-                    return authorizedPrompt;
+                    if (droneController != null)
+                    {
+                        string batteryReadout = $"{droneController.CurrentBattery:0}/{droneController.MaxBattery:0}";
+                        if (droneController.IsJammed)
+                        {
+                            return GameLocalization.Text(
+                                $"<color=#FF4444>[NHIỄU TÍN HIỆU: {Mathf.CeilToInt(droneController.JamRemaining)}s]</color> Không thể kết nối Drone ({batteryReadout})",
+                                $"<color=#FF4444>[SIGNAL JAMMED: {Mathf.CeilToInt(droneController.JamRemaining)}s]</color> Drone Uplink Blocked ({batteryReadout})");
+                        }
+                        if (droneController.IsReturningToDock)
+                        {
+                            Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
+                            float dist = Vector2.Distance(droneController.transform.position, dockP);
+                            return GameLocalization.Text(
+                                $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m | Pin {batteryReadout})",
+                                $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m | Bat {batteryReadout})");
+                        }
+                        return GameLocalization.Text(
+                            $"<color=#00FFCC>[E]</color> Lái Drone Trinh Sát (Pin: {batteryReadout})",
+                            $"<color=#00FFCC>[E]</color> Pilot Recon Drone (Bat: {batteryReadout})");
+                    }
+                    return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
                 }
                 else
                 {
-                    string roleName = role.Data != null ? role.Data.displayName : role.Role.ToString();
+                    string roleName = GetLocalizedRoleName(role);
+                    string restricted = GameLocalization.Text(
+                        "<color=#FF4444>[KHÔNG ĐỦ QUYỀN]</color> Chỉ dành cho Điều Khiển Drone",
+                        "<color=#FF4444>[ACCESS DENIED]</color> Drone Operator Only");
 #if UNITY_EDITOR || DEBUG
-                    return $"{restrictedPrompt} [{roleName}] - Press <color=#FFDD44>[F2]</color> to switch";
+                    return GameLocalization.Text(
+                        $"{restricted} [{roleName}] - Nhấn <color=#FFDD44>[F2]</color> để đổi",
+                        $"{restricted} [{roleName}] - Press <color=#FFDD44>[F2]</color> to switch");
 #else
-                    return restrictedPrompt;
+                    return restricted;
 #endif
                 }
             }
+            else
+            {
+#if UNITY_EDITOR || DEBUG
+                if (bypassRoleCheckInEditor)
+                {
+                    if (droneController != null && droneController.IsReturningToDock)
+                    {
+                        Vector2 dockP = dockStation != null ? (Vector2)dockStation.transform.position : (Vector2)transform.position;
+                        float dist = Vector2.Distance(droneController.transform.position, dockP);
+                        return GameLocalization.Text(
+                            $"<color=#FFAA00>[E]</color> Lái Drone Trinh Sát (Đang về trạm: {dist:0.0}m)",
+                            $"<color=#FFAA00>[E]</color> Pilot Recon Drone (Autopilot Homing: {dist:0.0}m)");
+                    }
+                    return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
+                }
+#endif
+            }
 
-            return promptMessage;
+            return GameLocalization.Text("<color=#00FFCC>[E]</color> Lái Drone Trinh Sát", "<color=#00FFCC>[E]</color> Pilot Recon Drone");
+        }
+
+        private static string GetLocalizedRoleName(PlayerRole role)
+        {
+            if (role == null) return GameLocalization.Text("Không rõ", "Unknown");
+            return GameLocalization.LocalizeRole(role.Role);
         }
 
         public override bool CanInteract(PlayerController player)
         {
-            if (player == null) return false;
+            if (player == null || player.IsMonster) return false;
 
-            // Player can interact as long as they are close enough and not downed
-            if (player.TryGetComponent(out PlayerHealth health) && health.IsDowned)
+            // Player can interact as long as they are close enough and alive
+            if (player.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
             {
                 return false;
             }
@@ -225,7 +270,7 @@ namespace TheLastSignal.Entities.Stations
             bool hasClearance = false;
             if (player.TryGetComponent(out PlayerRole playerRole))
             {
-                hasClearance = RoleAbilityValidator.CanUseDroneAbility(playerRole.Role);
+                hasClearance = RoleAbilityValidator.CanUseDroneAbility(playerRole.Role, allowSoloAllRoles: true);
 #if UNITY_EDITOR || DEBUG
                 if (bypassRoleCheckInEditor) hasClearance = true;
 #endif
@@ -235,51 +280,56 @@ namespace TheLastSignal.Entities.Stations
                     droneController.ApplyRoleConfig(playerRole.Data);
                 }
             }
+            else
+            {
+#if UNITY_EDITOR || DEBUG
+                if (bypassRoleCheckInEditor) hasClearance = true;
+#endif
+            }
 
             if (hasClearance)
             {
                 // Authorized Drone Operator!
                 EnsureDroneController();
 
-                if (droneController.IsFlightActive)
+                if (droneController.IsJammed)
                 {
-                    // Already in flight; disengage
-                    droneController.DisengageFlight("Recalled via Station Terminal");
+                    PlayAccessDeniedFeedback(player);
+                    TheLastSignal.UI.HUDManager.ShowToast(
+                        GameLocalization.Text(
+                            $"DRONE ĐANG BỊ THE SHADE PHÁ NHIỄU ({Mathf.CeilToInt(droneController.JamRemaining)}s)",
+                            $"DRONE JAMMED BY THE SHADE ({Mathf.CeilToInt(droneController.JamRemaining)}s)"),
+                        new Color(1f, 0.25f, 0.25f, 1f),
+                        3.0f);
+                }
+                else if (droneController.CurrentOperator != null && droneController.CurrentOperator != player)
+                {
+                    // Console is currently occupied by another operator!
+                    PlayAccessDeniedFeedback(player);
+                    Debug.LogWarning($"<color=#FFAA00>[DroneStation]</color> Terminal busy: Operator {droneController.CurrentOperator.name} is currently in flight.");
+                }
+                else if (droneController.CurrentOperator == player)
+                {
+                    // Already in flight at this console; exit and command drone back to dock
+                    droneController.ExitFlightAndReturnToDock("Recalled via Station Terminal");
+                }
+                else if (droneController.CurrentBattery <= 0.5f)
+                {
+                    PlayAccessDeniedFeedback(player);
+                    TheLastSignal.UI.HUDManager.ShowToast(
+                        GameLocalization.Text(
+                            "PIN DRONE CẠN KIỆT — CẦN SẠC LẠI TẠI TRẠM",
+                            "DRONE BATTERY DEPLETED — RECHARGE AT DOCK"),
+                        new Color(1f, 0.35f, 0.25f, 1f),
+                        3.0f);
                 }
                 else
                 {
-                    // Activate persistent drone at its current map location & open Sci-Fi CRT Overlay
+                    // Activate persistent drone at its current map location (or take over from autopilot) & open Sci-Fi CRT Overlay
                     droneController.EngageFlight(player);
 
-                    // Open Sci-Fi CRT overlay
-                    DroneHUDOverlay overlay = DroneHUDOverlay.Instance;
-                    if (overlay == null)
-                    {
-                        overlay = FindAnyObjectByType<DroneHUDOverlay>();
-                    }
-
-                    if (overlay == null)
-                    {
-                        GameObject canvasObj = GameObject.Find("LobbyCanvas");
-                        if (canvasObj == null)
-                        {
-                            Canvas c = FindAnyObjectByType<Canvas>();
-                            if (c != null) canvasObj = c.gameObject;
-                        }
-
-                        GameObject overlayGo = new GameObject("DroneHUDOverlay", typeof(RectTransform));
-                        if (canvasObj != null)
-                        {
-                            overlayGo.transform.SetParent(canvasObj.transform, false);
-                            RectTransform rt = overlayGo.GetComponent<RectTransform>();
-                            rt.anchorMin = Vector2.zero;
-                            rt.anchorMax = Vector2.one;
-                            rt.offsetMin = Vector2.zero;
-                            rt.offsetMax = Vector2.zero;
-                        }
-                        overlay = overlayGo.AddComponent<DroneHUDOverlay>();
-                    }
-
+                    // Open Sci-Fi CRT overlay (uses dedicated ScreenSpaceOverlay Canvas)
+                    DroneHUDOverlay overlay = DroneHUDOverlay.GetOrCreate();
                     if (overlay != null)
                     {
                         overlay.Open(droneController);
@@ -295,9 +345,10 @@ namespace TheLastSignal.Entities.Stations
 
         private void PlayAccessDeniedFeedback(PlayerController player)
         {
-            if (audioSource != null)
+            if (audioSource != null && Time.unscaledTime - lastDeniedSfxTime >= 0.35f)
             {
-                audioSource.PlayOneShot(DroneAudioSynthesizer.GetAccessDeniedClip(), 0.7f);
+                lastDeniedSfxTime = Time.unscaledTime;
+                audioSource.PlayOneShot(DroneAudioSynthesizer.GetAccessDeniedClip(), 0.50f);
             }
 
             string roleName = "Unknown";

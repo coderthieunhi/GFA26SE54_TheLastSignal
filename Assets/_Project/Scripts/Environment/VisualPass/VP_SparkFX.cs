@@ -17,6 +17,11 @@ namespace TheLastSignal.Entities.Environment.VisualPass
 
         private void Start()
         {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
+            {
+                enabled = false;
+                return;
+            }
             if (sparkParticles == null) sparkParticles = GetComponent<ParticleSystem>();
             if (flashLight == null) flashLight = GetComponent<Light2D>();
             if (flashLight != null) flashLight.intensity = 0f;

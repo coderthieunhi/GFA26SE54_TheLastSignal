@@ -61,17 +61,15 @@ namespace TheLastSignal.Core.Backend
         }
 
         /// <summary>
-        /// Lấy chi tiết thông tin phòng: GET /api/rooms/{roomCode}?playerId=...
-        /// TLS-E03-S05: playerId is required to get this caller's own yourJoinToken back once the match
-        /// has started - the backend never returns it without a recognized playerId (see RoomDto.yourJoinToken).
+        /// Lấy chi tiết thông tin phòng: GET /api/rooms/{roomCode}
+        /// WF-01 F-01 RF-01: the caller's own identity (and so their own yourJoinToken once the match
+        /// has started) is now resolved server-side from the JWT (Authorization header), not a
+        /// client-supplied playerId query param - that param used to let anyone read anyone else's
+        /// join token by just passing a different id.
         /// </summary>
-        public async Task<RoomDto> GetRoomAsync(string roomCode, string playerId = null)
+        public async Task<RoomDto> GetRoomAsync(string roomCode)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}";
-            if (!string.IsNullOrEmpty(playerId))
-            {
-                url += $"?playerId={Uri.EscapeDataString(playerId)}";
-            }
             RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "GET", null);
             return response.data;
         }
@@ -79,33 +77,40 @@ namespace TheLastSignal.Core.Backend
         /// <summary>
         /// Bật/Tắt trạng thái Sẵn sàng: PUT /api/rooms/{roomCode}/ready?ready=true/false
         /// </summary>
-        public async Task<RoomDto> ToggleReadyAsync(string roomCode, string playerId, bool ready)
+        public async Task<RoomDto> ToggleReadyAsync(string roomCode, bool ready)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/ready?ready={(ready ? "true" : "false")}";
-            string body = JsonUtility.ToJson(new PlayerActionRequest { playerId = playerId });
-            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "PUT", body);
+            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "PUT", null);
             return response.data;
         }
 
         /// <summary>
         /// Rời khỏi phòng: POST /api/rooms/{roomCode}/leave
         /// </summary>
-        public async Task<RoomDto> LeaveRoomAsync(string roomCode, string playerId)
+        public async Task<RoomDto> LeaveRoomAsync(string roomCode)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/leave";
-            string body = JsonUtility.ToJson(new PlayerActionRequest { playerId = playerId });
-            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "POST", body);
+            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "POST", null);
             return response.data;
         }
 
         /// <summary>
         /// Bắt đầu trận đấu (Chỉ Host): POST /api/rooms/{roomCode}/start
         /// </summary>
-        public async Task<GameSessionDto> StartRoomAsync(string roomCode, string playerId)
+        public async Task<GameSessionDto> StartRoomAsync(string roomCode)
         {
             string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/start";
-            string body = JsonUtility.ToJson(new PlayerActionRequest { playerId = playerId });
-            SessionApiResponse response = await SendRequestAsync<SessionApiResponse>(url, "POST", body);
+            SessionApiResponse response = await SendRequestAsync<SessionApiResponse>(url, "POST", null);
+            return response.data;
+        }
+
+        /// <summary>
+        /// Kick một người chơi khỏi phòng (Chỉ Host): POST /api/rooms/{roomCode}/kick/{targetPlayerId}
+        /// </summary>
+        public async Task<RoomDto> KickPlayerAsync(string roomCode, string targetPlayerId)
+        {
+            string url = $"{baseUrl}/api/rooms/{Uri.EscapeDataString(roomCode.Trim().ToUpperInvariant())}/kick/{Uri.EscapeDataString(targetPlayerId)}";
+            RoomApiResponse response = await SendRequestAsync<RoomApiResponse>(url, "POST", null);
             return response.data;
         }
 
@@ -119,6 +124,10 @@ namespace TheLastSignal.Core.Backend
             }
             request.downloadHandler = new DownloadHandlerBuffer();
             request.SetRequestHeader("Content-Type", "application/json");
+            if (!string.IsNullOrEmpty(AuthSession.Token))
+            {
+                request.SetRequestHeader("Authorization", "Bearer " + AuthSession.Token);
+            }
             request.timeout = timeoutSeconds;
 
             UnityWebRequestAsyncOperation operation = request.SendWebRequest();
@@ -132,8 +141,11 @@ namespace TheLastSignal.Core.Backend
 
             if (request.result == UnityWebRequest.Result.ConnectionError)
             {
+                Debug.LogWarning($"[RoomApiClient] Connection error to {baseUrl}: {request.error}");
                 throw new RoomApiException(0, request.error,
-                    $"Không thể kết nối đến máy chủ Backend ({request.error}). Vui lòng kiểm tra server tại {baseUrl}.");
+                    GameLocalization.LocalizeFriendlyServerError(0,
+                        "Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng.",
+                        "Could not connect to the server. Please check your connection."));
             }
 
             if (request.result == UnityWebRequest.Result.ProtocolError || statusCode >= 400)
@@ -164,7 +176,7 @@ namespace TheLastSignal.Core.Backend
                 T responseObj = JsonUtility.FromJson<T>(responseText);
                 if (responseObj == null || !responseObj.success)
                 {
-                    string msg = responseObj != null ? responseObj.message : "Dữ liệu trả về không hợp lệ";
+                    string msg = responseObj != null ? responseObj.message : GameLocalization.Text("Dữ liệu trả về không hợp lệ", "Invalid server response");
                     throw new RoomApiException(statusCode, msg, msg);
                 }
                 return responseObj;
@@ -175,7 +187,8 @@ namespace TheLastSignal.Core.Backend
             }
             catch (Exception ex)
             {
-                throw new RoomApiException(statusCode, ex.Message, "Không thể giải mã phản hồi JSON từ máy chủ.");
+                Debug.LogWarning($"[RoomApiClient] Failed to parse server response: {ex.Message}");
+                throw new RoomApiException(statusCode, ex.Message, GameLocalization.Text("Phản hồi từ máy chủ không hợp lệ.", "Invalid response from server."));
             }
         }
 
@@ -188,18 +201,22 @@ namespace TheLastSignal.Core.Backend
 
             switch (statusCode)
             {
+                case 401:
+                    return GameLocalization.Text("Vui lòng đăng nhập để tiếp tục.", "Please sign in to continue.");
                 case 404:
-                    return "Mã phòng không tồn tại hoặc phòng đã bị đóng.";
+                    return GameLocalization.Text("Mã phòng không tồn tại hoặc phòng đã đóng.", "Room code does not exist or the room was closed.");
                 case 409:
-                    return "Phòng đã đủ người chơi hoặc trận đấu đã bắt đầu.";
+                    return GameLocalization.Text("Phòng đã đủ người chơi hoặc trận đấu đã bắt đầu.", "Room is full or the match has already started.");
                 case 400:
-                    return "Yêu cầu không hợp lệ. Vui lòng kiểm tra lại thông tin.";
+                    return GameLocalization.Text("Yêu cầu không hợp lệ. Vui lòng kiểm tra lại thông tin.", "Invalid request. Please check your input.");
                 case 403:
-                    return "Chỉ chủ phòng mới có quyền thực hiện thao tác này.";
+                    return GameLocalization.Text("Chỉ chủ phòng mới có quyền thực hiện thao tác này.", "Only the host can perform this action.");
                 case 500:
-                    return "Máy chủ Backend gặp sự cố nội bộ (500). Vui lòng thử lại sau.";
+                    return GameLocalization.Text("Máy chủ đang gặp sự cố. Vui lòng thử lại sau.", "Server error occurred. Please try again later.");
                 default:
-                    return $"Lỗi kết nối máy chủ (HTTP {statusCode}).";
+                    return GameLocalization.LocalizeFriendlyServerError((int)statusCode,
+                        "Yêu cầu tới máy chủ thất bại. Vui lòng thử lại.",
+                        "Server request failed. Please try again.");
             }
         }
     }

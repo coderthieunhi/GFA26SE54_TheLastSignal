@@ -46,6 +46,8 @@ namespace TheLastSignal.Entities.Player
         [SerializeField] private float breatheAmplitude = 0.025f;
 
         private Animator animator;
+        private PlayerRole playerRole;
+        private string loadedCharacterPrefix;
         private float animTimer = 0f;
         private Vector3 initialScale;
 
@@ -58,8 +60,18 @@ namespace TheLastSignal.Entities.Player
         public Sprite IdleWest => idleWest;
         public Sprite IdleSouthWest => idleSouthWest;
 
+        private static bool IsDedicatedHeadless =>
+            SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
+            Core.Bootstrap.GameBootstrap.CurrentMode == Core.Bootstrap.LaunchMode.DedicatedServer;
+
         private void Awake()
         {
+            if (IsDedicatedHeadless)
+            {
+                enabled = false;
+                return;
+            }
+
             animator = GetComponent<Animator>();
             if (playerController == null)
             {
@@ -71,6 +83,12 @@ namespace TheLastSignal.Entities.Player
                 spriteRenderer = GetComponent<SpriteRenderer>();
             }
 
+            playerRole = GetComponent<PlayerRole>();
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged += HandleRoleChanged;
+            }
+
             initialScale = transform.localScale;
 
             // Cleanup any EquippedTool child if present
@@ -80,21 +98,7 @@ namespace TheLastSignal.Entities.Player
                 Destroy(toolChild.gameObject);
             }
 
-            // Fallback 1: Load idle sprites from Resources if not assigned
-            if (idleSouth == null)
-            {
-                LoadIdleSpritesFromResources();
-            }
-
-            // Fallback 2: Load all 8 run animations from Resources if not assigned
-            if (runEast == null || runEast.Length == 0 || runEast[0] == null) runEast = LoadAnimationFrames("Engineer_Run_East");
-            if (runNorthEast == null || runNorthEast.Length == 0 || runNorthEast[0] == null) runNorthEast = LoadAnimationFrames("Engineer_Run_NorthEast");
-            if (runNorth == null || runNorth.Length == 0 || runNorth[0] == null) runNorth = LoadAnimationFrames("Engineer_Run_North");
-            if (runNorthWest == null || runNorthWest.Length == 0 || runNorthWest[0] == null) runNorthWest = LoadAnimationFrames("Engineer_Run_NorthWest");
-            if (runWest == null || runWest.Length == 0 || runWest[0] == null) runWest = LoadAnimationFrames("Engineer_Run_West");
-            if (runSouthWest == null || runSouthWest.Length == 0 || runSouthWest[0] == null) runSouthWest = LoadAnimationFrames("Engineer_Run_SouthWest");
-            if (runSouth == null || runSouth.Length == 0 || runSouth[0] == null) runSouth = LoadAnimationFrames("Engineer_Run_South");
-            if (runSouthEast == null || runSouthEast.Length == 0 || runSouthEast[0] == null) runSouthEast = LoadAnimationFrames("Engineer_Run_SouthEast");
+            ApplyCharacterSpritesForRole(playerRole != null ? playerRole.Role : Core.SurvivorRole.Engineer, forceReload: false);
 
             // Fallback 3: Ensure sprite renderer is white and has valid 2D material
             if (spriteRenderer != null)
@@ -117,54 +121,104 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
-        private void LoadIdleSpritesFromResources()
+        private void OnDestroy()
         {
-            Sprite[] loaded = Resources.LoadAll<Sprite>("Engineer_Idle_8Dir");
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged -= HandleRoleChanged;
+            }
+        }
+
+        private void HandleRoleChanged(Core.SurvivorRole newRole)
+        {
+            ApplyCharacterSpritesForRole(newRole, forceReload: true);
+        }
+
+        private void ApplyCharacterSpritesForRole(Core.SurvivorRole role, bool forceReload)
+        {
+            bool isLogistics = role == Core.SurvivorRole.Logistics;
+            bool isDroneOperator = role == Core.SurvivorRole.DroneOperator;
+            string prefix = isLogistics ? "Logistics" : (isDroneOperator ? "DroneOperator" : "Engineer");
+            int cellSize = (isLogistics || isDroneOperator) ? 96 : 92;
+            float ppu = (isLogistics || isDroneOperator) ? 67f : 64f;
+
+            if (forceReload && loadedCharacterPrefix == prefix)
+            {
+                return;
+            }
+
+            if (forceReload || idleSouth == null || isLogistics || isDroneOperator)
+            {
+                LoadIdleSpritesFromResources(prefix, cellSize, ppu);
+            }
+
+            bool needRunLoad = forceReload || isLogistics || isDroneOperator;
+            if (needRunLoad || runEast == null || runEast.Length == 0 || runEast[0] == null) runEast = LoadAnimationFrames($"{prefix}_Run_East", cellSize, ppu);
+            if (needRunLoad || runNorthEast == null || runNorthEast.Length == 0 || runNorthEast[0] == null) runNorthEast = LoadAnimationFrames($"{prefix}_Run_NorthEast", cellSize, ppu);
+            if (needRunLoad || runNorth == null || runNorth.Length == 0 || runNorth[0] == null) runNorth = LoadAnimationFrames($"{prefix}_Run_North", cellSize, ppu);
+            if (needRunLoad || runNorthWest == null || runNorthWest.Length == 0 || runNorthWest[0] == null) runNorthWest = LoadAnimationFrames($"{prefix}_Run_NorthWest", cellSize, ppu);
+            if (needRunLoad || runWest == null || runWest.Length == 0 || runWest[0] == null) runWest = LoadAnimationFrames($"{prefix}_Run_West", cellSize, ppu);
+            if (needRunLoad || runSouthWest == null || runSouthWest.Length == 0 || runSouthWest[0] == null) runSouthWest = LoadAnimationFrames($"{prefix}_Run_SouthWest", cellSize, ppu);
+            if (needRunLoad || runSouth == null || runSouth.Length == 0 || runSouth[0] == null) runSouth = LoadAnimationFrames($"{prefix}_Run_South", cellSize, ppu);
+            if (needRunLoad || runSouthEast == null || runSouthEast.Length == 0 || runSouthEast[0] == null) runSouthEast = LoadAnimationFrames($"{prefix}_Run_SouthEast", cellSize, ppu);
+
+            loadedCharacterPrefix = prefix;
+
+            if (spriteRenderer != null && idleSouth != null)
+            {
+                Vector2 facing = playerController != null ? playerController.FacingDirection : Vector2.down;
+                spriteRenderer.sprite = GetDirectionalSprite(facing) ?? idleSouth;
+            }
+        }
+
+        private void LoadIdleSpritesFromResources(string prefix, int cellSize, float ppu)
+        {
+            idleSouth = idleSouthEast = idleEast = idleNorthEast = null;
+            idleNorth = idleNorthWest = idleWest = idleSouthWest = null;
+
+            Sprite[] loaded = Resources.LoadAll<Sprite>($"{prefix}_Idle_8Dir");
             if (loaded != null && loaded.Length > 0)
             {
                 foreach (var s in loaded)
                 {
-                    switch (s.name)
-                    {
-                        case "Engineer_Idle_South": idleSouth = s; break;
-                        case "Engineer_Idle_SouthEast": idleSouthEast = s; break;
-                        case "Engineer_Idle_East": idleEast = s; break;
-                        case "Engineer_Idle_NorthEast": idleNorthEast = s; break;
-                        case "Engineer_Idle_North": idleNorth = s; break;
-                        case "Engineer_Idle_NorthWest": idleNorthWest = s; break;
-                        case "Engineer_Idle_West": idleWest = s; break;
-                        case "Engineer_Idle_SouthWest": idleSouthWest = s; break;
-                    }
+                    if (s.name == $"{prefix}_Idle_South") idleSouth = s;
+                    else if (s.name == $"{prefix}_Idle_SouthEast") idleSouthEast = s;
+                    else if (s.name == $"{prefix}_Idle_East") idleEast = s;
+                    else if (s.name == $"{prefix}_Idle_NorthEast") idleNorthEast = s;
+                    else if (s.name == $"{prefix}_Idle_North") idleNorth = s;
+                    else if (s.name == $"{prefix}_Idle_NorthWest") idleNorthWest = s;
+                    else if (s.name == $"{prefix}_Idle_West") idleWest = s;
+                    else if (s.name == $"{prefix}_Idle_SouthWest") idleSouthWest = s;
                 }
             }
 
             // Fallback: If sliced sprites could not be loaded via Resources.LoadAll, slice directly from Texture2D
             if (idleSouth == null)
             {
-                Texture2D tex = Resources.Load<Texture2D>("Engineer_Idle_8Dir");
+                Texture2D tex = Resources.Load<Texture2D>($"{prefix}_Idle_8Dir");
                 if (tex != null)
                 {
-                    idleSouth = Sprite.Create(tex, new Rect(0, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleSouth.name = "Engineer_Idle_South";
-                    idleSouthEast = Sprite.Create(tex, new Rect(92, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleSouthEast.name = "Engineer_Idle_SouthEast";
-                    idleEast = Sprite.Create(tex, new Rect(184, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleEast.name = "Engineer_Idle_East";
-                    idleNorthEast = Sprite.Create(tex, new Rect(276, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleNorthEast.name = "Engineer_Idle_NorthEast";
-                    idleNorth = Sprite.Create(tex, new Rect(368, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleNorth.name = "Engineer_Idle_North";
-                    idleNorthWest = Sprite.Create(tex, new Rect(0, 0, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleNorthWest.name = "Engineer_Idle_NorthWest";
-                    idleWest = Sprite.Create(tex, new Rect(92, 0, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleWest.name = "Engineer_Idle_West";
-                    idleSouthWest = Sprite.Create(tex, new Rect(184, 0, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                    idleSouthWest.name = "Engineer_Idle_SouthWest";
+                    idleSouth = Sprite.Create(tex, new Rect(0, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleSouth.name = $"{prefix}_Idle_South";
+                    idleSouthEast = Sprite.Create(tex, new Rect(cellSize, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleSouthEast.name = $"{prefix}_Idle_SouthEast";
+                    idleEast = Sprite.Create(tex, new Rect(cellSize * 2, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleEast.name = $"{prefix}_Idle_East";
+                    idleNorthEast = Sprite.Create(tex, new Rect(cellSize * 3, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleNorthEast.name = $"{prefix}_Idle_NorthEast";
+                    idleNorth = Sprite.Create(tex, new Rect(cellSize * 4, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleNorth.name = $"{prefix}_Idle_North";
+                    idleNorthWest = Sprite.Create(tex, new Rect(0, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleNorthWest.name = $"{prefix}_Idle_NorthWest";
+                    idleWest = Sprite.Create(tex, new Rect(cellSize, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleWest.name = $"{prefix}_Idle_West";
+                    idleSouthWest = Sprite.Create(tex, new Rect(cellSize * 2, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    idleSouthWest.name = $"{prefix}_Idle_SouthWest";
                 }
             }
         }
 
-        private Sprite[] LoadAnimationFrames(string sheetName)
+        private Sprite[] LoadAnimationFrames(string sheetName, int cellSize = 92, float ppu = 64f)
         {
             Sprite[] loaded = Resources.LoadAll<Sprite>(sheetName);
             if (loaded != null && loaded.Length > 0)
@@ -200,14 +254,14 @@ namespace TheLastSignal.Entities.Player
             if (tex != null)
             {
                 Sprite[] frames = new Sprite[8];
-                frames[0] = Sprite.Create(tex, new Rect(0, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[1] = Sprite.Create(tex, new Rect(92, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[2] = Sprite.Create(tex, new Rect(184, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[3] = Sprite.Create(tex, new Rect(276, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[4] = Sprite.Create(tex, new Rect(368, 92, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[5] = Sprite.Create(tex, new Rect(0, 0, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[6] = Sprite.Create(tex, new Rect(92, 0, 92, 92), new Vector2(0.5f, 0.5f), 64f);
-                frames[7] = Sprite.Create(tex, new Rect(184, 0, 92, 92), new Vector2(0.5f, 0.5f), 64f);
+                frames[0] = Sprite.Create(tex, new Rect(0, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[1] = Sprite.Create(tex, new Rect(cellSize, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[2] = Sprite.Create(tex, new Rect(cellSize * 2, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[3] = Sprite.Create(tex, new Rect(cellSize * 3, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[4] = Sprite.Create(tex, new Rect(cellSize * 4, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[5] = Sprite.Create(tex, new Rect(0, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[6] = Sprite.Create(tex, new Rect(cellSize, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                frames[7] = Sprite.Create(tex, new Rect(cellSize * 2, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
                 return frames;
             }
 
@@ -216,7 +270,7 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
-            if (playerController == null)
+            if (playerController == null || playerController.IsMonster)
             {
                 return;
             }
@@ -245,7 +299,14 @@ namespace TheLastSignal.Entities.Player
                     float speedRatio = 1f;
                     if (playerController != null && playerController.MoveSpeed > 0.001f)
                     {
-                        speedRatio = Mathf.Clamp(playerController.CurrentVelocity.magnitude / playerController.MoveSpeed, 0.25f, 1.25f);
+                        if (!playerController.IsSpawned || playerController.IsOwner)
+                        {
+                            speedRatio = Mathf.Clamp(playerController.CurrentVelocity.magnitude / playerController.MoveSpeed, 0.25f, 1.25f);
+                        }
+                        else
+                        {
+                            speedRatio = playerController.IsSprinting ? 1.2f : 1.0f;
+                        }
                     }
 
                     animTimer += Time.deltaTime * speedRatio;
@@ -257,7 +318,7 @@ namespace TheLastSignal.Entities.Player
                     animTimer = 0f;
                     spriteRenderer.flipX = false;
                     Sprite targetSprite = GetDirectionalSprite(facing);
-                    if (targetSprite != null && (spriteRenderer.sprite != targetSprite || spriteRenderer.sprite.name.Contains("Placeholder") || (spriteRenderer.sprite.texture != null && spriteRenderer.sprite.texture.width <= 16)))
+                    if (targetSprite != null && spriteRenderer.sprite != targetSprite)
                     {
                         spriteRenderer.sprite = targetSprite;
                     }

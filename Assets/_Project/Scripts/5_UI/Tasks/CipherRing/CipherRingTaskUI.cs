@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using TMPro;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Environment;
 
@@ -106,6 +107,7 @@ namespace TheLastSignal.UI.Tasks
         private TaskLocation activeTaskLocation;
 
         private bool isFinished = false;
+        private bool subTaskReported = false;
         private float holdTimer = 0f;
 
         // Mouse Drag Tracking
@@ -116,6 +118,9 @@ namespace TheLastSignal.UI.Tasks
         // Gear Ratchet Sound Accumulator
         private float accumulatedRatchetAngle = 0f;
         private const float AnglePerRatchetClick = 8f;
+        private float lastRatchetSoundTime = -10f;
+        private float lastPrismPulseTime = -10f;
+        private TheLastSignal.Core.GameLanguage builtLanguage = TheLastSignal.Core.GameLanguage.English;
 
         private float fluxJitterTimer = 0f;
         private float displayedFlux = 640.0f;
@@ -153,6 +158,36 @@ namespace TheLastSignal.UI.Tasks
             EnsureAudioSource();
             GenerateProceduralAudio();
             BindAllButtons();
+
+            if (rootPanel != null)
+            {
+                rootPanel.SetActive(false);
+            }
+
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged += OnLanguageChanged;
+        }
+
+        private void OnDestroy()
+        {
+            TheLastSignal.Core.GameLocalization.OnLanguageChanged -= OnLanguageChanged;
+
+            if (_instance == this) _instance = null;
+            if (ratchetClickClip != null) { Destroy(ratchetClickClip); ratchetClickClip = null; }
+            if (prismPulseClip != null) { Destroy(prismPulseClip); prismPulseClip = null; }
+            if (deadboltLockClip != null) { Destroy(deadboltLockClip); deadboltLockClip = null; }
+            if (successChimeClip != null) { Destroy(successChimeClip); successChimeClip = null; }
+            if (rings != null)
+            {
+                for (int i = 0; i < rings.Length; i++)
+                {
+                    if (rings[i]?.ringImage != null && rings[i].ringImage.sprite != null)
+                    {
+                        Texture2D tex = rings[i].ringImage.sprite.texture;
+                        Destroy(rings[i].ringImage.sprite);
+                        if (tex != null) Destroy(tex);
+                    }
+                }
+            }
         }
 
         public void BindAllButtons()
@@ -177,22 +212,11 @@ namespace TheLastSignal.UI.Tasks
             }
         }
 
+        private int _lastAlignedCount;
+
         private void Update()
         {
             if (!IsOpen || isFinished) return;
-
-            // Handle Laser Flux Readout Jitter
-            fluxJitterTimer += Time.deltaTime;
-            if (fluxJitterTimer >= 0.12f)
-            {
-                fluxJitterTimer = 0f;
-                float jitter = UnityEngine.Random.Range(-2.5f, 2.8f);
-                displayedFlux = 640.0f + jitter;
-                if (beamFluxText != null)
-                {
-                    beamFluxText.text = $"{displayedFlux:F1} THz // WAVELENGTH 468nm";
-                }
-            }
 
             HandleKeyboardInput();
             HandleMouseDrag();
@@ -205,11 +229,12 @@ namespace TheLastSignal.UI.Tasks
 
         private void HandleKeyboardInput()
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            // ESC to Close
-            if (kb.escapeKey.wasPressedThisFrame)
+            // ESC to Close (guard: don't fire while Pause Menu is open)
+            if (kb.escapeKey.wasPressedThisFrame && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 CloseMinigame();
                 return;
@@ -301,9 +326,17 @@ namespace TheLastSignal.UI.Tasks
 
         public void SelectRing(int ringIdx)
         {
+            SelectRing(ringIdx, true);
+        }
+
+        private void SelectRing(int ringIdx, bool playAudio)
+        {
             activeRingIndex = Mathf.Clamp(ringIdx, 0, NumRings - 1);
             UpdateRingSelectionVisuals();
-            PlayRatchetSound(0.25f);
+            if (playAudio)
+            {
+                PlayRatchetSound(0.25f);
+            }
         }
 
         private void UpdateRingSelectionVisuals()
@@ -359,8 +392,8 @@ namespace TheLastSignal.UI.Tasks
             accumulatedRatchetAngle += Mathf.Abs(delta);
             if (accumulatedRatchetAngle >= AnglePerRatchetClick)
             {
-                accumulatedRatchetAngle = 0f;
-                PlayRatchetSound(0.35f);
+                accumulatedRatchetAngle %= AnglePerRatchetClick;
+                PlayRatchetSound(0.32f);
             }
         }
 
@@ -418,9 +451,17 @@ namespace TheLastSignal.UI.Tasks
                 {
                     float matchPct = Mathf.Clamp01(1f - (angleDiff / 90f)) * 100f;
                     ring.telemetryStatusText.text = ring.isAligned 
-                        ? "<color=#00FF7F>LOCKED [✔]</color>" 
-                        : $"<color=#88AABB>{matchPct:F0}% DRIFT</color>";
+                        ? TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>KHỚP [OK]</color>", "<color=#00FF7F>LOCKED [OK]</color>")
+                        : $"<color=#88AABB>{matchPct:F0}%</color>";
                 }
+            }
+
+            _lastAlignedCount = alignedCount;
+            if (beamFluxText != null)
+            {
+                beamFluxText.text = TheLastSignal.Core.GameLocalization.Text(
+                    $"{alignedCount} / 3 VÒNG KHỚP",
+                    $"{alignedCount} / 3 RINGS ALIGNED");
             }
 
             // Check if all 3 rings are aligned simultaneously along laser beam
@@ -438,7 +479,9 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (stabilizationPercentText != null)
                 {
-                    stabilizationPercentText.text = $"STABILIZING OPTICAL LOCK: {(int)(progress * 100)}%";
+                    stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text(
+                        $"ĐANG GIỮ KHÓA LASER: {(int)(progress * 100)}%",
+                        $"STABILIZING LASER LOCK: {(int)(progress * 100)}%");
                 }
                 if (laserBeamImage != null)
                 {
@@ -446,7 +489,7 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (lockStateText != null)
                 {
-                    lockStateText.text = "<color=#00FF7F>BEAM CONDUCTING // ENGAGING</color>";
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐANG KHÓA TIA...</color>", "<color=#00FF7F>LOCKING BEAM...</color>");
                 }
 
                 if (holdTimer >= RequiredHoldDuration)
@@ -468,8 +511,8 @@ namespace TheLastSignal.UI.Tasks
                 if (stabilizationPercentText != null)
                 {
                     stabilizationPercentText.text = alignedCount > 0 
-                        ? $"BEAM PARTIAL: {alignedCount} / 3 NOTCHES" 
-                        : "AWAITING BEAM ALIGNMENT (0%)";
+                        ? TheLastSignal.Core.GameLocalization.Text($"ĐÃ KHỚP {alignedCount} / 3 VÒNG", $"PARTIAL: {alignedCount} / 3 RINGS")
+                        : TheLastSignal.Core.GameLocalization.Text("CHỜ CĂN CHỈNH TIA LASER (0%)", "AWAITING LASER ALIGNMENT (0%)");
                 }
                 if (laserBeamImage != null)
                 {
@@ -477,7 +520,7 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (lockStateText != null)
                 {
-                    lockStateText.text = "<color=#00F0FF>OPTIC BEAM DISENGAGED</color>";
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>TIA LASER CHƯA KHỚP</color>", "<color=#00F0FF>LASER BEAM BLOCKED</color>");
                 }
             }
         }
@@ -486,15 +529,14 @@ namespace TheLastSignal.UI.Tasks
         {
             isFinished = true;
             PlayDeadboltLock();
-            PlaySuccessChime();
 
             if (lockStateText != null)
             {
-                lockStateText.text = "<color=#00FF7F>DEADBOLT LOCKED // 100% NOMINAL</color>";
+                lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ MỞ KHÓA (100%)</color>", "<color=#00FF7F>UNLOCKED (100%)</color>");
             }
             if (stabilizationPercentText != null)
             {
-                stabilizationPercentText.text = "PNEUMATIC DEADBOLT SECURED";
+                stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text("HOÀN TẤT CĂN CHỈNH — ĐÃ MỞ KHÓA", "ALIGNMENT COMPLETE — UNLOCKED");
             }
 
             StartCoroutine(VictoryRoutine());
@@ -502,6 +544,9 @@ namespace TheLastSignal.UI.Tasks
 
         private IEnumerator VictoryRoutine()
         {
+            yield return new WaitForSeconds(0.14f);
+            PlaySuccessChime();
+
             // Flash laser and chamber with brilliant power surge
             for (int step = 0; step < 3; step++)
             {
@@ -515,6 +560,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (activeTaskLocation != null)
             {
+                subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
             else
@@ -537,26 +583,19 @@ namespace TheLastSignal.UI.Tasks
             activePlayer = player;
             activeTaskLocation = taskLocation;
             isFinished = false;
+            subTaskReported = false;
             holdTimer = 0f;
             isDragging = false;
+            accumulatedRatchetAngle = 0f;
+            lastRatchetSoundTime = -10f;
+            lastPrismPulseTime = -10f;
 
             if (activePlayer != null)
             {
                 activePlayer.SetControlEnabled(false);
             }
 
-            // Header Title
-            if (headerText != null && taskLocation != null)
-            {
-                int currentStep = 1;
-                int targetSteps = 3;
-                if (taskLocation.TryGetComponent(out StationRepair repair))
-                {
-                    currentStep = repair.CompletedSteps + 1;
-                    targetSteps = repair.GetTargetStepsForPlayer(player);
-                }
-                headerText.text = $"CONCENTRIC CIPHER TERMINAL // {taskLocation.StationDisplayName.ToUpper()} [STAGE {currentStep}/{targetSteps}]";
-            }
+            RefreshHeaderLabel();
 
             // Scramble initial angles with non-aligned offsets
             int seed = 42;
@@ -579,19 +618,144 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            SelectRing(0);
+            SelectRing(0, false);
             UpdateAlignmentState();
             BindAllButtons();
 
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                RefreshLocalizedStaticLabels();
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
+        private void OnLanguageChanged(TheLastSignal.Core.GameLanguage _)
+        {
+            if (!IsOpen) return;
+            RefreshHeaderLabel();
+            RefreshLocalizedStaticLabels();
+            if (isFinished)
+            {
+                if (lockStateText != null)
+                    lockStateText.text = TheLastSignal.Core.GameLocalization.Text("<color=#00FF7F>ĐÃ MỞ KHÓA (100%)</color>", "<color=#00FF7F>UNLOCKED (100%)</color>");
+                if (stabilizationPercentText != null)
+                    stabilizationPercentText.text = TheLastSignal.Core.GameLocalization.Text("HOÀN TẤT CĂN CHỈNH — ĐÃ MỞ KHÓA", "ALIGNMENT COMPLETE — UNLOCKED");
+                if (beamFluxText != null)
+                    beamFluxText.text = TheLastSignal.Core.GameLocalization.Text("3 / 3 VÒNG KHỚP", "3 / 3 RINGS ALIGNED");
+            }
+            else
+            {
+                UpdateAlignmentState();
+            }
+            if (rootPanel != null)
+            {
+                TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
+            }
+        }
+
+        private void RefreshHeaderLabel()
+        {
+            if (headerText == null) return;
+            string pipelineInfo = string.Empty;
+            if (activeTaskLocation != null && activeTaskLocation.TryGetComponent(out StationRepair repair))
+            {
+                int currentStep = repair.CompletedSteps + 1;
+                int targetSteps = repair.GetTargetStepsForPlayer(activePlayer);
+                pipelineInfo = TheLastSignal.Core.GameLocalization.Text($" [BƯỚC {currentStep}/{targetSteps}]", $" [STEP {currentStep}/{targetSteps}]");
+            }
+            headerText.text = TheLastSignal.Core.GameLocalization.Text(
+                $"CĂN CHỈNH VÒNG MẬT MÃ{pipelineInfo}",
+                $"CIPHER RING ALIGNMENT{pipelineInfo}");
+        }
+
+        private void RefreshLocalizedStaticLabels()
+        {
+            if (terminalBox == null) return;
+            if (instructionText != null)
+            {
+                instructionText.text = TheLastSignal.Core.GameLocalization.Text(
+                    "Xoay các vòng để đưa cả 3 khe hở khớp với <color=#00FF7F>TIA LASER PHÍA TRÊN</color> và giữ ổn định.",
+                    "Rotate the rings to align all 3 notches with the <color=#00FF7F>TOP LASER BEAM</color> and hold.");
+            }
+            Transform content = terminalBox.Find("MainContentArea");
+            if (content == null) return;
+            Transform chamberBay = content.Find("ChamberBay");
+            if (chamberBay != null)
+            {
+                if (chamberBay.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI cbt) == true)
+                    cbt.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC ]", "[ OPTICAL ALIGNMENT CHAMBER ]");
+                Transform selectorPanel = chamberBay.Find("RingSelectorPanel");
+                if (selectorPanel != null)
+                {
+                    string[] ringNames =
+                    {
+                        TheLastSignal.Core.GameLocalization.Text("VÒNG NGOÀI", "OUTER RING"),
+                        TheLastSignal.Core.GameLocalization.Text("VÒNG GIỮA", "MID RING"),
+                        TheLastSignal.Core.GameLocalization.Text("VÒNG TRONG", "INNER RING")
+                    };
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (selectorPanel.Find($"RingBtn_{i}/Text")?.TryGetComponent(out TextMeshProUGUI bt) == true)
+                            bt.text = $"[{i + 1}] {ringNames[i]}";
+                    }
+                }
+            }
+            Transform telemBayT = content.Find("TelemetryBay");
+            if (telemBayT != null)
+            {
+                if (telemBayT.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI tbt) == true)
+                    tbt.text = TheLastSignal.Core.GameLocalization.Text("[ ĐO LƯỜNG CĂN CHỈNH & QUANG HỌC ]", "[ ALIGNMENT TELEMETRY & OPTICS ]");
+                Transform statusCard = telemBayT.Find("StatusCard");
+                if (statusCard != null)
+                {
+                    if (statusCard.Find("Row_0/Label")?.TryGetComponent(out TextMeshProUGUI r0) == true)
+                        r0.text = TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:");
+                    if (statusCard.Find("Row_1/Label")?.TryGetComponent(out TextMeshProUGUI r1) == true)
+                        r1.text = TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:");
+                    if (statusCard.Find("Row_2/Label")?.TryGetComponent(out TextMeshProUGUI r2) == true)
+                        r2.text = TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:");
+                    if (statusCard.Find("Row_3/Label")?.TryGetComponent(out TextMeshProUGUI r3) == true)
+                        r3.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI VÒNG:", "RINGS LOCKED:");
+                }
+                if (telemBayT.Find("LockCard/Row_0/Label")?.TryGetComponent(out TextMeshProUGUI lr0) == true)
+                    lr0.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI CHỐT:", "LOCK STATUS:");
+                if (telemBayT.Find("LegendCard/LegendText")?.TryGetComponent(out TextMeshProUGUI leg) == true)
+                {
+                    leg.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>CƠ CHẾ KHỚP NỐI:</b>\n" +
+                        "Các vòng liên kết bánh răng với nhau — xoay một vòng sẽ kéo hai vòng còn lại. Căn lần lượt <b>Ngoài -> Giữa -> Trong</b> lên tia laser phía trên.",
+                        "<b>COUPLED RING RULE:</b>\n" +
+                        "All three rings are linked — rotating one turns the others. Align <b>Outer -> Mid -> Inner</b> to the top laser beam.");
+                }
+                if (telemBayT.Find("ControlsCard/CtrlText")?.TryGetComponent(out TextMeshProUGUI ctrl) == true)
+                {
+                    ctrl.text = TheLastSignal.Core.GameLocalization.Text(
+                        "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
+                        "- <b>[1/2/3] hoặc [W/S/↑/↓]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
+                        "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng đang chọn\n" +
+                        "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
+                        "- <b>[ESC]</b>: Đóng bảng",
+                        "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
+                        "- <b>[1/2/3] or [W/S/↑/↓]</b>: Select Outer / Mid / Inner Ring\n" +
+                        "- <b>[A/D] or [←/→]</b>: Rotate Selected Ring\n" +
+                        "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
+                        "- <b>[ESC]</b>: Close Panel");
+                }
             }
         }
 
         public void CloseMinigame()
         {
-            if (activeTaskLocation != null && !isFinished)
+            StopAllCoroutines();
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+            }
+
+            activeTaskLocation?.NotifyMinigameClosed();
+
+            if (activeTaskLocation != null && !subTaskReported)
             {
                 if (activeTaskLocation.TryGetComponent(out StationRepair repair))
                 {
@@ -599,10 +763,12 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (activePlayer != null)
+            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
             {
                 activePlayer.SetControlEnabled(true);
             }
+            activePlayer = null;
+            activeTaskLocation = null;
 
             if (rootPanel != null)
             {
@@ -624,11 +790,7 @@ namespace TheLastSignal.UI.Tasks
                     audioSource = gameObject.AddComponent<AudioSource>();
                 }
             }
-            if (audioSource != null)
-            {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0f;
-            }
+            ProceduralAudioUtility.Configure2DSource(audioSource, false);
         }
 
         private void GenerateProceduralAudio()
@@ -639,27 +801,29 @@ namespace TheLastSignal.UI.Tasks
             if (successChimeClip == null) successChimeClip = CreateSuccessChimeClip();
         }
 
-        private void PlayRatchetSound(float volume = 0.35f)
+        private void PlayRatchetSound(float volume = 0.32f)
         {
-            if (audioSource != null && ratchetClickClip != null)
-            {
-                audioSource.PlayOneShot(ratchetClickClip, volume);
-            }
+            if (ratchetClickClip == null || AudioListener.pause) return;
+            float now = Time.unscaledTime;
+            if (now - lastRatchetSoundTime < 0.04f) return;
+            lastRatchetSoundTime = now;
+            ProceduralAudioUtility.PlayUiOneShot(ratchetClickClip, volume, UnityEngine.Random.Range(0.95f, 1.07f));
         }
 
         private void PlayPrismPulse()
         {
-            if (audioSource != null && prismPulseClip != null)
-            {
-                audioSource.PlayOneShot(prismPulseClip, 0.65f);
-            }
+            if (audioSource == null || prismPulseClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - lastPrismPulseTime < 0.22f) return;
+            lastPrismPulseTime = now;
+            audioSource.PlayOneShot(prismPulseClip, 0.58f);
         }
 
         private void PlayDeadboltLock()
         {
             if (audioSource != null && deadboltLockClip != null)
             {
-                audioSource.PlayOneShot(deadboltLockClip, 0.90f);
+                audioSource.PlayOneShot(deadboltLockClip, 0.72f);
             }
         }
 
@@ -667,33 +831,31 @@ namespace TheLastSignal.UI.Tasks
         {
             if (audioSource != null && successChimeClip != null)
             {
-                audioSource.PlayOneShot(successChimeClip, 0.90f);
+                audioSource.PlayOneShot(successChimeClip, 0.78f);
             }
         }
 
         private static AudioClip CreateRatchetClickClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.035f;
+            const int sampleRate = 44100;
+            const float duration = 0.035f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - (t / duration);
-                float noise = (UnityEngine.Random.value * 2f - 1f) * 0.35f;
+                float noise = ProceduralAudioUtility.HashNoise(i, 7103) * 0.30f;
                 float tone = Mathf.Sin(2f * Mathf.PI * 1800f * t) * 0.65f;
                 data[i] = (tone + noise) * env * 0.45f;
             }
-            AudioClip clip = AudioClip.Create("CR_Ratchet", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_Ratchet", data, sampleRate, 0.002f, 0.008f, 0.70f);
         }
 
         private static AudioClip CreatePrismPulseClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.22f;
+            const int sampleRate = 44100;
+            const float duration = 0.22f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
@@ -701,37 +863,33 @@ namespace TheLastSignal.UI.Tasks
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.7f);
                 float tone = Mathf.Sin(2f * Mathf.PI * 1046.5f * t) * 0.5f + // C6
-                             Mathf.Sin(2f * Mathf.PI * 2093.0f * t) * 0.3f;
+                             Mathf.Sin(2f * Mathf.PI * 2093.0f * t) * 0.25f;
                 data[i] = tone * env * 0.55f;
             }
-            AudioClip clip = AudioClip.Create("CR_PrismPulse", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_PrismPulse", data, sampleRate, 0.004f, 0.03f, 0.75f);
         }
 
         private static AudioClip CreateDeadboltLockClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.35f;
+            const int sampleRate = 44100;
+            const float duration = 0.35f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = 1f - Mathf.Pow(t / duration, 0.8f);
-                float thud = Mathf.Sin(2f * Mathf.PI * 65f * t) * 0.6f;
-                float snap = Mathf.Sin(2f * Mathf.PI * 800f * t) * 0.4f * Mathf.Exp(-t * 25f);
-                data[i] = (thud + snap) * env * 0.85f;
+                float thud = Mathf.Sin(2f * Mathf.PI * 65f * t) * 0.58f;
+                float snap = Mathf.Sin(2f * Mathf.PI * 800f * t) * 0.38f * Mathf.Exp(-t * 25f);
+                data[i] = (thud + snap) * env * 0.80f;
             }
-            AudioClip clip = AudioClip.Create("CR_Deadbolt", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_Deadbolt", data, sampleRate, 0.004f, 0.04f, 0.82f);
         }
 
         private static AudioClip CreateSuccessChimeClip()
         {
-            int sampleRate = 44100;
-            float duration = 0.85f;
+            const int sampleRate = 44100;
+            const float duration = 0.85f;
             int samples = (int)(sampleRate * duration);
             float[] data = new float[samples];
             float[] freqs = { 261.63f, 329.63f, 392.00f, 523.25f, 659.25f }; // C major 9th
@@ -747,14 +905,13 @@ namespace TheLastSignal.UI.Tasks
                     if (t >= noteStart)
                     {
                         float localT = t - noteStart;
-                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.20f;
+                        float noteAttack = Mathf.Clamp01(localT / 0.006f);
+                        sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * localT) * 0.18f * noteAttack;
                     }
                 }
                 data[i] = sum * env;
             }
-            AudioClip clip = AudioClip.Create("CR_SuccessChime", samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return ProceduralAudioUtility.BuildClip("CR_SuccessChime", data, sampleRate, 0.005f, 0.07f, 0.80f);
         }
 
         #endregion
@@ -763,7 +920,17 @@ namespace TheLastSignal.UI.Tasks
 
         public static CipherRingTaskUI GetOrCreateInstance()
         {
-            if (Instance != null) return Instance;
+            if (Instance != null)
+            {
+                if (Instance.builtLanguage == TheLastSignal.Core.GameLocalization.CurrentLanguage)
+                {
+                    return Instance;
+                }
+
+                Instance.gameObject.SetActive(false);
+                Destroy(Instance.gameObject);
+                _instance = null;
+            }
 
             Canvas canvas = null;
             GameObject hudCanvas = GameObject.Find("HUD_Canvas");
@@ -783,6 +950,10 @@ namespace TheLastSignal.UI.Tasks
             }
 
             _instance = CreateCipherRingUIHierarchy(canvas);
+            if (_instance != null)
+            {
+                _instance.builtLanguage = TheLastSignal.Core.GameLocalization.CurrentLanguage;
+            }
             return _instance;
         }
 
@@ -802,7 +973,7 @@ namespace TheLastSignal.UI.Tasks
 
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();
@@ -852,10 +1023,14 @@ namespace TheLastSignal.UI.Tasks
             headerRect.anchoredPosition = new Vector2(0, -32);
             headerRect.sizeDelta = new Vector2(-120, 36);
             TextMeshProUGUI headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            headerText.text = "CONCENTRIC CIPHER TERMINAL // ROTARY COUPLER";
+            headerText.text = TheLastSignal.Core.GameLocalization.Text("CĂN CHỈNH VÒNG MẬT MÃ", "CIPHER RING ALIGNMENT");
             headerText.fontSize = 20;
             headerText.alignment = TextAlignmentOptions.Center;
             headerText.fontStyle = FontStyles.Bold;
+            headerText.textWrappingMode = TextWrappingModes.NoWrap;
+            headerText.enableAutoSizing = true;
+            headerText.fontSizeMin = 12f;
+            headerText.fontSizeMax = 20f;
             headerText.color = new Color(0.92f, 0.96f, 1f, 1f);
 
             // Instruction Subtext
@@ -868,7 +1043,9 @@ namespace TheLastSignal.UI.Tasks
             instRect.anchoredPosition = new Vector2(0, -68);
             instRect.sizeDelta = new Vector2(-120, 26);
             TextMeshProUGUI instText = instGo.GetComponent<TextMeshProUGUI>();
-            instText.text = "Rotate coupled mechanical rings to align optical notches along the <color=#00FF7F>CENTRAL LASER BASELINE</color>.";
+            instText.text = TheLastSignal.Core.GameLocalization.Text(
+                "Xoay các vòng để đưa cả 3 khe hở khớp với <color=#00FF7F>TIA LASER PHÍA TRÊN</color> và giữ ổn định.",
+                "Rotate the rings to align all 3 notches with the <color=#00FF7F>TOP LASER BEAM</color> and hold.");
             instText.fontSize = 14;
             instText.alignment = TextAlignmentOptions.Center;
             instText.color = new Color(0.72f, 0.82f, 0.92f, 1f);
@@ -937,7 +1114,7 @@ namespace TheLastSignal.UI.Tasks
             cbtRect.anchoredPosition = new Vector2(0, -12);
             cbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI cbtText = cBayTitleGo.GetComponent<TextMeshProUGUI>();
-            cbtText.text = "[ OPTICAL ALIGNMENT CHAMBER // 3-TIER GEAR LINKAGE ]";
+            cbtText.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC ]", "[ OPTICAL ALIGNMENT CHAMBER ]");
             cbtText.fontSize = 13;
             cbtText.fontStyle = FontStyles.Bold;
             cbtText.alignment = TextAlignmentOptions.Center;
@@ -1018,7 +1195,7 @@ namespace TheLastSignal.UI.Tasks
             tbtRect.anchoredPosition = new Vector2(0, -12);
             tbtRect.sizeDelta = new Vector2(-20, 24);
             TextMeshProUGUI tbtText = tBayTitleGo.GetComponent<TextMeshProUGUI>();
-            tbtText.text = "[ ALIGNMENT TELEMETRY & OPTICS ]";
+            tbtText.text = TheLastSignal.Core.GameLocalization.Text("[ ĐO LƯỜNG CĂN CHỈNH & QUANG HỌC ]", "[ ALIGNMENT TELEMETRY & OPTICS ]");
             tbtText.fontSize = 13;
             tbtText.fontStyle = FontStyles.Bold;
             tbtText.alignment = TextAlignmentOptions.Center;
@@ -1036,10 +1213,10 @@ namespace TheLastSignal.UI.Tasks
             Image scImg = statusCardGo.GetComponent<Image>();
             scImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, "[1] OUTER RING:", "0.0° // DRIFT");
-            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, "[2] MID RING:", "0.0° // DRIFT");
-            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, "[3] INNER RING:", "0.0° // DRIFT");
-            TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, "BEAM FREQUENCY:", "640.0 THz // 468nm");
+            TextMeshProUGUI outerStatusTxt = CreateTelemetryRow(statusCardGo, 0, TheLastSignal.Core.GameLocalization.Text("[1] VÒNG NGOÀI:", "[1] OUTER RING:"), "0%");
+            TextMeshProUGUI midStatusTxt   = CreateTelemetryRow(statusCardGo, 1, TheLastSignal.Core.GameLocalization.Text("[2] VÒNG GIỮA:", "[2] MID RING:"), "0%");
+            TextMeshProUGUI innerStatusTxt = CreateTelemetryRow(statusCardGo, 2, TheLastSignal.Core.GameLocalization.Text("[3] VÒNG TRONG:", "[3] INNER RING:"), "0%");
+            TextMeshProUGUI beamFluxTxt    = CreateTelemetryRow(statusCardGo, 3, TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI VÒNG:", "RINGS LOCKED:"), TheLastSignal.Core.GameLocalization.Text("0 / 3 VÒNG KHỚP", "0 / 3 RINGS ALIGNED"));
 
             // Pneumatic Deadbolt Lock Progress Section
             GameObject lockCardGo = new GameObject("LockCard", typeof(RectTransform), typeof(Image));
@@ -1053,7 +1230,7 @@ namespace TheLastSignal.UI.Tasks
             Image lcImg = lockCardGo.GetComponent<Image>();
             lcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
-            TextMeshProUGUI lockStateTxt = CreateTelemetryRow(lockCardGo, 0, "DEADBOLT STATE:", "<color=#00F0FF>DISENGAGED</color>");
+            TextMeshProUGUI lockStateTxt = CreateTelemetryRow(lockCardGo, 0, TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI CHỐT:", "LOCK STATUS:"), TheLastSignal.Core.GameLocalization.Text("<color=#00F0FF>TIA LASER CHƯA KHỚP</color>", "<color=#00F0FF>LASER BEAM BLOCKED</color>"));
 
             // Progress Bar Frame for Stabilization Lock
             GameObject barFrameGo = new GameObject("LockBarFrame", typeof(RectTransform), typeof(Image));
@@ -1075,6 +1252,7 @@ namespace TheLastSignal.UI.Tasks
             bfillRect.offsetMin = new Vector2(2, 2);
             bfillRect.offsetMax = new Vector2(-2, -2);
             Image barFillImg = barFillGo.GetComponent<Image>();
+            barFillImg.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
             barFillImg.type = Image.Type.Filled;
             barFillImg.fillMethod = Image.FillMethod.Horizontal;
             barFillImg.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -1089,8 +1267,8 @@ namespace TheLastSignal.UI.Tasks
             btRect.offsetMin = Vector2.zero;
             btRect.offsetMax = Vector2.zero;
             TextMeshProUGUI barTxt = barTextGo.GetComponent<TextMeshProUGUI>();
-            barTxt.text = "AWAITING BEAM ALIGNMENT (0%)";
-            barTxt.fontSize = 10;
+            barTxt.text = TheLastSignal.Core.GameLocalization.Text("CHỜ CĂN CHỈNH TIA LASER (0%)", "AWAITING LASER ALIGNMENT (0%)");
+            barTxt.fontSize = 11.5f;
             barTxt.fontStyle = FontStyles.Bold;
             barTxt.alignment = TextAlignmentOptions.Center;
             barTxt.color = Color.white;
@@ -1115,12 +1293,13 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMin = new Vector2(10, 6);
             ltRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
-            legTxt.text = "<b>FULL 3-WAY GEAR RATIO LINKAGE:</b>\n" +
-                          "<color=#00F0FF>• [1] OUTER</color> : Drives Mid (+0.65x) & Inner (-0.35x)\n" +
-                          "<color=#00F0FF>• [2] MID</color>   : Drives Outer (-0.50x) & Inner (+0.60x)\n" +
-                          "<color=#00F0FF>• [3] INNER</color> : Drives Mid (-0.45x) & Outer (+0.30x)";
-            legTxt.fontSize = 11;
-            legTxt.lineSpacing = 12f;
+            legTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                          "<b>CƠ CHẾ KHỚP NỐI:</b>\n" +
+                          "Các vòng liên kết bánh răng với nhau — xoay một vòng sẽ kéo hai vòng còn lại. Căn lần lượt <b>Ngoài -> Giữa -> Trong</b> lên tia laser phía trên.",
+                          "<b>COUPLED RING RULE:</b>\n" +
+                          "All three rings are linked — rotating one turns the others. Align <b>Outer -> Mid -> Inner</b> to the top laser beam.");
+            legTxt.fontSize = 11.5f;
+            legTxt.lineSpacing = 4f;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
             // Controls Guideline Plate
@@ -1130,8 +1309,8 @@ namespace TheLastSignal.UI.Tasks
             ccardRect.anchorMin = new Vector2(0f, 0f);
             ccardRect.anchorMax = new Vector2(1f, 0f);
             ccardRect.pivot = new Vector2(0.5f, 0f);
-            ccardRect.anchoredPosition = new Vector2(0, 12);
-            ccardRect.sizeDelta = new Vector2(-28, 84);
+            ccardRect.anchoredPosition = new Vector2(0, 8);
+            ccardRect.sizeDelta = new Vector2(-28, 102);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 
@@ -1143,13 +1322,22 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMin = new Vector2(10, 6);
             ctRect.offsetMax = new Vector2(-10, -6);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
-            ctrlTxt.text = "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
-                           "• <b>[1 / 2 / 3]</b>: Select Outer / Mid / Inner Ring\n" +
-                           "• <b>[A / D] or [ARROWS]</b>: Rotate Selected Ring\n" +
-                           "• <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
-                           "• <b>[ESC]</b>: Emergency Disengage & Close";
-            ctrlTxt.fontSize = 10.5f;
-            ctrlTxt.lineSpacing = 10f;
+            ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
+                           "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
+                           "- <b>[1/2/3] hoặc [W/S/↑/↓]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
+                           "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng đang chọn\n" +
+                           "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
+                           "- <b>[ESC]</b>: Đóng bảng",
+                           "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
+                           "- <b>[1/2/3] or [W/S/↑/↓]</b>: Select Outer / Mid / Inner Ring\n" +
+                           "- <b>[A/D] or [←/→]</b>: Rotate Selected Ring\n" +
+                           "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
+                           "- <b>[ESC]</b>: Close Panel");
+            ctrlTxt.fontSize = 11.5f;
+            ctrlTxt.lineSpacing = 4f;
+            ctrlTxt.enableAutoSizing = true;
+            ctrlTxt.fontSizeMin = 11f;
+            ctrlTxt.fontSizeMax = 11.5f;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 
             // ==========================================
@@ -1177,7 +1365,12 @@ namespace TheLastSignal.UI.Tasks
             // Generate Ring 0 (Outer: dia 370), Ring 1 (Mid: dia 270), Ring 2 (Inner: dia 170)
             float[] ringDiameters = { 370f, 270f, 170f };
             float[] ringNotchRadii = { 185f, 135f, 85f };
-            string[] ringNames = { "OUTER RING", "MID RING", "INNER RING" };
+            string[] ringNames =
+            {
+                TheLastSignal.Core.GameLocalization.Text("VÒNG NGOÀI", "OUTER RING"),
+                TheLastSignal.Core.GameLocalization.Text("VÒNG GIỮA", "MID RING"),
+                TheLastSignal.Core.GameLocalization.Text("VÒNG TRONG", "INNER RING")
+            };
             TextMeshProUGUI[] statusTexts = { outerStatusTxt, midStatusTxt, innerStatusTxt };
 
             for (int i = 0; i < NumRings; i++)
@@ -1229,6 +1422,7 @@ namespace TheLastSignal.UI.Tasks
 
             ui.BindAllButtons();
 
+            TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(root);
             root.SetActive(false);
             return ui;
         }
@@ -1248,20 +1442,24 @@ namespace TheLastSignal.UI.Tasks
             lblGo.transform.SetParent(rowGo.transform, false);
             RectTransform lblRect = lblGo.GetComponent<RectTransform>();
             lblRect.anchorMin = new Vector2(0f, 0f);
-            lblRect.anchorMax = new Vector2(0.48f, 1f);
+            lblRect.anchorMax = new Vector2(0.44f, 1f);
             lblRect.offsetMin = Vector2.zero;
             lblRect.offsetMax = Vector2.zero;
             TextMeshProUGUI lblTxt = lblGo.GetComponent<TextMeshProUGUI>();
             lblTxt.text = label;
-            lblTxt.fontSize = 11;
+            lblTxt.fontSize = 11.5f;
             lblTxt.fontStyle = FontStyles.Bold;
             lblTxt.alignment = TextAlignmentOptions.MidlineLeft;
+            lblTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            lblTxt.enableAutoSizing = true;
+            lblTxt.fontSizeMin = 11f;
+            lblTxt.fontSizeMax = 11.5f;
             lblTxt.color = new Color(0.6f, 0.72f, 0.85f, 1f);
 
             GameObject valGo = new GameObject("Value", typeof(RectTransform), typeof(TextMeshProUGUI));
             valGo.transform.SetParent(rowGo.transform, false);
             RectTransform valRect = valGo.GetComponent<RectTransform>();
-            valRect.anchorMin = new Vector2(0.48f, 0f);
+            valRect.anchorMin = new Vector2(0.46f, 0f);
             valRect.anchorMax = new Vector2(1f, 1f);
             valRect.offsetMin = Vector2.zero;
             valRect.offsetMax = Vector2.zero;
@@ -1270,6 +1468,10 @@ namespace TheLastSignal.UI.Tasks
             valTxt.fontSize = 11.5f;
             valTxt.fontStyle = FontStyles.Bold;
             valTxt.alignment = TextAlignmentOptions.MidlineRight;
+            valTxt.textWrappingMode = TextWrappingModes.NoWrap;
+            valTxt.enableAutoSizing = true;
+            valTxt.fontSizeMin = 11f;
+            valTxt.fontSizeMax = 11.5f;
             valTxt.color = Color.white;
 
             return valTxt;

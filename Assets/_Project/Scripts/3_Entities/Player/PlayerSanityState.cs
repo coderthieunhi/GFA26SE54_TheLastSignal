@@ -33,9 +33,10 @@ namespace TheLastSignal.Entities.Player
 
         public float Sanity => IsNetworkSessionActive && IsSpawned ? sanity.Value : offlineSanity;
 
-        /// <summary>Stable per-player id SanitySystem/threshold events key off. OwnerClientId is 0 for
-        /// every player in single-player/offline mode, which is fine — there is only one player then.</summary>
-        public ulong PlayerId => IsNetworkSessionActive && IsSpawned ? OwnerClientId : 0ul;
+        /// <summary>Stable per-player id SanitySystem/threshold events key off.</summary>
+        public ulong PlayerId => IsNetworkSessionActive && IsSpawned
+            ? OwnerClientId
+            : unchecked((ulong)(uint)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this));
 
         public override void OnNetworkSpawn()
         {

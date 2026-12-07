@@ -76,6 +76,20 @@ namespace TheLastSignal.Core.Backend
         public string Role;
         public bool Incapacitated;
         public string FinalStatus;
+        public int MachinesRepaired;
+        public int TeammatesRevived;
+    }
+
+    /// <summary>In-match comms transcript row for Admin Portal Match Sessions inspection.</summary>
+    [System.Serializable]
+    public struct MatchChatLogEntry
+    {
+        public string Id;
+        public string Timestamp;
+        public string Channel;
+        public string Sender;
+        public string CharacterRole;
+        public string Message;
     }
 
     /// <summary>Wired in TLS-E03-S03.</summary>
@@ -84,7 +98,10 @@ namespace TheLastSignal.Core.Backend
     {
         public MatchOutcome Outcome;
         public float DurationSeconds;
+        public string MapName;
+        public string EndedReason;
         public MatchPlayerResult[] Players = System.Array.Empty<MatchPlayerResult>();
+        public MatchChatLogEntry[] ChatLogs = System.Array.Empty<MatchChatLogEntry>();
     }
 
     /// <summary>
@@ -96,6 +113,8 @@ namespace TheLastSignal.Core.Backend
     /// </summary>
     public interface IBackendClient
     {
+        Task<MatchBalanceConfig> FetchMatchConfigAsync();
+
         Task<JoinTokenValidationResult> ValidateTokenAsync(string joinToken, ulong clientTransportId);
 
         /// <summary>Wired in TLS-E03-S03.</summary>

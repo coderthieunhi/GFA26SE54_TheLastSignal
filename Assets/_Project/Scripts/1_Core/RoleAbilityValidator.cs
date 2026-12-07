@@ -1,3 +1,5 @@
+using Unity.Netcode;
+
 namespace TheLastSignal.Core
 {
     /// <summary>
@@ -7,14 +9,32 @@ namespace TheLastSignal.Core
     /// </summary>
     public static class RoleAbilityValidator
     {
+        public static bool IsSoloAllRolesActive =>
+            NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening;
+
         public static bool CanUseLogisticsAbility(SurvivorRole role)
         {
             return role == SurvivorRole.Logistics;
         }
 
+        public static bool CanUseLogisticsAbility(SurvivorRole role, bool allowSoloAllRoles)
+        {
+            return (allowSoloAllRoles && IsSoloAllRolesActive) || CanUseLogisticsAbility(role);
+        }
+
         public static bool CanUseDroneAbility(SurvivorRole role)
         {
             return role == SurvivorRole.DroneOperator;
+        }
+
+        public static bool CanUseDroneAbility(SurvivorRole role, bool allowSoloAllRoles)
+        {
+            return (allowSoloAllRoles && IsSoloAllRolesActive) || CanUseDroneAbility(role);
+        }
+
+        public static bool HasEngineerBonus(SurvivorRole role, bool allowSoloAllRoles)
+        {
+            return (allowSoloAllRoles && IsSoloAllRolesActive) || role == SurvivorRole.Engineer;
         }
     }
 }

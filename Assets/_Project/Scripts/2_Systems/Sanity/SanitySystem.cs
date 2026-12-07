@@ -90,6 +90,11 @@ namespace TheLastSignal.Systems.Sanity
                     continue;
                 }
 
+                if (state.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+                {
+                    continue;
+                }
+
                 ApplyTickToPlayer(state, states, tickSeconds);
             }
         }
@@ -108,21 +113,30 @@ namespace TheLastSignal.Systems.Sanity
             }
 
             bool inLight = lighting != null && lighting.IsLitExcludingOwner(position, ownConeOwnerId);
-            bool nearTeammate = IsNearAnyTeammate(state, controller, allStates);
+            bool nearTeammate = IsNearAnyTeammate(state, controller, allStates, out bool nearEngineer);
 
-            float newValue = ApplyTick(config, state.Sanity, inLight, ownFlashlightOn, nearTeammate, tickSeconds);
+            float newValue = ApplyTick(config, state.Sanity, inLight, ownFlashlightOn, nearTeammate, nearEngineer, tickSeconds);
             state.ServerSetSanity(newValue);
 
             SanityLevel newLevel = LevelFor(newValue);
-            if (!lastLevelByPlayer.TryGetValue(state.PlayerId, out SanityLevel previousLevel) || previousLevel != newLevel)
+            if (!lastLevelByPlayer.TryGetValue(state.PlayerId, out SanityLevel previousLevel))
+            {
+                lastLevelByPlayer[state.PlayerId] = newLevel;
+            }
+            else if (previousLevel != newLevel)
             {
                 lastLevelByPlayer[state.PlayerId] = newLevel;
                 onThresholdCrossed?.Invoke(state.PlayerId, newLevel);
             }
         }
 
-        private bool IsNearAnyTeammate(PlayerSanityState self, PlayerController selfController, IReadOnlyList<PlayerSanityState> allStates)
+        private bool IsNearAnyTeammate(
+            PlayerSanityState self,
+            PlayerController selfController,
+            IReadOnlyList<PlayerSanityState> allStates,
+            out bool nearEngineer)
         {
+            nearEngineer = false;
             if (selfController == null)
             {
                 return false;
@@ -130,6 +144,7 @@ namespace TheLastSignal.Systems.Sanity
 
             float radiusSqr = config.TeammateRadius * config.TeammateRadius;
             Vector2 selfPosition = selfController.transform.position;
+            bool foundTeammate = false;
 
             for (int i = 0; i < allStates.Count; i++)
             {
@@ -145,29 +160,37 @@ namespace TheLastSignal.Systems.Sanity
                     continue;
                 }
 
+                if (otherController.TryGetComponent(out PlayerHealth otherHealth) && !otherHealth.IsAlive)
+                {
+                    continue;
+                }
+
                 if (((Vector2)otherController.transform.position - selfPosition).sqrMagnitude <= radiusSqr)
                 {
-                    return true;
+                    foundTeammate = true;
+                    if (otherController.TryGetComponent(out PlayerRole otherRole) &&
+                        otherRole.Role == TheLastSignal.Core.SurvivorRole.Engineer)
+                    {
+                        nearEngineer = true;
+                    }
                 }
             }
 
-            return false;
+            return foundTeammate;
         }
 
         /// <summary>
-        /// Pure, dependency-free core of a single Sanity tick — no GameObjects, no NetworkVariables.
-        /// Exposed (rather than kept as an inline instance method) specifically so EditMode tests can
-        /// exercise drain/recovery/stacking/clamping directly, without building a PlayerController/
-        /// PlayerFlashlight/NetworkBehaviour object graph just to reach this math. See
-        /// SanitySystemTests.cs. Implements exactly the design brief's rules:
-        /// - in light: +LightRecoveryPerSecond.
-        /// - else: -DarknessDrainPerSecond, halved (by FlashlightDrainMultiplier) if the player's own
-        ///   flashlight is on (their own light never counts as "in light" for the recovery branch above —
-        ///   see LightingController.IsLitExcludingOwner).
-        /// - near a teammate: +TeammateRecoveryPerSecond, additive on top of whichever branch above ran.
-        /// - clamped to [0, MaxSanity].
+        /// Pure, dependency-free core of a single Sanity tick — preserves original signature for unit tests.
         /// </summary>
         public static float ApplyTick(SanityConfigSO config, float currentValue, bool inLight, bool ownFlashlightOn, bool nearTeammate, float tickSeconds)
+        {
+            return ApplyTick(config, currentValue, inLight, ownFlashlightOn, nearTeammate, false, tickSeconds);
+        }
+
+        /// <summary>
+        /// Overload supporting Engineer passive aura (+0.75 Sanity/s stabilizing nearby teammates).
+        /// </summary>
+        public static float ApplyTick(SanityConfigSO config, float currentValue, bool inLight, bool ownFlashlightOn, bool nearTeammate, bool nearEngineer, float tickSeconds)
         {
             float delta;
             if (inLight)
@@ -190,6 +213,11 @@ namespace TheLastSignal.Systems.Sanity
                 delta += config.TeammateRecoveryPerSecond;
             }
 
+            if (nearEngineer)
+            {
+                delta += config.EngineerAuraBonusPerSecond;
+            }
+
             return Mathf.Clamp(currentValue + delta * tickSeconds, 0f, config.MaxSanity);
         }
 
@@ -198,12 +226,11 @@ namespace TheLastSignal.Systems.Sanity
             return config != null ? config.LevelFor(value) : SanityLevel.Normal;
         }
 
-        /// <summary>Slot 3 is always the Shade (see GameCharacterRole.forSlot) — "the Shade has no
-        /// Sanity" per the design, so it is skipped entirely rather than ticked and ignored.</summary>
+        /// <summary>The Shade has no Sanity (per F-09), so monster entities are skipped entirely.</summary>
         private static bool IsShade(PlayerSanityState state)
         {
             PlayerController controller = state.GetComponent<PlayerController>();
-            return controller != null && controller.SlotIndex == 3;
+            return controller != null && controller.IsMonster;
         }
     }
 }

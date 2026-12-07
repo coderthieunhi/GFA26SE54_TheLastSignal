@@ -1,5 +1,6 @@
 using UnityEngine;
 using TheLastSignal.Core;
+using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.EventBus;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
@@ -21,6 +22,7 @@ namespace TheLastSignal.Entities.Environment
 
         [Header("Visuals")]
         [SerializeField] private SpriteRenderer consoleRenderer;
+        [SerializeField] private bool tintConsoleRenderer = true;
         [SerializeField] private Color normalColor = new Color(0.3f, 0.8f, 1f, 1f);
         [SerializeField] private Color activatedColor = new Color(1f, 0.3f, 0.2f, 1f);
 
@@ -28,7 +30,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
-            if (consoleRenderer == null)
+            if (consoleRenderer == null && tintConsoleRenderer)
             {
                 consoleRenderer = GetComponent<SpriteRenderer>();
             }
@@ -57,11 +59,6 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void ResetConsole()
         {
-            if (!isActivated)
-            {
-                return;
-            }
-
             isActivated = false;
             isAvailable = true;
             ApplyVisualState();
@@ -81,34 +78,75 @@ namespace TheLastSignal.Entities.Environment
         {
             if (isActivated)
             {
-                return "Reactor Activated [Evacuate!]";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "Lò Đã Kích Hoạt [Hãy Sơ Tán Ngay!]",
+                    "Reactor Activated [Evacuate Now!]");
             }
 
-            return "[E] Activate Reactor Core";
+            return TheLastSignal.Core.GameLocalization.Text(
+                "[E] Gạt Cần Kích Hoạt Lò Phản Ứng",
+                "[E] Activate Reactor Core");
         }
 
-        public override bool CanInteract(PlayerController player)
+        public bool CanActivateState()
         {
-            if (isActivated)
+            if (isActivated || !isAvailable)
             {
                 return false;
             }
 
-            if (!base.CanInteract(player))
+            if (GameManager.Instance != null)
             {
-                return false;
-            }
+                if (GameManager.Instance.CurrentState != GameSessionState.Gameplay)
+                {
+                    return false;
+                }
 
-            if (GameManager.Instance != null && GameManager.Instance.CurrentState != GameSessionState.Gameplay)
-            {
-                return false;
+                // Do not allow Reactor Core console to jump straight to Evacuation before required machines are repaired (F-08)
+                if (GameManager.Instance.RepairedMachinesCount < GameManager.Instance.RequiredRepairs)
+                {
+                    return false;
+                }
             }
 
             return true;
         }
 
+        public override bool CanInteract(PlayerController player)
+        {
+            if (player == null || player.IsMonster) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
+
+            if (!CanActivateState())
+            {
+                return false;
+            }
+
+            return base.CanInteract(player);
+        }
+
+        /// <summary>
+        /// Allows a secondary interaction terminal (such as the Master Console) to activate
+        /// this shared reactor core without checking distance against the core collider.
+        /// </summary>
+        public void ActivateFromProxy(PlayerController player)
+        {
+            if (!CanActivateState())
+            {
+                return;
+            }
+
+            ProcessInteraction(player);
+        }
+
         protected override void ProcessInteraction(PlayerController player)
         {
+            ReactorCoreConsole[] allConsoles = FindObjectsByType<ReactorCoreConsole>(FindObjectsInactive.Include);
+            for (int i = 0; i < allConsoles.Length; i++)
+            {
+                allConsoles[i]?.ApplyNetworkActivation(true);
+            }
+
             isActivated = true;
             isAvailable = false;
             ApplyVisualState();
@@ -123,7 +161,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void ApplyVisualState()
         {
-            if (consoleRenderer != null)
+            if (tintConsoleRenderer && consoleRenderer != null)
             {
                 consoleRenderer.color = isActivated ? activatedColor : normalColor;
             }
@@ -139,9 +177,14 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void ApplyNetworkActivation(bool activated)
         {
+            bool wasActivated = isActivated;
             isActivated = activated;
             isAvailable = !activated;
             ApplyVisualState();
+            if (activated && !wasActivated)
+            {
+                GameAudioDirector.PlayReactorActivated();
+            }
         }
     }
 }

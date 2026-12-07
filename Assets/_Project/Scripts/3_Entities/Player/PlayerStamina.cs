@@ -17,19 +17,33 @@ namespace TheLastSignal.Entities.Player
         private static bool IsNetworkSessionActive =>
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
+        private const float DefaultBaseStamina = 100f;
+        private const float EngineerBonusStamina = 40f;
+        private const float NormalRegenDelay = 0.55f;
+        private const float ExhaustedRegenDelay = 1.05f;
+        private const float ExhaustedRecoverRatio = 0.22f;
+
         private readonly NetworkVariable<float> maxStamina = new NetworkVariable<float>(
-            100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+            DefaultBaseStamina, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private readonly NetworkVariable<float> currentStamina = new NetworkVariable<float>(
-            100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+            DefaultBaseStamina, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
-        private float offlineMax = 100f;
-        private float offlineCurrent = 100f;
+        private readonly NetworkVariable<bool> isExhausted = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private float offlineMax = DefaultBaseStamina;
+        private float offlineCurrent = DefaultBaseStamina;
+        private bool offlineExhausted = false;
+        private float regenDelayTimer = 0f;
+        private float netSyncTimer = 0f;
 
         private PlayerRole playerRole;
 
         public float MaxStamina => IsNetworkSessionActive && IsSpawned ? maxStamina.Value : offlineMax;
         public float CurrentStamina => IsNetworkSessionActive && IsSpawned ? currentStamina.Value : offlineCurrent;
+        public bool IsExhausted => IsNetworkSessionActive && IsSpawned ? isExhausted.Value : offlineExhausted;
+        public bool CanSprint => CurrentStamina > 0.5f && !IsExhausted;
 
         private void Awake()
         {
@@ -39,6 +53,7 @@ namespace TheLastSignal.Entities.Player
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();
+            netSyncTimer = 0f;
             playerRole.OnRoleChanged += HandleRoleChanged;
             ApplyCapacityForCurrentRole();
         }
@@ -51,10 +66,29 @@ namespace TheLastSignal.Entities.Player
 
         private void Start()
         {
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged -= HandleRoleChanged;
+                playerRole.OnRoleChanged += HandleRoleChanged;
+            }
             if (!IsNetworkSessionActive)
             {
                 ApplyCapacityForCurrentRole();
             }
+        }
+
+        public override void OnDestroy()
+        {
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged -= HandleRoleChanged;
+            }
+            base.OnDestroy();
+        }
+
+        public void ResetForNewMatch()
+        {
+            ApplyCapacityForCurrentRole();
         }
 
         private void HandleRoleChanged(TheLastSignal.Core.SurvivorRole role)
@@ -62,12 +96,35 @@ namespace TheLastSignal.Entities.Player
             ApplyCapacityForCurrentRole();
         }
 
+        private static float GetNormalRegenDelay() =>
+            TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.staminaNormalRegenDelaySec
+                : NormalRegenDelay;
+
+        private static float GetExhaustedRegenDelay() =>
+            TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.staminaExhaustedRegenDelaySec
+                : ExhaustedRegenDelay;
+
+        private static float GetExhaustedRecoverRatio() =>
+            TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.staminaExhaustedRecoverRatio
+                : ExhaustedRecoverRatio;
+
         /// <summary>Server-only (and the offline-fallback writer). Resets capacity to the role's
-        /// configured value and refills current to full — called once the role is known, and again on
-        /// RestartSession via the same OnRoleChanged event firing with the freshly-reassigned role.</summary>
+        /// configured value (Engineer gets +40 stamina over other roles: 140 vs 100) and refills current to full.</summary>
         private void ApplyCapacityForCurrentRole()
         {
-            float capacity = playerRole.Data != null ? playerRole.Data.staminaCapacity : 100f;
+            float baseFallback = TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.survivorBaseStamina
+                : DefaultBaseStamina;
+            float capacity = playerRole.Data != null
+                ? playerRole.Data.staminaCapacity
+                : (playerRole.Role == TheLastSignal.Core.SurvivorRole.Engineer
+                    ? baseFallback + EngineerBonusStamina
+                    : baseFallback);
+
+            regenDelayTimer = 0f;
 
             if (IsNetworkSessionActive)
             {
@@ -78,11 +135,106 @@ namespace TheLastSignal.Entities.Player
 
                 maxStamina.Value = capacity;
                 currentStamina.Value = capacity;
+                isExhausted.Value = false;
             }
             else
             {
                 offlineMax = capacity;
                 offlineCurrent = capacity;
+                offlineExhausted = false;
+            }
+        }
+
+        /// <summary>
+        /// Server-authoritative (and offline fallback) stamina consumption/regeneration tick for sprinting.
+        /// Enforces a regen delay after sprinting and an exhaustion lockout until 22% stamina recovers.
+        /// </summary>
+        public void TickSprint(bool isSprinting, float deltaTime, float drainPerSec = 18f, float regenPerSec = 14f)
+        {
+            if (deltaTime <= 0f) return;
+
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer) return;
+
+                float maxVal = Mathf.Max(1f, maxStamina.Value);
+                float cur = currentStamina.Value;
+                bool exhausted = isExhausted.Value;
+
+                if (isSprinting && !exhausted)
+                {
+                    cur = Mathf.Max(0f, cur - (drainPerSec * deltaTime));
+                    if (cur <= 0.01f)
+                    {
+                        cur = 0f;
+                        exhausted = true;
+                        regenDelayTimer = GetExhaustedRegenDelay();
+                    }
+                    else
+                    {
+                        regenDelayTimer = GetNormalRegenDelay();
+                    }
+                }
+                else
+                {
+                    if (regenDelayTimer > 0f)
+                    {
+                        regenDelayTimer = Mathf.Max(0f, regenDelayTimer - deltaTime);
+                    }
+                    else if (cur < maxVal)
+                    {
+                        cur = Mathf.Min(maxVal, cur + (regenPerSec * deltaTime));
+                        if (exhausted && cur >= maxVal * GetExhaustedRecoverRatio())
+                        {
+                            exhausted = false;
+                        }
+                    }
+                }
+
+                netSyncTimer += deltaTime;
+                bool edgeOrLargeDelta = cur <= 0f || cur >= maxVal || isExhausted.Value != exhausted || Mathf.Abs(cur - currentStamina.Value) >= 2f;
+                if (!Mathf.Approximately(cur, currentStamina.Value) && (edgeOrLargeDelta || netSyncTimer >= 0.1f))
+                {
+                    netSyncTimer = 0f;
+                    currentStamina.Value = cur;
+                }
+                if (isExhausted.Value != exhausted)
+                {
+                    isExhausted.Value = exhausted;
+                }
+            }
+            else
+            {
+                float maxVal = Mathf.Max(1f, offlineMax);
+                if (isSprinting && !offlineExhausted)
+                {
+                    offlineCurrent = Mathf.Max(0f, offlineCurrent - (drainPerSec * deltaTime));
+                    if (offlineCurrent <= 0.01f)
+                    {
+                        offlineCurrent = 0f;
+                        offlineExhausted = true;
+                        regenDelayTimer = GetExhaustedRegenDelay();
+                    }
+                    else
+                    {
+                        regenDelayTimer = GetNormalRegenDelay();
+                    }
+                }
+                else
+                {
+                    if (regenDelayTimer > 0f)
+                    {
+                        regenDelayTimer = Mathf.Max(0f, regenDelayTimer - deltaTime);
+                    }
+                    else if (offlineCurrent < maxVal)
+                    {
+                        offlineCurrent = Mathf.Min(maxVal, offlineCurrent + (regenPerSec * deltaTime));
+                        if (offlineExhausted && offlineCurrent >= maxVal * GetExhaustedRecoverRatio())
+                        {
+                            offlineExhausted = false;
+                        }
+                    }
+                }
             }
         }
     }

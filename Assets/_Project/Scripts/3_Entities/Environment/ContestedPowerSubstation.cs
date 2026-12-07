@@ -1,39 +1,58 @@
 using System.Collections;
 using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using TMPro;
+using TheLastSignal.Core;
+using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
+using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.Systems.Lighting;
 
 namespace TheLastSignal.Entities.Environment
 {
-    public enum SubstationState
+    public enum SubstationState : byte
     {
         Unpowered, // Dark, broken/smashed. Survivors can channel [E] for 3s to restore power.
-        Powered    // Active high-beam floodlights for 25s. Monster can smash it in 1s.
+        Powered    // Active high-beam floodlights for 8s. Monster can smash it in 0.8s.
     }
 
     /// <summary>
     /// Contested Power Substation at Node A center for 3v1 asymmetrical gameplay.
-    /// Survivors channel [E] for 3.0s to illuminate the junction for 25s, revealing and slowing the monster.
-    /// The Monster player can smash the substation in 1.0s to plunge the junction back into darkness.
+    /// Survivors channel [E] for 3.0s to illuminate the junction, revealing and slowing the monster.
+    /// The Monster player can smash the substation to plunge the junction back into darkness.
     /// </summary>
     [RequireComponent(typeof(Collider2D), typeof(AudioSource))]
-    public class ContestedPowerSubstation : InteractableBase
+    public class ContestedPowerSubstation : NetworkInteractableBase
     {
         [Header("State & Durations")]
         [SerializeField] private SubstationState state = SubstationState.Unpowered;
-        [SerializeField] private float powerDuration = 25f;
+        [SerializeField] private float powerDuration = 8f; // 8-second burst window for high tension
         [SerializeField] private float survivorChannelDuration = 3.0f;
         [SerializeField] private float monsterChannelDuration = 0.8f;
         [SerializeField] private float monsterSlowMultiplier = 0.8f; // -20% speed debuff in light
 
-        [Header("Lighting")]
+        [Header("Internal & Outward Lighting")]
         [SerializeField] private Light2D consoleLight;
-        [SerializeField] private List<Light2D> floodlights = new List<Light2D>();
+        [SerializeField] private Light2D coreLight;
+        [SerializeField] private Light2D chamberDeckLight;
+        [SerializeField] private List<Light2D> outwardBeams = new List<Light2D>();
+        [SerializeField] private ParticleSystem beamParticles;
+
+        [Header("Node A Network Environmental Lighting")]
+        [SerializeField] private List<Light2D> nodeAEnvironmentalLights = new List<Light2D>();
+        [SerializeField] private GameplayLightSource gameplayLightSource;
+
+        [Header("Calibrated Base Lighting Intensities")]
+        [SerializeField] private float baseCoreIntensity = 1.6f;
+        [SerializeField] private float baseDeckIntensity = 0.35f;
+        [SerializeField] private float baseConnectorIntensity = 0.5f;
+        [SerializeField] private float baseConsoleIntensity = 0.35f;
+        [SerializeField] private float baseEnvironmentalLightIntensity = 0.50f;
 
         [Header("Visual Sprites")]
         [SerializeField] private SpriteRenderer spriteRenderer;
@@ -47,11 +66,21 @@ namespace TheLastSignal.Entities.Environment
         [SerializeField] private AudioClip smashClip;
         [SerializeField] private AudioClip alarmClip;
 
+        // Network-authoritative replicated state
+        private readonly NetworkVariable<SubstationState> netState = new NetworkVariable<SubstationState>(
+            SubstationState.Unpowered, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<float> netPowerTimer = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         // Runtime Tracking
         private float currentPowerTimer = 0f;
+        private float nextTimerNetSyncTime = 0f;
         private PlayerController activeChanneler = null;
         private float channelProgress = 0f;
         private bool isChannelingAsMonster = false;
+        private Coroutine spoolUpCoroutine;
+        private Coroutine alarmBurstCoroutine;
+        private Coroutine sparksCoroutine;
 
         // UI Progress Bar
         private GameObject progressCanvasGo;
@@ -61,7 +90,45 @@ namespace TheLastSignal.Entities.Environment
 
         // Boundary of Node A junction chamber for monster debuff
         private Bounds nodeABounds = new Bounds(new Vector3(-0.5f, 27.5f, 0f), new Vector3(8f, 8f, 10f));
-        private List<PlayerController> slowedMonsters = new List<PlayerController>();
+        private readonly List<PlayerController> slowedMonsters = new List<PlayerController>();
+        private readonly List<ShadeAIController> slowedAiShades = new List<ShadeAIController>();
+
+        private static readonly List<ContestedPowerSubstation> activeSubstations = new List<ContestedPowerSubstation>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSubstationRegistry()
+        {
+            activeSubstations.Clear();
+        }
+
+        /// <summary>
+        /// Checks whether a world position is inside any currently Powered Contested Power Substation flood zone.
+        /// </summary>
+        public static bool IsPositionInPoweredZone(Vector2 worldPos, out float slowMultiplier)
+        {
+            return IsPositionInPoweredZone(worldPos, out slowMultiplier, out _);
+        }
+
+        public static bool IsPositionInPoweredZone(Vector2 worldPos, out float slowMultiplier, out Vector2 center)
+        {
+            for (int i = 0; i < activeSubstations.Count; i++)
+            {
+                ContestedPowerSubstation sub = activeSubstations[i];
+                if (sub != null && sub.isActiveAndEnabled && sub.state == SubstationState.Powered)
+                {
+                    Vector3 p = new Vector3(worldPos.x, worldPos.y, sub.transform.position.z);
+                    if (sub.nodeABounds.Contains(p))
+                    {
+                        slowMultiplier = sub.monsterSlowMultiplier;
+                        center = sub.nodeABounds.center;
+                        return true;
+                    }
+                }
+            }
+            slowMultiplier = 1f;
+            center = worldPos;
+            return false;
+        }
 
         public SubstationState State => state;
         public float RemainingPowerTime => currentPowerTimer;
@@ -69,21 +136,21 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
-            if (audioSource == null)
-            {
-                audioSource = GetComponent<AudioSource>();
-            }
+            nodeABounds = new Bounds(transform.position, new Vector3(8.5f, 8.5f, 10f));
 
+            if (audioSource == null) audioSource = GetComponent<AudioSource>();
             if (audioSource != null)
             {
-                audioSource.playOnAwake = false;
-                audioSource.spatialBlend = 0.5f;
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(audioSource, 2.5f, 18.0f);
+                audioSource.volume = 0.65f;
             }
 
             if (consoleLight == null)
             {
                 consoleLight = GetComponentInChildren<Light2D>();
             }
+
+            EnsureGameplayLightSource();
 
             if (spriteRenderer == null)
             {
@@ -93,21 +160,73 @@ namespace TheLastSignal.Entities.Environment
             if (unpoweredSprite == null)
             {
 #if UNITY_EDITOR
-                unpoweredSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Sprites/Environments/Junction/Props/Prop_NodeA_BioReactor_Unpowered.png");
+                unpoweredSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Sprites/Environments/Junction/Props/Prop_NodeA_Substation_Unpowered.png");
 #endif
             }
 
             if (poweredSprite == null)
             {
 #if UNITY_EDITOR
-                poweredSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Sprites/Environments/Junction/Props/Prop_NodeA_BioReactor_Powered.png");
+                poweredSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Sprites/Environments/Junction/Props/Prop_NodeA_Substation_Powered.png");
 #endif
             }
 
             CreateProceduralAudioClips();
             EnsureProgressBarUI();
-            InitializeFloodlights();
             UpdateVisualState();
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            base.OnNetworkSpawn();
+            netState.OnValueChanged += HandleNetStateChanged;
+            netPowerTimer.OnValueChanged += HandleNetPowerTimerChanged;
+
+            if (IsServer)
+            {
+                netState.Value = state;
+                netPowerTimer.Value = currentPowerTimer;
+            }
+            else
+            {
+                state = netState.Value;
+                currentPowerTimer = netPowerTimer.Value;
+                UpdateVisualState();
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            netState.OnValueChanged -= HandleNetStateChanged;
+            netPowerTimer.OnValueChanged -= HandleNetPowerTimerChanged;
+            base.OnNetworkDespawn();
+        }
+
+        private void HandleNetStateChanged(SubstationState previous, SubstationState current)
+        {
+            if (IsServer) return;
+            state = current;
+            if (current == SubstationState.Unpowered)
+            {
+                currentPowerTimer = 0f;
+                if (audioSource != null && audioSource.isPlaying && audioSource.clip == humClip)
+                {
+                    audioSource.Stop();
+                }
+            }
+            else
+            {
+                currentPowerTimer = Mathf.Max(currentPowerTimer, netPowerTimer.Value);
+            }
+            UpdateVisualState();
+        }
+
+        private void HandleNetPowerTimerChanged(float previous, float current)
+        {
+            if (!IsServer)
+            {
+                currentPowerTimer = current;
+            }
         }
 
         private void Update()
@@ -122,18 +241,23 @@ namespace TheLastSignal.Entities.Environment
             // Note: promptMessage is shown by InteractionPromptUI
             if (state == SubstationState.Unpowered)
             {
-                return "[E] Khởi động Lưới điện Node A (3s)";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "[E] Giữ (3s) để Bật Đèn Node A",
+                    "[E] Hold (3s) to Power Node A Lights");
             }
             else
             {
                 int sec = Mathf.CeilToInt(currentPowerTimer);
-                return $"[E] Lưới điện đang bật ({sec}s) | Quái vật [E]: Đập phá";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"[E] Giữ (0.8s) để Phá Cầu Dao Node A ({sec}s)",
+                    $"[E] Hold (0.8s) to Sabotage Node A Breaker ({sec}s)");
             }
         }
 
         public override bool CanInteract(PlayerController player)
         {
             if (player == null) return false;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
             if (activeChanneler != null && activeChanneler != player) return false;
 
             bool isMonster = player.IsMonster;
@@ -185,7 +309,9 @@ namespace TheLastSignal.Entities.Environment
 
                 if (progressText != null)
                 {
-                    progressText.text = asMonster ? "ĐANG ĐẬP PHÁ CẦU DAO (0%)..." : "ĐANG ĐÓNG CẦU DAO (0%)...";
+                    progressText.text = asMonster
+                        ? TheLastSignal.Core.GameLocalization.Text("ĐANG ĐẬP PHÁ CẦU DAO (0%)...", "SABOTAGING BREAKER (0%)...")
+                        : TheLastSignal.Core.GameLocalization.Text("ĐANG ĐÓNG CẦU DAO (0%)...", "CLOSING BREAKER (0%)...");
                     progressText.color = asMonster ? new Color(1f, 0.3f, 0.2f) : new Color(0.3f, 0.9f, 1f);
                 }
 
@@ -202,6 +328,32 @@ namespace TheLastSignal.Entities.Environment
         {
             if (activeChanneler == null) return;
 
+            if (TheLastSignal.UI.PauseMenuUI.IsPaused || TheLastSignal.UI.SurvivorChatUI.IsTyping)
+            {
+                CancelChanneling();
+                return;
+            }
+
+            if (activeChanneler.IsMovementLocked ||
+                (activeChanneler.TryGetComponent(out ShadeStunState stun) && stun.IsStunned))
+            {
+                CancelChanneling();
+                return;
+            }
+
+            if ((isChannelingAsMonster && state != SubstationState.Powered) ||
+                (!isChannelingAsMonster && state != SubstationState.Unpowered))
+            {
+                CancelChanneling();
+                return;
+            }
+
+            if (activeChanneler.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive)
+            {
+                CancelChanneling();
+                return;
+            }
+
             // Check distance to closest edge of console collider
             Collider2D col = GetComponent<Collider2D>();
             Vector2 closest = col != null ? col.ClosestPoint(activeChanneler.transform.position) : (Vector2)transform.position;
@@ -209,6 +361,19 @@ namespace TheLastSignal.Entities.Environment
             float maxAllowedDist = Mathf.Max(activeChanneler.InteractionRange + 0.8f, 2.5f);
 
             if (distSqr > maxAllowedDist * maxAllowedDist)
+            {
+                CancelChanneling();
+                return;
+            }
+
+            bool isHoldingE = false;
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed)
+            {
+                isHoldingE = true;
+            }
+#endif
+            if (!isHoldingE)
             {
                 CancelChanneling();
                 return;
@@ -226,7 +391,9 @@ namespace TheLastSignal.Entities.Environment
             if (progressText != null)
             {
                 int p = Mathf.RoundToInt(pct * 100f);
-                progressText.text = isChannelingAsMonster ? $"ĐANG ĐẬP PHÁ ({p}%)" : $"ĐANG ĐÓNG CẦU DAO ({p}%)";
+                progressText.text = isChannelingAsMonster
+                    ? TheLastSignal.Core.GameLocalization.Text($"ĐANG ĐẬP PHÁ ({p}%)", $"SABOTAGING ({p}%)")
+                    : TheLastSignal.Core.GameLocalization.Text($"ĐANG ĐÓNG CẦU DAO ({p}%)", $"CLOSING BREAKER ({p}%)");
             }
 
             if (channelProgress >= duration)
@@ -239,16 +406,46 @@ namespace TheLastSignal.Entities.Environment
         {
             if (progressCanvasGo != null) progressCanvasGo.SetActive(false);
 
-            if (isChannelingAsMonster)
-            {
-                SmashBreaker();
-            }
-            else
-            {
-                PowerOn();
-            }
-
+            bool asMonster = isChannelingAsMonster;
             activeChanneler = null;
+
+            if (!IsNetworkSessionActive || IsServer)
+            {
+                if (asMonster && state == SubstationState.Powered) SmashBreaker();
+                else if (!asMonster && state == SubstationState.Unpowered) PowerOn();
+            }
+            else if (IsSpawned)
+            {
+                if (asMonster) RequestSmashBreakerServerRpc();
+                else RequestPowerOnServerRpc();
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestPowerOnServerRpc(RpcParams rpcParams = default)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (state != SubstationState.Unpowered) return;
+            if (!TryGetPlayerByClientId(rpcParams.Receive.SenderClientId, out PlayerController player)) return;
+            if (player.IsMonster) return;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
+            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 0.8f, 2.5f))) return;
+
+            PowerOn();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestSmashBreakerServerRpc(RpcParams rpcParams = default)
+        {
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlaying) return;
+            if (state != SubstationState.Powered) return;
+            if (!TryGetPlayerByClientId(rpcParams.Receive.SenderClientId, out PlayerController player)) return;
+            if (!player.IsMonster) return;
+            if (player.TryGetComponent(out ShadeStunState stun) && stun.IsStunned) return;
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
+            if (!IsWithinInteractionRange(player, Mathf.Max(player.InteractionRange + 1.5f, 3.0f))) return;
+
+            SmashBreaker();
         }
 
         private void CancelChanneling()
@@ -261,29 +458,103 @@ namespace TheLastSignal.Entities.Environment
 
         public void PowerOn()
         {
-            state = SubstationState.Powered;
-            currentPowerTimer = powerDuration;
+            if (IsNetworkSessionActive && IsSpawned)
+            {
+                if (!IsServer)
+                {
+                    RequestPowerOnServerRpc();
+                    return;
+                }
+                state = SubstationState.Powered;
+                currentPowerTimer = powerDuration;
+                nextTimerNetSyncTime = Time.unscaledTime + 0.25f;
+                netState.Value = SubstationState.Powered;
+                netPowerTimer.Value = powerDuration;
+                UpdateVisualState();
+                PlayPowerOnFxClientRpc();
+            }
+            else
+            {
+                state = SubstationState.Powered;
+                currentPowerTimer = powerDuration;
+                UpdateVisualState();
+                PlayLocalPowerOnFx();
+            }
 
-            UpdateVisualState();
-            if (clankClip != null && audioSource != null) audioSource.PlayOneShot(clankClip);
-            PlaySound(humClip, loop: true);
-
-            Debug.Log("<color=green>[ContestedPowerSubstation] POWER RESTORED! High-beam floodlights active for 25s.</color>");
+            Debug.Log("<color=green>[ContestedPowerSubstation] POWER RESTORED! 8s emergency floodlight burst active.</color>");
         }
 
         public void SmashBreaker()
         {
-            state = SubstationState.Unpowered;
-            currentPowerTimer = 0f;
-
-            UpdateVisualState();
-            PlaySound(smashClip);
-            StartCoroutine(PlayAlarmBurst());
-
-            // Sparks / flicker effect
-            StartCoroutine(FlashSparks());
+            if (IsNetworkSessionActive && IsSpawned)
+            {
+                if (!IsServer)
+                {
+                    RequestSmashBreakerServerRpc();
+                    return;
+                }
+                state = SubstationState.Unpowered;
+                currentPowerTimer = 0f;
+                netState.Value = SubstationState.Unpowered;
+                netPowerTimer.Value = 0f;
+                StopLocalFxCoroutines();
+                UpdateVisualState();
+                PlaySmashFxClientRpc();
+            }
+            else
+            {
+                state = SubstationState.Unpowered;
+                currentPowerTimer = 0f;
+                StopLocalFxCoroutines();
+                UpdateVisualState();
+                PlayLocalSmashFx();
+            }
 
             Debug.Log("<color=red>[ContestedPowerSubstation] BREAKER SMASHED BY MONSTER! Total blackout triggered.</color>");
+        }
+
+        [ClientRpc]
+        private void PlayPowerOnFxClientRpc()
+        {
+            PlayLocalPowerOnFx();
+        }
+
+        [ClientRpc]
+        private void PlaySmashFxClientRpc()
+        {
+            StopLocalFxCoroutines();
+            PlayLocalSmashFx();
+        }
+
+        private void PlayLocalPowerOnFx()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            StopLocalFxCoroutines();
+            spoolUpCoroutine = StartCoroutine(StartupSpoolUpSequence());
+            if (clankClip != null && audioSource != null) audioSource.PlayOneShot(clankClip);
+            PlaySound(humClip, loop: true);
+        }
+
+        private void PlayLocalSmashFx()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            if (audioSource != null && audioSource.isPlaying && audioSource.clip == humClip)
+            {
+                audioSource.Stop();
+            }
+            if (smashClip != null)
+            {
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayWorldOneShot(smashClip, transform.position, 0.72f, 1f, 2.5f, 20.0f);
+            }
+            alarmBurstCoroutine = StartCoroutine(PlayAlarmBurst());
+            sparksCoroutine = StartCoroutine(FlashSparks());
+        }
+
+        private void StopLocalFxCoroutines()
+        {
+            if (spoolUpCoroutine != null) { StopCoroutine(spoolUpCoroutine); spoolUpCoroutine = null; }
+            if (alarmBurstCoroutine != null) { StopCoroutine(alarmBurstCoroutine); alarmBurstCoroutine = null; }
+            if (sparksCoroutine != null) { StopCoroutine(sparksCoroutine); sparksCoroutine = null; }
         }
 
         private void HandlePowerTimer()
@@ -291,63 +562,211 @@ namespace TheLastSignal.Entities.Environment
             if (state != SubstationState.Powered) return;
 
             currentPowerTimer -= Time.deltaTime;
-            if (currentPowerTimer <= 0f)
+
+            if (currentPowerTimer > 2.5f)
+            {
+                // Full power: subtle AC energy pulse (+/- 4%)
+                float pulse = 1.0f + Mathf.Sin(Time.time * 18f) * 0.04f;
+                ApplyDynamicPowerModulation(pulse, isBrownout: false);
+            }
+            else if (currentPowerTimer > 0f)
+            {
+                // Brownout warning (last 2.5s): rapid voltage fluctuation
+                float flicker = (Mathf.Sin(Time.time * 28f) > 0.05f) ? 0.85f : 0.35f;
+                ApplyDynamicPowerModulation(flicker, isBrownout: true);
+            }
+            else
             {
                 currentPowerTimer = 0f;
-                state = SubstationState.Unpowered;
-                UpdateVisualState();
-                if (audioSource != null && audioSource.isPlaying && audioSource.clip == humClip)
+                if (!IsNetworkSessionActive || IsServer)
                 {
-                    audioSource.Stop();
+                    state = SubstationState.Unpowered;
+                    if (IsNetworkSessionActive && IsSpawned)
+                    {
+                        netState.Value = SubstationState.Unpowered;
+                        netPowerTimer.Value = 0f;
+                    }
+                    UpdateVisualState();
+                    if (audioSource != null && audioSource.isPlaying && audioSource.clip == humClip)
+                    {
+                        audioSource.Stop();
+                    }
+                    Debug.Log("[ContestedPowerSubstation] Power timer naturally expired (8s). Returned to Unpowered.");
                 }
-                Debug.Log("[ContestedPowerSubstation] Power timer naturally expired. Returned to Unpowered.");
+                return;
             }
+
+            if (IsNetworkSessionActive && IsServer && IsSpawned && Time.unscaledTime >= nextTimerNetSyncTime)
+            {
+                nextTimerNetSyncTime = Time.unscaledTime + 0.25f;
+                netPowerTimer.Value = Mathf.Max(0f, currentPowerTimer);
+            }
+        }
+
+        private void ApplyDynamicPowerModulation(float multiplier, bool isBrownout)
+        {
+            Color coreCol = isBrownout ? new Color(1.0f, 0.75f, 0.4f, 1f) : new Color(0.0f, 0.85f, 1.0f, 1f);
+            Color beamCol = isBrownout ? new Color(1.0f, 0.70f, 0.35f, 1f) : new Color(0.1f, 0.85f, 1.0f, 1f);
+
+            if (coreLight != null && coreLight.enabled)
+            {
+                coreLight.intensity = baseCoreIntensity * multiplier;
+                coreLight.color = coreCol;
+            }
+
+            if (chamberDeckLight != null && chamberDeckLight.enabled)
+            {
+                chamberDeckLight.intensity = baseDeckIntensity * multiplier;
+            }
+
+            foreach (var b in outwardBeams)
+            {
+                if (b != null && b.enabled)
+                {
+                    b.intensity = baseConnectorIntensity * multiplier;
+                    b.color = beamCol;
+                }
+            }
+
+            // Also modulate environmental corridor lights during brownout flicker
+            foreach (var envLight in nodeAEnvironmentalLights)
+            {
+                if (envLight != null && envLight.enabled)
+                {
+                    envLight.intensity = isBrownout ? (multiplier * 0.45f) : 0.85f;
+                }
+            }
+        }
+
+        private IEnumerator StartupSpoolUpSequence()
+        {
+            // Initial electrical ignition surge (0.08s) - controlled proportional surge without blowout
+            if (coreLight != null) coreLight.intensity = baseCoreIntensity * 1.35f;
+            foreach (var b in outwardBeams) { if (b != null) b.intensity = baseConnectorIntensity * 1.3f; }
+            yield return new WaitForSeconds(0.08f);
+
+            // Voltage dip
+            if (coreLight != null) coreLight.intensity = baseCoreIntensity * 0.5f;
+            foreach (var b in outwardBeams) { if (b != null) b.intensity = baseConnectorIntensity * 0.4f; }
+            yield return new WaitForSeconds(0.06f);
+
+            // Second surge & settle
+            if (coreLight != null) coreLight.intensity = baseCoreIntensity * 1.15f;
+            foreach (var b in outwardBeams) { if (b != null) b.intensity = baseConnectorIntensity * 1.1f; }
+            yield return new WaitForSeconds(0.10f);
+
+            UpdateVisualState();
         }
 
         private void HandleMonsterDebuffInLight()
         {
+            // Player Monster debuffs are read cleanly via IsPositionInPoweredZone() inside ShadeCombatController.
             if (state == SubstationState.Powered)
             {
-                var allPlayers = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
-                foreach (var p in allPlayers)
+                var aiShades = ShadeAIController.ActiveInstances;
+                for (int i = 0; i < aiShades.Count; i++)
                 {
-                    if (p == null) continue;
+                    ShadeAIController ai = aiShades[i];
+                    if (ai == null) continue;
 
-                    if (p.IsMonster)
+                    bool isInsideLight = nodeABounds.Contains(ai.transform.position);
+                    if (isInsideLight)
                     {
-                        bool isInsideLight = nodeABounds.Contains(p.transform.position);
-                        if (isInsideLight)
-                        {
-                            p.SpeedMultiplier = monsterSlowMultiplier;
-                            if (!slowedMonsters.Contains(p)) slowedMonsters.Add(p);
-                        }
-                        else
-                        {
-                            p.SpeedMultiplier = 1.0f;
-                            slowedMonsters.Remove(p);
-                        }
+                        ai.SetExternalSpeedMultiplier(monsterSlowMultiplier);
+                        if (!slowedAiShades.Contains(ai)) slowedAiShades.Add(ai);
+                    }
+                    else if (slowedAiShades.Contains(ai))
+                    {
+                        ai.SetExternalSpeedMultiplier(1.0f);
+                        slowedAiShades.Remove(ai);
                     }
                 }
             }
             else
             {
-                // Revert any slowed monsters when dark
-                if (slowedMonsters.Count > 0)
-                {
-                    foreach (var m in slowedMonsters)
-                    {
-                        if (m != null) m.SpeedMultiplier = 1.0f;
-                    }
-                    slowedMonsters.Clear();
-                }
+                RevertAllMonsterSlows();
             }
         }
 
-        private void UpdateVisualState()
+        private void OnEnable()
+        {
+            if (!activeSubstations.Contains(this))
+            {
+                activeSubstations.Add(this);
+            }
+        }
+
+        private void RevertAllMonsterSlows()
+        {
+            for (int i = 0; i < slowedMonsters.Count; i++)
+            {
+                if (slowedMonsters[i] != null && slowedMonsters[i].SpeedMultiplier <= monsterSlowMultiplier + 0.01f)
+                {
+                    slowedMonsters[i].SpeedMultiplier = 1.0f;
+                }
+            }
+            slowedMonsters.Clear();
+
+            for (int i = 0; i < slowedAiShades.Count; i++)
+            {
+                if (slowedAiShades[i] != null) slowedAiShades[i].SetExternalSpeedMultiplier(1.0f);
+            }
+            slowedAiShades.Clear();
+        }
+
+        private void EnsureGameplayLightSource()
+        {
+            if (gameplayLightSource == null)
+            {
+                gameplayLightSource = GetComponentInChildren<GameplayLightSource>();
+                if (gameplayLightSource == null)
+                {
+                    GameObject lightGo = new GameObject("GameplayLightSource_NodeA");
+                    lightGo.transform.SetParent(transform, false);
+                    gameplayLightSource = lightGo.AddComponent<GameplayLightSource>();
+                }
+            }
+
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ConfigureCircle(4.25f);
+                gameplayLightSource.ServerSetEnabled(state == SubstationState.Powered);
+            }
+        }
+
+        private void OnDisable()
+        {
+            activeSubstations.Remove(this);
+            RevertAllMonsterSlows();
+        }
+
+        public void ResetSubstation()
+        {
+            StopLocalFxCoroutines();
+            if (activeChanneler != null)
+            {
+                CancelChanneling();
+            }
+            state = SubstationState.Unpowered;
+            currentPowerTimer = 0f;
+            if (IsNetworkSessionActive && IsServer && IsSpawned)
+            {
+                netState.Value = SubstationState.Unpowered;
+                netPowerTimer.Value = 0f;
+            }
+            RevertAllMonsterSlows();
+            if (audioSource != null && audioSource.isPlaying)
+            {
+                audioSource.Stop();
+            }
+            UpdateVisualState();
+        }
+
+        public void UpdateVisualState()
         {
             bool isPowered = (state == SubstationState.Powered);
 
-            // 0. Dynamic Biomechanical Reactor Sprite (Unpowered vs Supercharged Powered)
+            // 0. Dynamic Heavy Power Nexus Substation Sprite (Unpowered vs Supercharged Powered)
             if (spriteRenderer != null)
             {
                 if (isPowered && poweredSprite != null)
@@ -360,59 +779,103 @@ namespace TheLastSignal.Entities.Environment
                 }
             }
 
-            // 1. Console indicator light (Red standby when unpowered, vibrant green when powered)
+            // 1. South Diagnostic Display Status Light (Subtle screen glow)
             if (consoleLight != null)
             {
-                consoleLight.color = isPowered ? new Color(0.15f, 0.9f, 1f, 1f) : new Color(1f, 0.2f, 0.15f, 1f);
-                consoleLight.intensity = isPowered ? 2.0f : 0.5f;
-                consoleLight.pointLightOuterRadius = isPowered ? 4.5f : 1.6f;
+                consoleLight.color = isPowered ? new Color(0.1f, 0.85f, 1f, 1f) : new Color(1f, 0.2f, 0.1f, 1f);
+                consoleLight.intensity = isPowered ? baseConsoleIntensity : 0.15f;
+                consoleLight.pointLightOuterRadius = 1.0f;
+                consoleLight.pointLightInnerRadius = 0.2f;
                 consoleLight.enabled = true;
             }
 
-            // 2. 4 Floodlights at corridor entrances
-            foreach (var fl in floodlights)
+            // 2. Central Mechanically Enclosed Energy Core (Controlled cyan glow, not magical)
+            if (coreLight != null)
             {
-                if (fl != null)
+                coreLight.enabled = isPowered;
+                if (isPowered)
                 {
-                    fl.enabled = isPowered;
-                    fl.intensity = isPowered ? 1.4f : 0f;
+                    coreLight.color = new Color(0.0f, 0.85f, 1.0f, 1f);
+                    coreLight.intensity = baseCoreIntensity;
+                    coreLight.pointLightOuterRadius = 1.8f;
+                    coreLight.pointLightInnerRadius = 0.2f;
                 }
+            }
+
+            // 3. Subtle Localized Floor Reflection (Restrained local light spill around hub rim)
+            if (chamberDeckLight != null)
+            {
+                chamberDeckLight.enabled = isPowered;
+                if (isPowered)
+                {
+                    chamberDeckLight.color = new Color(0.0f, 0.65f, 0.95f, 1f);
+                    chamberDeckLight.intensity = baseDeckIntensity;
+                    chamberDeckLight.pointLightOuterRadius = 2.6f;
+                    chamberDeckLight.pointLightInnerRadius = 0.8f;
+                }
+            }
+
+            // 4. 4 Restrained Directional Connection Status Spotlights (Point outward into floor conduits, NO spill onto top deck)
+            for (int i = 0; i < outwardBeams.Count; i++)
+            {
+                var b = outwardBeams[i];
+                if (b != null)
+                {
+                    b.enabled = isPowered;
+                    b.intensity = isPowered ? baseConnectorIntensity : 0f;
+                    b.color = new Color(0.1f, 0.85f, 1.0f, 1f);
+                    b.pointLightInnerRadius = 0.15f;
+                    b.pointLightOuterRadius = 1.25f;
+                    b.pointLightInnerAngle = 35f;
+                    b.pointLightOuterAngle = 65f;
+                }
+            }
+
+            // 5. Node A Environmental Lighting Network (Restores actual room illumination across junction corridors)
+            foreach (var envLight in nodeAEnvironmentalLights)
+            {
+                if (envLight != null)
+                {
+                    envLight.enabled = isPowered;
+                    if (isPowered)
+                    {
+                        envLight.intensity = baseEnvironmentalLightIntensity;
+                    }
+                }
+            }
+
+            // 6. Volumetric Corridor Dust Motes / Beam Particles
+            if (beamParticles != null)
+            {
+                if (isPowered)
+                {
+                    if (!beamParticles.isPlaying) beamParticles.Play();
+                }
+                else
+                {
+                    if (beamParticles.isPlaying) beamParticles.Stop();
+                }
+            }
+
+            // 7. Gameplay Light Source for Sanity Recovery & AI Detection
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ServerSetEnabled(isPowered);
             }
         }
 
-        private void InitializeFloodlights()
+        [ContextMenu("Preview: Power ON")]
+        public void PreviewPowerOn()
         {
-            if (floodlights.Count == 4) return;
-            floodlights.Clear();
+            state = SubstationState.Powered;
+            UpdateVisualState();
+        }
 
-            // Check if existing floodlights in scene
-            string[] names = { "Floodlight_North", "Floodlight_South", "Floodlight_West", "Floodlight_East" };
-            Vector3[] positions = {
-                new Vector3(0.0f, 30.5f, 0f),
-                new Vector3(0.0f, 25.5f, 0f),
-                new Vector3(-3.0f, 28.0f, 0f),
-                new Vector3(3.0f, 28.0f, 0f)
-            };
-
-            for (int i = 0; i < 4; i++)
-            {
-                Transform existing = transform.Find(names[i]);
-                GameObject flGo = existing != null ? existing.gameObject : new GameObject(names[i]);
-                flGo.transform.SetParent(transform, false);
-                flGo.transform.position = positions[i];
-
-                Light2D l2d = flGo.GetComponent<Light2D>();
-                if (l2d == null) l2d = flGo.AddComponent<Light2D>();
-
-                l2d.lightType = Light2D.LightType.Point;
-                l2d.color = new Color(1.0f, 0.92f, 0.75f, 1f); // Warm high-beam industrial floodlight
-                l2d.intensity = 1.4f;
-                l2d.pointLightOuterRadius = 6.0f;
-                l2d.pointLightInnerRadius = 0.5f;
-                l2d.enabled = false;
-
-                floodlights.Add(l2d);
-            }
+        [ContextMenu("Preview: Power OFF")]
+        public void PreviewPowerOff()
+        {
+            state = SubstationState.Unpowered;
+            UpdateVisualState();
         }
 
         private void EnsureProgressBarUI()
@@ -471,7 +934,9 @@ namespace TheLastSignal.Entities.Environment
             rtText.anchoredPosition = new Vector2(0, 14);
 
             progressText = textGo.AddComponent<TextMeshProUGUI>();
-            progressText.text = "ĐANG ĐÓNG CẦU DAO...";
+            var sharedFont = TheLastSignal.UI.VietnameseUiFontUtility.GetSharedFont();
+            if (sharedFont != null) progressText.font = sharedFont;
+            progressText.text = TheLastSignal.Core.GameLocalization.Text("ĐANG ĐÓNG CẦU DAO...", "CLOSING BREAKER...");
             progressText.fontSize = 14;
             progressText.fontStyle = FontStyles.Bold;
             progressText.alignment = TextAlignmentOptions.Center;
@@ -497,8 +962,9 @@ namespace TheLastSignal.Entities.Environment
 
         private IEnumerator PlayAlarmBurst()
         {
+            yield return new WaitForSeconds(0.28f);
             PlaySound(alarmClip);
-            yield return new WaitForSeconds(2.5f);
+            yield return new WaitForSeconds(0.9f);
             if (audioSource != null && audioSource.clip == alarmClip) audioSource.Stop();
         }
 
@@ -512,31 +978,40 @@ namespace TheLastSignal.Entities.Environment
 
         private void CreateProceduralAudioClips()
         {
-            if (clankClip == null) clankClip = GenerateToneClip("BreakerClank", 180, 0.25f, isPercussive: true);
-            if (humClip == null) humClip = GenerateToneClip("PowerHum", 60, 1.0f, isPercussive: false);
-            if (smashClip == null) smashClip = GenerateToneClip("BreakerSmash", 90, 0.45f, isPercussive: true);
-            if (alarmClip == null) alarmClip = GenerateToneClip("AlarmBuzzer", 520, 0.8f, isPercussive: false);
+            if (clankClip == null) clankClip = GenerateToneClip("BreakerClank", 180, 0.25f, isPercussive: true, isLoop: false);
+            if (humClip == null) humClip = GenerateToneClip("PowerHum", 60, 1.0f, isPercussive: false, isLoop: true);
+            if (smashClip == null) smashClip = GenerateToneClip("BreakerSmash", 90, 0.45f, isPercussive: true, isLoop: false);
+            if (alarmClip == null) alarmClip = GenerateToneClip("AlarmBuzzer", 520, 0.8f, isPercussive: false, isLoop: false);
         }
 
-        private static AudioClip GenerateToneClip(string name, float freq, float length, bool isPercussive)
+        private static AudioClip GenerateToneClip(string name, float freq, float length, bool isPercussive, bool isLoop)
         {
             int sampleRate = 44100;
             int samples = (int)(sampleRate * length);
             float[] data = new float[samples];
+            float lp = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float envelope = isPercussive ? Mathf.Exp(-t * 8f) : 1f;
-                // Basic harmonic sine + noise
                 float wave = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.7f + Mathf.Sin(4f * Mathf.PI * freq * t) * 0.3f;
-                if (isPercussive) wave += (Random.value * 2f - 1f) * 0.25f;
-                data[i] = wave * envelope * 0.4f;
+                if (isPercussive)
+                {
+                    lp = lp * 0.68f + TheLastSignal.Core.Audio.ProceduralAudioUtility.HashNoise(i, 711u) * 0.32f;
+                    wave += lp * 0.25f;
+                }
+                data[i] = wave * envelope * (isLoop ? 0.32f : 0.42f);
             }
 
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            if (isLoop)
+            {
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.NormalizePeak(data, 0.72f);
+                AudioClip loopClip = AudioClip.Create(name, samples, 1, sampleRate, false);
+                loopClip.SetData(data, 0);
+                return loopClip;
+            }
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.004f, 0.02f, 0.78f);
         }
 
         private void OnDrawGizmosSelected()

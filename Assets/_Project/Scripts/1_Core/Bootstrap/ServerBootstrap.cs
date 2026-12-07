@@ -48,63 +48,67 @@ namespace TheLastSignal.Core.Bootstrap
             for (int i = 0; i < args.Length; i++)
             {
                 string key = args[i];
-                string value = (i + 1 < args.Length) ? args[i + 1] : null;
+                string next = (i + 1 < args.Length) ? args[i + 1] : null;
+                bool hasValue = !string.IsNullOrEmpty(next) && !IsKnownFlag(next);
+                string value = hasValue ? next : null;
 
                 switch (key)
                 {
                     case ModeArg:
                         config.Mode = ParseMode(value);
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case PortArg:
                         config.Port = ParseUShort(value, config.Port, PortArg);
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case MatchIdArg:
                         config.MatchId = value ?? config.MatchId;
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case BackendUrlArg:
                         config.BackendUrl = value ?? config.BackendUrl;
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case ServerSecretArg:
                         config.ServerSecret = value ?? config.ServerSecret;
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case MaxPlayersArg:
                         config.MaxPlayers = ParseMaxPlayers(value, config.MaxPlayers);
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case BindAddressArg:
                         config.BindAddress = string.IsNullOrWhiteSpace(value) ? config.BindAddress : value;
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case TestTokenArg:
                         config.TestJoinToken = string.IsNullOrEmpty(value) ? config.TestJoinToken : value;
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case StubAcceptAnyArg:
-                        config.StubAcceptAnyToken = ParseBool(value, config.StubAcceptAnyToken, StubAcceptAnyArg);
-                        i++;
+                        config.StubAcceptAnyToken = hasValue
+                            ? ParseBool(value, config.StubAcceptAnyToken, StubAcceptAnyArg)
+                            : true;
+                        if (hasValue) i++;
                         break;
 
                     case EmptyTimeoutArg:
                         config.EmptyTimeoutSeconds = ParseFloat(value, config.EmptyTimeoutSeconds, EmptyTimeoutArg);
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     case MatchTimeoutArg:
                         config.MatchTimeoutSeconds = ParseFloat(value, config.MatchTimeoutSeconds, MatchTimeoutArg);
-                        i++;
+                        if (hasValue) i++;
                         break;
 
                     default:
@@ -115,6 +119,24 @@ namespace TheLastSignal.Core.Bootstrap
             }
 
             return config;
+        }
+
+        private static bool IsKnownFlag(string token)
+        {
+            return token == ModeArg ||
+                   token == PortArg ||
+                   token == MatchIdArg ||
+                   token == BackendUrlArg ||
+                   token == ServerSecretArg ||
+                   token == MaxPlayersArg ||
+                   token == BindAddressArg ||
+                   token == TestTokenArg ||
+                   token == StubAcceptAnyArg ||
+                   token == EmptyTimeoutArg ||
+                   token == MatchTimeoutArg ||
+                   string.Equals(token, "-batchmode", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(token, "-nographics", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(token, "-logFile", StringComparison.OrdinalIgnoreCase);
         }
 
         private static LaunchMode ParseMode(string value)

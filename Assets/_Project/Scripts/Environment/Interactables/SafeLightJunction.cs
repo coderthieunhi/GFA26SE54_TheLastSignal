@@ -9,6 +9,7 @@ using TheLastSignal.Core;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Entities.Monster;
+using TheLastSignal.Systems.Lighting;
 using TheLastSignal.Systems.Monster;
 
 namespace TheLastSignal.Entities.Environment.Interactables
@@ -19,7 +20,8 @@ namespace TheLastSignal.Entities.Environment.Interactables
         Activating,
         Active,
         Brownout,
-        Deactivating
+        Deactivating,
+        Cooldown
     }
 
     /// <summary>
@@ -47,6 +49,15 @@ namespace TheLastSignal.Entities.Environment.Interactables
         /// </summary>
         public static bool IsPositionInSafeZone(Vector2 worldPosition)
         {
+            return IsPositionInSafeZone(worldPosition, out _);
+        }
+
+        /// <summary>
+        /// Checks whether a world position is inside any currently active Safe-Light Junction radius,
+        /// returning the configured monster speed debuff multiplier.
+        /// </summary>
+        public static bool IsPositionInSafeZone(Vector2 worldPosition, out float monsterDebuffMultiplier)
+        {
             for (int i = 0; i < activeJunctions.Count; i++)
             {
                 var j = activeJunctions[i];
@@ -55,10 +66,12 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     float distSqr = (worldPosition - (Vector2)j.transform.position).sqrMagnitude;
                     if (distSqr <= j.safeRadius * j.safeRadius)
                     {
+                        monsterDebuffMultiplier = j.monsterSpeedDebuff;
                         return true;
                     }
                 }
             }
+            monsterDebuffMultiplier = 1f;
             return false;
         }
 
@@ -84,8 +97,14 @@ namespace TheLastSignal.Entities.Environment.Interactables
         [SerializeField] private SafeLightJunctionState initialState = SafeLightJunctionState.Inactive;
         [Tooltip("Active duration in seconds. Set to 0 or negative for permanent until manual failure.")]
         [SerializeField] private float activeDuration = 25.0f;
+        [Tooltip("Cooldown duration before the junction can be activated again.")]
+        [SerializeField] private float cooldownDuration = 0f;
         [Tooltip("Interaction radius for the player pressing [E].")]
         [SerializeField] private float interactionRange = 1.6f;
+        [Tooltip("Optional transform for where the player must stand to press [E] (e.g. West Console). If null, uses this GameObject's transform.")]
+        [SerializeField] private Transform interactionAnchor;
+
+        public Vector3 InteractionPosition => interactionAnchor != null ? interactionAnchor.position : transform.position;
 
         [Header("Safe Zone & Enemy Behavior (Gameplay Logic)")]
         [Tooltip("Radius of the safe zone protecting survivors against The Shade.")]
@@ -109,6 +128,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
         [SerializeField] private float coreAnimationFps = 6.0f;
 
         [Header("Lighting - Layered Rig")]
+        [SerializeField] private GameplayLightSource gameplayLightSource;
         [SerializeField] private Light2D centerLight;
         [SerializeField] private Light2D floorLight;
         [SerializeField] private List<Light2D> corridorLights = new List<Light2D>();
@@ -224,17 +244,36 @@ namespace TheLastSignal.Entities.Environment.Interactables
         {
             if (CurrentState == SafeLightJunctionState.Inactive)
             {
-                return interactionPromptText;
+                if (!string.IsNullOrEmpty(interactionPromptText) && interactionPromptText.Contains("Khẩn"))
+                {
+                    return TheLastSignal.Core.GameLocalization.Text(
+                        "[E] Bật Đèn Khẩn Cấp (5s)",
+                        "[E] Activate Emergency Light (5s)");
+                }
+                return TheLastSignal.Core.GameLocalization.Text(
+                    "[E] Kích Hoạt Đèn An Toàn",
+                    "[E] Activate Safe-Light Junction");
             }
             else if (CurrentState == SafeLightJunctionState.Active && activeDuration > 0)
             {
                 int sec = Mathf.CeilToInt(RemainingTime);
-                return $"Safe-Light Active ({sec}s)";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"Đèn An Toàn Đang Bật ({sec}s)",
+                    $"Safe-Light Active ({sec}s)");
             }
             else if (CurrentState == SafeLightJunctionState.Brownout && activeDuration > 0)
             {
                 int sec = Mathf.CeilToInt(RemainingTime);
-                return $"WARNING: Power Failure in {sec}s!";
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"CẢNH BÁO: Đèn sắp tắt sau {sec}s!",
+                    $"WARNING: Power Failure in {sec}s!");
+            }
+            else if (CurrentState == SafeLightJunctionState.Cooldown)
+            {
+                int sec = Mathf.CeilToInt(RemainingTime);
+                return TheLastSignal.Core.GameLocalization.Text(
+                    $"Đang Nạp Năng Lượng... ({sec}s)",
+                    $"Recharging Power... ({sec}s)");
             }
             return "";
         }
@@ -244,8 +283,9 @@ namespace TheLastSignal.Entities.Environment.Interactables
             if (player == null) return false;
             if (CurrentState != SafeLightJunctionState.Inactive) return false;
             if (player.IsMonster) return false; // Survivors activate safe light
+            if (player.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return false;
 
-            float distSqr = ((Vector2)transform.position - (Vector2)player.transform.position).sqrMagnitude;
+            float distSqr = ((Vector2)InteractionPosition - (Vector2)player.transform.position).sqrMagnitude;
             float maxRange = interactionRange + 0.6f;
             return distSqr <= maxRange * maxRange;
         }
@@ -265,6 +305,39 @@ namespace TheLastSignal.Entities.Environment.Interactables
             }
         }
 
+        /// <summary>Restores the junction back to its initial standby state on session restart.</summary>
+        public void ResetJunction()
+        {
+            if (activationCoroutine != null)
+            {
+                StopCoroutine(activationCoroutine);
+                activationCoroutine = null;
+            }
+            if (visualActivationCoroutine != null)
+            {
+                StopCoroutine(visualActivationCoroutine);
+                visualActivationCoroutine = null;
+            }
+
+            if (IsSpawned)
+            {
+                if (IsServer)
+                {
+                    networkTimer.Value = 0f;
+                    networkState.Value = initialState;
+                }
+            }
+            else
+            {
+                localTimer = 0f;
+                localState = initialState;
+            }
+
+            activeJunctions.Remove(this);
+            ApplyVisualState(initialState, playAudio: false);
+            RevertAllMonsterDebuffs();
+        }
+
         #endregion
 
         #region Unity Lifecycle
@@ -273,7 +346,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
         {
             EnsureComponents();
             localState = initialState;
-            ApplyVisualState(localState);
+            ApplyVisualState(localState, playAudio: false);
         }
 
         public override void OnNetworkSpawn()
@@ -288,8 +361,8 @@ namespace TheLastSignal.Entities.Environment.Interactables
             }
             else
             {
-                // Client sync initial state
-                ApplyVisualState(networkState.Value);
+                // Client sync initial state silently
+                ApplyVisualState(networkState.Value, playAudio: false);
             }
         }
 
@@ -301,7 +374,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         private void OnEnable()
         {
-            if (CurrentState == SafeLightJunctionState.Active && !activeJunctions.Contains(this))
+            if ((CurrentState == SafeLightJunctionState.Active || CurrentState == SafeLightJunctionState.Brownout) && !activeJunctions.Contains(this))
             {
                 activeJunctions.Add(this);
             }
@@ -334,20 +407,25 @@ namespace TheLastSignal.Entities.Environment.Interactables
             {
                 if (activeDuration > 0)
                 {
-                    float currentTimer = IsSpawned ? networkTimer.Value : localTimer;
-                    currentTimer -= Time.deltaTime;
-
-                    if (IsSpawned) networkTimer.Value = Mathf.Max(0f, currentTimer);
-                    else localTimer = Mathf.Max(0f, currentTimer);
+                    localTimer = Mathf.Max(0f, localTimer - Time.deltaTime);
+                    if (IsSpawned)
+                    {
+                        if (localTimer <= 0f ||
+                            Mathf.Abs(networkTimer.Value - localTimer) >= 0.25f ||
+                            CurrentState == SafeLightJunctionState.Brownout)
+                        {
+                            networkTimer.Value = localTimer;
+                        }
+                    }
 
                     // Transition to Brownout when remaining time drops below brownoutDuration
-                    if (CurrentState == SafeLightJunctionState.Active && currentTimer <= brownoutDuration && currentTimer > 0f)
+                    if (CurrentState == SafeLightJunctionState.Active && localTimer <= brownoutDuration && localTimer > 0f)
                     {
                         if (IsSpawned && IsServer) networkState.Value = SafeLightJunctionState.Brownout;
                         else if (!IsSpawned) SetLocalState(SafeLightJunctionState.Brownout);
                     }
 
-                    if (currentTimer <= 0f)
+                    if (localTimer <= 0f)
                     {
                         DeactivateDevice();
                     }
@@ -360,27 +438,48 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     TickSafeZoneEffects();
                 }
             }
+            else if (CurrentState == SafeLightJunctionState.Cooldown)
+            {
+                localTimer = Mathf.Max(0f, localTimer - Time.deltaTime);
+
+                if (IsSpawned)
+                {
+                    if (localTimer <= 0f || Mathf.Abs(networkTimer.Value - localTimer) >= 0.25f)
+                    {
+                        networkTimer.Value = localTimer;
+                    }
+                }
+
+                if (localTimer <= 0f)
+                {
+                    if (IsSpawned && IsServer) networkState.Value = SafeLightJunctionState.Inactive;
+                    else if (!IsSpawned) SetLocalState(SafeLightJunctionState.Inactive);
+                }
+            }
         }
 
         #endregion
 
         #region State Flow & Activation
 
-        [ServerRpc(RequireOwnership = false)]
-        private void RequestActivateServerRpc(ServerRpcParams rpcParams = default)
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestActivateServerRpc(RpcParams rpcParams = default)
         {
+            if (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying) return;
             if (networkState.Value != SafeLightJunctionState.Inactive) return;
 
-            // Host validates sender range if PlayerController can be identified
+            // Host validates sender role, life state, and range
             ulong senderClientId = rpcParams.Receive.SenderClientId;
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client))
             {
-                if (client.PlayerObject != null)
-                {
-                    float distSqr = (transform.position - client.PlayerObject.transform.position).sqrMagnitude;
-                    float maxAllowed = (interactionRange + 1.2f) * (interactionRange + 1.2f);
-                    if (distSqr > maxAllowed) return;
-                }
+                if (client.PlayerObject == null) return;
+                PlayerController pc = client.PlayerObject.GetComponent<PlayerController>();
+                if (pc == null || pc.IsMonster) return;
+                if (pc.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) return;
+
+                float distSqr = (InteractionPosition - client.PlayerObject.transform.position).sqrMagnitude;
+                float maxAllowed = (interactionRange + 1.2f) * (interactionRange + 1.2f);
+                if (distSqr > maxAllowed) return;
             }
 
             StartActivationServer();
@@ -397,6 +496,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
             networkState.Value = SafeLightJunctionState.Activating;
             yield return new WaitForSeconds(activationTransitionDuration);
 
+            localTimer = activeDuration;
             networkState.Value = SafeLightJunctionState.Active;
             networkTimer.Value = activeDuration;
             activationCoroutine = null;
@@ -420,20 +520,38 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         private void DeactivateDevice()
         {
-            if (IsSpawned && IsServer)
+            if (cooldownDuration > 0f)
             {
-                networkState.Value = SafeLightJunctionState.Inactive;
-                networkTimer.Value = 0f;
+                localTimer = cooldownDuration;
+                if (IsSpawned && IsServer)
+                {
+                    networkState.Value = SafeLightJunctionState.Cooldown;
+                    networkTimer.Value = cooldownDuration;
+                }
+                else if (!IsSpawned)
+                {
+                    SetLocalState(SafeLightJunctionState.Cooldown);
+                }
             }
-            else if (!IsSpawned)
+            else
             {
-                SetLocalState(SafeLightJunctionState.Inactive);
+                localTimer = 0f;
+                if (IsSpawned && IsServer)
+                {
+                    networkState.Value = SafeLightJunctionState.Inactive;
+                    networkTimer.Value = 0f;
+                }
+                else if (!IsSpawned)
+                {
+                    SetLocalState(SafeLightJunctionState.Inactive);
+                }
             }
         }
 
         private void HandleNetworkStateChanged(SafeLightJunctionState oldState, SafeLightJunctionState newState)
         {
-            ApplyVisualState(newState);
+            bool playAudio = oldState != newState && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying);
+            ApplyVisualState(newState, playAudio);
             OnStateChanged?.Invoke(newState);
         }
 
@@ -449,7 +567,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         #region Visuals, Lighting, VFX & Audio
 
-        private void ApplyVisualState(SafeLightJunctionState state)
+        private void ApplyVisualState(SafeLightJunctionState state, bool playAudio = true)
         {
             if (visualActivationCoroutine != null)
             {
@@ -460,23 +578,30 @@ namespace TheLastSignal.Entities.Environment.Interactables
             switch (state)
             {
                 case SafeLightJunctionState.Inactive:
+                case SafeLightJunctionState.Cooldown:
                     if (spriteRenderer != null && inactiveSprite != null) spriteRenderer.sprite = inactiveSprite;
                     ConfigureLights(active: false, warmGlow: false);
                     StopSteamPurge();
-                    PlaySound(deactivateSound);
                     if (audioSource != null && audioSource.isPlaying)
                     {
                         audioSource.Stop();
+                        audioSource.loop = false;
+                    }
+                    if (playAudio && deactivateSound != null)
+                    {
+                        TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayWorldOneShot(deactivateSound, transform.position, 0.45f, 1f, 2.5f, 18.0f);
                     }
                     activeJunctions.Remove(this);
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(false);
                     RevertAllMonsterDebuffs();
                     break;
 
                 case SafeLightJunctionState.Activating:
                     if (spriteRenderer != null && activatingSprite != null) spriteRenderer.sprite = activatingSprite;
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(false);
                     PlaySteamPurge();
                     visualActivationCoroutine = StartCoroutine(AnimateActivationSequence());
-                    PlaySound(startupSound);
+                    if (playAudio) PlaySound(startupSound);
                     break;
 
                 case SafeLightJunctionState.Active:
@@ -493,6 +618,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     }
                     StopSteamPurge();
                     ConfigureLights(active: true, warmGlow: true, intensityMultiplier: 1.0f);
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
                     if (playActiveHum && activeHumSound != null)
                     {
                         PlaySound(activeHumSound, loop: true);
@@ -509,7 +635,12 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     if (spriteRenderer != null && brownoutSprite != null) spriteRenderer.sprite = brownoutSprite;
                     StopSteamPurge();
                     ConfigureLights(active: true, warmGlow: true, intensityMultiplier: 0.9f);
-                    if (brownoutAlarmSound != null) PlaySound(brownoutAlarmSound, loop: true);
+                    if (gameplayLightSource != null) gameplayLightSource.ServerSetEnabled(true);
+                    if (playAudio && brownoutAlarmSound != null)
+                    {
+                        if (audioSource != null) audioSource.volume = 0.28f;
+                        PlaySound(brownoutAlarmSound, loop: true);
+                    }
                     if (!activeJunctions.Contains(this)) activeJunctions.Add(this);
                     break;
             }
@@ -786,48 +917,9 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         private void TickSafeZoneEffects()
         {
-            // 1. Debuff Player-Controlled Monsters within safeRadius
-            var players = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < players.Length; i++)
-            {
-                var p = players[i];
-                if (p == null) continue;
-
-                if (p.IsMonster)
-                {
-                    float distSqr = (transform.position - p.transform.position).sqrMagnitude;
-                    bool inLight = distSqr <= (safeRadius * safeRadius);
-
-                    if (inLight)
-                    {
-                        p.SpeedMultiplier = monsterSpeedDebuff;
-                        if (!debuffedMonsters.Contains(p)) debuffedMonsters.Add(p);
-                    }
-                    else if (debuffedMonsters.Contains(p))
-                    {
-                        p.SpeedMultiplier = 1.0f;
-                        debuffedMonsters.Remove(p);
-                    }
-                }
-            }
-
-            // 2. Repel / Stun AI Monsters (The Shade)
-            var aiMonsters = FindObjectsByType<MonsterView>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < aiMonsters.Length; i++)
-            {
-                var monster = aiMonsters[i];
-                if (monster == null) continue;
-
-                float distSqr = (transform.position - monster.transform.position).sqrMagnitude;
-                if (distSqr <= (safeRadius * safeRadius))
-                {
-                    // Repel or weaken The Shade via NetworkGameState if authority
-                    if (NetworkGameState.Instance != null && (!IsSpawned || IsServer))
-                    {
-                        NetworkGameState.Instance.ServerSetMonsterState(MonsterState.Stun);
-                    }
-                }
-            }
+            // Player Monster speed & dash suppression are evaluated cleanly each frame by ShadeCombatController
+            // via SafeLightJunction.IsPositionInSafeZone to avoid multi-source SpeedMultiplier overwrites.
+            // Solo AI Shade repel & debuff are handled directly by ShadeAIController.
         }
 
         private void RevertAllMonsterDebuffs()
@@ -855,6 +947,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
             }
             interactionTrigger.isTrigger = true;
             interactionTrigger.radius = interactionRange;
+            interactionTrigger.offset = (Vector2)(InteractionPosition - transform.position);
 
             if (spriteRenderer == null) spriteRenderer = GetComponent<SpriteRenderer>();
 
@@ -876,9 +969,24 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
             if (audioSource != null)
             {
-                audioSource.playOnAwake = false;
-                audioSource.loop = false;
-                audioSource.spatialBlend = 0.5f;
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.Configure3DSource(audioSource, 2.5f, 18.0f);
+                audioSource.volume = 0.50f;
+            }
+
+            if (gameplayLightSource == null)
+            {
+                gameplayLightSource = GetComponentInChildren<GameplayLightSource>();
+                if (gameplayLightSource == null)
+                {
+                    GameObject lightGo = new GameObject("GameplayLightSource_SafeLight");
+                    lightGo.transform.SetParent(transform, false);
+                    gameplayLightSource = lightGo.AddComponent<GameplayLightSource>();
+                }
+            }
+
+            if (gameplayLightSource != null)
+            {
+                gameplayLightSource.ConfigureCircle(safeRadius);
             }
 
             if (centerLight == null)
@@ -933,31 +1041,58 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         private void CreateDefaultAudioClips()
         {
-            if (startupSound == null) startupSound = GenerateToneClip("SafeLight_Startup", 240, 0.4f, true);
-            if (activeHumSound == null) activeHumSound = GenerateToneClip("SafeLight_Hum", 75, 1.2f, false);
-            if (brownoutAlarmSound == null) brownoutAlarmSound = GenerateToneClip("SafeLight_BrownoutAlarm", 360, 0.6f, true);
-            if (deactivateSound == null) deactivateSound = GenerateToneClip("SafeLight_PowerDown", 110, 0.5f, true);
+            if (startupSound == null) startupSound = GenerateToneClip("SafeLight_Startup", 240, 0.4f, true, false);
+            if (activeHumSound == null) activeHumSound = GenerateToneClip("SafeLight_Hum", 75, 1.2f, false, true);
+            if (brownoutAlarmSound == null) brownoutAlarmSound = GenerateBrownoutAlarmClip("SafeLight_BrownoutAlarm", 0.8f);
+            if (deactivateSound == null) deactivateSound = GenerateToneClip("SafeLight_PowerDown", 110, 0.5f, true, false);
             if (steamHissSound == null) steamHissSound = GenerateNoiseBurstClip("SafeLight_SteamHiss", 0.65f);
         }
 
-        private static AudioClip GenerateToneClip(string name, float freq, float length, bool isPercussive)
+        private static AudioClip GenerateBrownoutAlarmClip(string name, float length)
         {
             int sampleRate = 44100;
             int samples = (int)(sampleRate * length);
             float[] data = new float[samples];
+            float phase = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float prog = (float)i / samples;
+                float freq = Mathf.Lerp(420f, 310f, Mathf.Sin(prog * Mathf.PI));
+                phase += 2f * Mathf.PI * freq / sampleRate;
+                float env = Mathf.Sin(prog * Mathf.PI);
+                data[i] = Mathf.Sin(phase) * env * 0.28f;
+            }
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.01f, 0.01f, 0.65f);
+        }
+
+        private static AudioClip GenerateToneClip(string name, float freq, float length, bool isPercussive, bool isLoop)
+        {
+            int sampleRate = 44100;
+            int samples = (int)(sampleRate * length);
+            float[] data = new float[samples];
+            float lp = 0f;
 
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / sampleRate;
                 float env = isPercussive ? Mathf.Exp(-t * 6f) : 1f;
                 float wave = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.7f + Mathf.Sin(4f * Mathf.PI * freq * t) * 0.3f;
-                if (isPercussive) wave += (UnityEngine.Random.value * 2f - 1f) * 0.2f;
+                if (isPercussive)
+                {
+                    lp = lp * 0.70f + TheLastSignal.Core.Audio.ProceduralAudioUtility.HashNoise(i, 533u) * 0.30f;
+                    wave += lp * 0.2f;
+                }
                 data[i] = wave * env * 0.35f;
             }
 
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            if (isLoop)
+            {
+                TheLastSignal.Core.Audio.ProceduralAudioUtility.NormalizePeak(data, 0.65f);
+                AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
+                clip.SetData(data, 0);
+                return clip;
+            }
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.005f, 0.02f, 0.75f);
         }
 
         private static AudioClip GenerateNoiseBurstClip(string name, float length)
@@ -970,24 +1105,22 @@ namespace TheLastSignal.Entities.Environment.Interactables
             for (int i = 0; i < samples; i++)
             {
                 float t = (float)i / samples;
-                float env = Mathf.Sin(t * Mathf.PI);
-                if (t > 0.25f) env = Mathf.Exp(-(t - 0.25f) * 4.5f);
+                float attack = Mathf.Clamp01(t / 0.12f);
+                float env = attack * Mathf.Exp(-Mathf.Max(0f, t - 0.12f) * 3.8f);
 
-                float white = UnityEngine.Random.value * 2f - 1f;
-                last = Mathf.Lerp(last, white, 0.35f); // filtered steam hiss
-                data[i] = last * env * 0.4f;
+                float white = TheLastSignal.Core.Audio.ProceduralAudioUtility.HashNoise(i, 887u);
+                last = Mathf.Lerp(last, white, 0.32f);
+                data[i] = last * env * 0.38f;
             }
 
-            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
-            clip.SetData(data, 0);
-            return clip;
+            return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip(name, data, sampleRate, 0.005f, 0.03f, 0.72f);
         }
 
         private void OnDrawGizmosSelected()
         {
             // 1. Interaction radius (Yellow)
             Gizmos.color = new Color(1f, 0.9f, 0.2f, 0.4f);
-            Gizmos.DrawWireSphere(transform.position, interactionRange);
+            Gizmos.DrawWireSphere(InteractionPosition, interactionRange);
 
             // 2. Safe zone gameplay protection radius (Amber)
             Gizmos.color = new Color(1f, 0.75f, 0.2f, 0.5f);
