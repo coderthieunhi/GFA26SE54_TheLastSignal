@@ -96,7 +96,7 @@ namespace TheLastSignal.Core.Backend
         private readonly string serverSecret;
         private readonly int timeoutSeconds;
 
-        public HttpBackendClient(string backendUrl, string matchId, string serverSecret, int timeoutSeconds = 3)
+        public HttpBackendClient(string backendUrl, string matchId, string serverSecret, int timeoutSeconds = 10)
         {
             this.backendUrl = (backendUrl ?? string.Empty).TrimEnd('/');
             this.matchId = matchId ?? string.Empty;
@@ -134,18 +134,45 @@ namespace TheLastSignal.Core.Backend
                 clientTransportId = clientTransportId
             };
 
-            UnityWebRequest.Result outcome;
-            string responseBody;
-            long statusCode;
+            UnityWebRequest.Result outcome = UnityWebRequest.Result.ConnectionError;
+            string responseBody = string.Empty;
+            long statusCode = 0;
+            string payloadJson = JsonUtility.ToJson(requestDto);
 
-            try
+            // Allow 1 transient retry on timeout/connection glitch (never retries a genuine Backend rejection)
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                (outcome, responseBody, statusCode) = await PostJsonAsync(url, JsonUtility.ToJson(requestDto));
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"[HttpBackendClient] ValidateTokenAsync threw ({ex.GetType().Name}); treating as unreachable.");
-                return JoinTokenValidationResult.Reject(JoinTokenRejectReason.BackendUnreachable);
+                try
+                {
+                    (outcome, responseBody, statusCode) = await PostJsonAsync(url, payloadJson);
+                }
+                catch (Exception ex)
+                {
+                    if (attempt == 0)
+                    {
+                        Debug.LogWarning($"[HttpBackendClient] ValidateTokenAsync threw ({ex.GetType().Name}) on attempt 1; retrying once...");
+                        await Task.Delay(300);
+                        continue;
+                    }
+                    Debug.LogWarning($"[HttpBackendClient] ValidateTokenAsync threw ({ex.GetType().Name}); treating as unreachable.");
+                    return JoinTokenValidationResult.Reject(JoinTokenRejectReason.BackendUnreachable);
+                }
+
+                if (outcome == UnityWebRequest.Result.Success)
+                {
+                    break;
+                }
+
+                bool isTransient = outcome == UnityWebRequest.Result.ConnectionError ||
+                                   statusCode == 0 ||
+                                   statusCode >= 500;
+                if (attempt == 0 && isTransient)
+                {
+                    Debug.LogWarning($"[HttpBackendClient] validate-token transient failure ({outcome}, HTTP {statusCode}); retrying once...");
+                    await Task.Delay(300);
+                    continue;
+                }
+                break;
             }
 
             if (outcome != UnityWebRequest.Result.Success)
