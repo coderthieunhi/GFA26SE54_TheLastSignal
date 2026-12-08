@@ -212,9 +212,6 @@ namespace TheLastSignal.UI
             }
             if (fontCache == null) return null;
 
-            const HideFlags flags = HideFlags.DontSave | HideFlags.DontUnloadUnusedAsset;
-            fontCache.hideFlags = flags;
-
             TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(
                 fontCache,
                 samplingPointSize,
