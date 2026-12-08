@@ -100,20 +100,29 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI storeStatusText;
         private readonly List<GameObject> spawnedSkinRows = new List<GameObject>();
 
-        private TMP_InputField authServerUrlInputField;
+        private bool isRegisterMode;
+        private GameObject authEmailBlock;
+        private Button authLoginTabBtn;
+        private Button authRegisterTabBtn;
+        private Image authLoginTabBg;
+        private Image authRegisterTabBg;
         private TMP_InputField authUsernameField;
         private TMP_InputField authEmailField;
         private TMP_InputField authPasswordField;
-        private Button loginButton;
-        private Button registerButton;
+        private Button authSubmitButton;
+        private TextMeshProUGUI authSubmitBtnText;
+        private Button guestButton;
+        private Button offlineSoloButton;
+        private Button logoutButton;
+        private TextMeshProUGUI mainFooterAccountBtnText;
+        private TextMeshProUGUI onlineAccountLabel;
         private TextMeshProUGUI authStatusText;
         private AuthApiClient authApiClient;
         private bool authBusy;
+        private MenuScreenView postAuthTargetView = MenuScreenView.MainMenu;
 
         private TMP_InputField nameInputField;
         private TMP_InputField settingsNameInputField;
-        private TMP_InputField serverUrlInputField;
-        private TMP_InputField settingsServerInputField;
         private TMP_InputField joinCodeInputField;
         private Slider volumeSlider;
         private TextMeshProUGUI volumeValueText;
@@ -122,11 +131,10 @@ namespace TheLastSignal.UI
         private Button languageToggleButton;
         private TextMeshProUGUI languageToggleText;
         private GameLanguage languageBeforeSettings;
+        private bool fullscreenBeforeSettings;
         private bool isRebuildingForLanguage;
         private Button createRoomButton;
         private Button joinRoomButton;
-        private TextMeshProUGUI serverSummaryText;
-        private TextMeshProUGUI serverToggleBtnText;
         private Texture2D runtimeGradientTex;
         private Sprite runtimeGradientSprite;
         private Texture2D runtimeVignetteTex;
@@ -162,6 +170,9 @@ namespace TheLastSignal.UI
         private TMP_FontAsset runtimeUiFont;
 
         private readonly List<GameObject> spawnedPlayerRows = new List<GameObject>();
+        private string lastRoomRenderSignature;
+        private float queueWaitSeconds;
+        private float lastQueueLabelTick = -1f;
         private Coroutine copyFeedbackCoroutine;
         private Coroutine errorBannerCoroutine;
         private Coroutine panelFadeCoroutine;
@@ -170,6 +181,8 @@ namespace TheLastSignal.UI
         private PlayerController lockedPlayer;
 
         private const string DisplayNamePrefKey = "TLS_PlayerDisplayName";
+        private const string GuestUserPrefKey = "TLS_GuestUsername";
+        private const string GuestPassPrefKey = "TLS_GuestPassword";
         private const string SoloRolePrefKey = "TLS_SoloRole";
         private const string SoloDifficultyPrefKey = "TLS_SoloDifficulty";
         private GameObject legacyLobbyPanel;
@@ -333,7 +346,22 @@ namespace TheLastSignal.UI
             }
 
             LoadSavedDisplayName();
-            ShowMainMenuView();
+
+            if (!suppressShowOnNextAwake)
+            {
+                if (!AuthSession.IsLoggedIn)
+                {
+                    ShowAuthView(MenuScreenView.MainMenu);
+                }
+                else
+                {
+                    ShowMainMenuView();
+                }
+            }
+            else
+            {
+                ShowMainMenuView();
+            }
 
             // Nếu có Legacy LobbyPanel, tạm ẩn để hiển thị RoomLobbyUI (hoặc ẩn luôn trong trận online)
             HideLegacyLobbyPanel();
@@ -559,7 +587,19 @@ namespace TheLastSignal.UI
 
         private void Update()
         {
-            if (!gameObject.activeInHierarchy || isBusy) return;
+            if (!gameObject.activeInHierarchy) return;
+
+            if (currentView == MenuScreenView.Queue)
+            {
+                queueWaitSeconds += Time.unscaledDeltaTime;
+                if (lastQueueLabelTick < 0f || queueWaitSeconds - lastQueueLabelTick >= 0.5f)
+                {
+                    lastQueueLabelTick = queueWaitSeconds;
+                    RefreshQueueStatusLabel();
+                }
+            }
+
+            if (isBusy) return;
 
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
@@ -619,10 +659,25 @@ namespace TheLastSignal.UI
                     backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
                     CancelSettingsAndReturn();
                 }
+                else if (currentView == MenuScreenView.Queue)
+                {
+                    backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+                    OnCancelQueueClicked();
+                }
+                else if (currentView == MenuScreenView.Store)
+                {
+                    backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+                    ShowOnlineMenuView();
+                }
                 else if (currentView == MenuScreenView.Guide ||
                          currentView == MenuScreenView.OnlineMenu ||
                          currentView == MenuScreenView.SoloSetup ||
                          currentView == MenuScreenView.QuitConfirm)
+                {
+                    backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+                    ShowMainMenuView();
+                }
+                else if (currentView == MenuScreenView.Auth)
                 {
                     backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
                     ShowMainMenuView();
@@ -751,18 +806,149 @@ namespace TheLastSignal.UI
 #endif
         }
 
-        /// <summary>Syncs roomManager.BackendUrl from the input field (same pattern Create/Join Room
-        /// already use) and returns an AuthApiClient pointed at that exact URL, built fresh each call
-        /// so switching the Local/Tailscale preset always takes effect on the next login/register.</summary>
+        /// <summary>Returns an AuthApiClient pointed at the active online backend server.</summary>
         private AuthApiClient ResolveAuthApiClient()
         {
-            if (authServerUrlInputField != null && !string.IsNullOrWhiteSpace(authServerUrlInputField.text) && roomManager != null)
+            string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
+                ? roomManager.BackendUrl
+                : RoomManager.DefaultOnlineBackendUrl;
+            return new AuthApiClient(url, 8);
+        }
+
+        private void SetAuthMode(bool registerMode)
+        {
+            isRegisterMode = registerMode;
+            if (authEmailBlock != null)
             {
-                roomManager.BackendUrl = authServerUrlInputField.text.Trim();
+                authEmailBlock.SetActive(registerMode);
+            }
+            if (authLoginTabBg != null)
+            {
+                authLoginTabBg.color = !registerMode
+                    ? new Color(0.58f, 0.09f, 0.11f, 1f)
+                    : new Color(0.08f, 0.10f, 0.15f, 1f);
+            }
+            if (authRegisterTabBg != null)
+            {
+                authRegisterTabBg.color = registerMode
+                    ? new Color(0.58f, 0.09f, 0.11f, 1f)
+                    : new Color(0.08f, 0.10f, 0.15f, 1f);
+            }
+            if (authSubmitBtnText != null)
+            {
+                authSubmitBtnText.text = registerMode
+                    ? L("TẠO TÀI KHOẢN & VÀO GAME", "CREATE ACCOUNT & ENTER")
+                    : L("ĐĂNG NHẬP", "SIGN IN");
+            }
+            ShowAuthStatus(string.Empty);
+            if (authPanel != null && authPanel.activeInHierarchy)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(authPanel.GetComponent<RectTransform>());
+            }
+        }
+
+        private void OnAuthSubmitClicked()
+        {
+            if (isRegisterMode) OnRegisterClicked();
+            else OnLoginClicked();
+        }
+
+        private void CompleteAuthNavigation()
+        {
+            if (!string.IsNullOrWhiteSpace(AuthSession.Username))
+            {
+                SaveDisplayName(AuthSession.Username);
+                if (nameInputField != null)
+                {
+                    nameInputField.text = AuthSession.Username;
+                }
+            }
+            RefreshAccountHeaderLabels();
+            SyncPostAuthBackendData();
+
+            if (postAuthTargetView == MenuScreenView.OnlineMenu) ShowMenuView();
+            else if (postAuthTargetView == MenuScreenView.Store) ShowStoreView();
+            else ShowMainMenuView();
+        }
+
+        private async void OnPlayAsGuestClicked()
+        {
+            if (authBusy) return;
+
+            string guestUser = PlayerPrefs.GetString(GuestUserPrefKey, string.Empty);
+            string guestPass = PlayerPrefs.GetString(GuestPassPrefKey, string.Empty);
+            if (string.IsNullOrWhiteSpace(guestUser) || string.IsNullOrWhiteSpace(guestPass))
+            {
+                guestUser = "Guest_" + UnityEngine.Random.Range(100000, 999999);
+                guestPass = "G!" + Guid.NewGuid().ToString("N").Substring(0, 14);
+                PlayerPrefs.SetString(GuestUserPrefKey, guestUser);
+                PlayerPrefs.SetString(GuestPassPrefKey, guestPass);
+                PlayerPrefs.Save();
             }
 
-            string url = roomManager != null ? roomManager.BackendUrl : "http://localhost:8080";
-            return new AuthApiClient(url, 5);
+            SetAuthBusy(true, L("Đang tạo phiên khách...", "Signing in as Guest..."));
+
+            try
+            {
+                authApiClient = ResolveAuthApiClient();
+                AuthResponse response;
+                try
+                {
+                    response = await authApiClient.LoginAsync(guestUser, guestPass);
+                }
+                catch
+                {
+                    // Rotate once on registration conflict or missing account
+                    try
+                    {
+                        await authApiClient.RegisterAsync(guestUser, $"{guestUser.ToLowerInvariant()}@guest.thelastsignal.local", guestPass);
+                        response = await authApiClient.LoginAsync(guestUser, guestPass);
+                    }
+                    catch
+                    {
+                        guestUser = "Guest_" + UnityEngine.Random.Range(100000, 999999);
+                        guestPass = "G!" + Guid.NewGuid().ToString("N").Substring(0, 14);
+                        PlayerPrefs.SetString(GuestUserPrefKey, guestUser);
+                        PlayerPrefs.SetString(GuestPassPrefKey, guestPass);
+                        PlayerPrefs.Save();
+
+                        await authApiClient.RegisterAsync(guestUser, $"{guestUser.ToLowerInvariant()}@guest.thelastsignal.local", guestPass);
+                        response = await authApiClient.LoginAsync(guestUser, guestPass);
+                    }
+                }
+
+                AuthSession.SetSession(response);
+                Debug.Log($"[RoomLobbyUI] Guest session ready: {AuthSession.Username} (id={AuthSession.PlayerId})");
+                SetAuthBusy(false);
+                CompleteAuthNavigation();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[RoomLobbyUI] Guest sign-in failed: {ex.Message}");
+                SetAuthBusy(false);
+                ShowAuthStatus(L(
+                    "Không kết nối được máy chủ trực tuyến. Bạn có thể chọn Chơi đơn ngoại tuyến bên dưới.",
+                    "Could not reach online server. You can still play Solo Offline below."));
+            }
+        }
+
+        private void OnOfflineSoloEntryClicked()
+        {
+            if (authBusy) return;
+            RefreshAccountHeaderLabels();
+            ShowMainMenuView();
+        }
+
+        private void OnLogoutClicked()
+        {
+            if (isBusy || authBusy) return;
+            AuthSession.Clear();
+            lastRoomRenderSignature = null;
+            ClearSpawnedPlayerRows();
+            if (authPasswordField != null) authPasswordField.text = string.Empty;
+            RefreshAccountHeaderLabels();
+            SetAuthMode(false);
+            ShowAuthView(MenuScreenView.MainMenu);
         }
 
         private async void OnLoginClicked()
@@ -786,9 +972,8 @@ namespace TheLastSignal.UI
                 AuthResponse response = await authApiClient.LoginAsync(username, password);
                 AuthSession.SetSession(response);
                 Debug.Log($"[RoomLobbyUI] Đăng nhập thành công: {AuthSession.Username} (id={AuthSession.PlayerId})");
-                SyncPostAuthBackendData();
                 SetAuthBusy(false);
-                ShowMenuView();
+                CompleteAuthNavigation();
             }
             catch (RoomApiException ex)
             {
@@ -828,9 +1013,8 @@ namespace TheLastSignal.UI
                 AuthResponse response = await authApiClient.LoginAsync(username, password);
                 AuthSession.SetSession(response);
                 Debug.Log($"[RoomLobbyUI] Đăng nhập thành công: {AuthSession.Username} (id={AuthSession.PlayerId})");
-                SyncPostAuthBackendData();
                 SetAuthBusy(false);
-                ShowMenuView();
+                CompleteAuthNavigation();
             }
             catch (RoomApiException ex)
             {
@@ -845,16 +1029,22 @@ namespace TheLastSignal.UI
             }
         }
 
+        private string ResolveDisplayNameInput()
+        {
+            string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
+            if (string.IsNullOrEmpty(displayName) && AuthSession.IsLoggedIn && !string.IsNullOrWhiteSpace(AuthSession.Username))
+            {
+                displayName = AuthSession.Username;
+                if (nameInputField != null) nameInputField.text = displayName;
+            }
+            return displayName;
+        }
+
         private async void OnCreateRoomClicked()
         {
             if (isBusy) return;
 
-            if (serverUrlInputField != null && !string.IsNullOrWhiteSpace(serverUrlInputField.text) && roomManager != null)
-            {
-                roomManager.BackendUrl = serverUrlInputField.text.Trim();
-            }
-
-            string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
+            string displayName = ResolveDisplayNameInput();
             if (string.IsNullOrEmpty(displayName))
             {
                 ShowErrorMessage(L("Vui lòng nhập tên hiển thị trước khi tạo phòng.", "Please enter a display name before creating a room."));
@@ -875,12 +1065,7 @@ namespace TheLastSignal.UI
         {
             if (isBusy) return;
 
-            if (serverUrlInputField != null && !string.IsNullOrWhiteSpace(serverUrlInputField.text) && roomManager != null)
-            {
-                roomManager.BackendUrl = serverUrlInputField.text.Trim();
-            }
-
-            string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
+            string displayName = ResolveDisplayNameInput();
             string roomCode = joinCodeInputField != null ? joinCodeInputField.text.Trim().ToUpperInvariant() : string.Empty;
 
             if (string.IsNullOrEmpty(displayName))
@@ -909,18 +1094,13 @@ namespace TheLastSignal.UI
         {
             if (isBusy) return;
 
-            if (serverUrlInputField != null && !string.IsNullOrWhiteSpace(serverUrlInputField.text) && roomManager != null)
-            {
-                roomManager.BackendUrl = serverUrlInputField.text.Trim();
-            }
-
             if (matchmakingManager == null || roomManager == null)
             {
                 ShowErrorMessage(L("Dịch vụ ghép trận chưa sẵn sàng.", "Matchmaking service is not ready."));
                 return;
             }
 
-            string displayName = nameInputField != null ? nameInputField.text.Trim() : string.Empty;
+            string displayName = ResolveDisplayNameInput();
             if (string.IsNullOrEmpty(displayName))
             {
                 ShowErrorMessage(L("Vui lòng nhập tên hiển thị trước khi tìm trận.", "Please enter a display name before matchmaking."));
@@ -933,7 +1113,7 @@ namespace TheLastSignal.UI
 
             bool success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
             SetBusy(false);
-            if (!success)
+            if (!success && currentView == MenuScreenView.Queue)
             {
                 ShowMenuView();
             }
@@ -946,11 +1126,18 @@ namespace TheLastSignal.UI
             SetBusy(true, L("Đang hủy tìm trận...", "Cancelling matchmaking..."));
             try
             {
-                await matchmakingManager.CancelQueueAsync();
+                if (matchmakingManager != null)
+                {
+                    await matchmakingManager.CancelQueueAsync();
+                }
             }
             finally
             {
                 SetBusy(false);
+                if (currentView == MenuScreenView.Queue)
+                {
+                    ShowMenuView();
+                }
             }
         }
 
@@ -1100,16 +1287,15 @@ namespace TheLastSignal.UI
         private void HandleRoomLeft()
         {
             SetBusy(false);
+            lastRoomRenderSignature = null;
             ShowMenuView();
         }
 
         private void HandleTicketUpdated(MatchmakingTicketDto ticket)
         {
-            if (queueStatusText != null && ticket != null && ticket.IsQueued)
+            if (ticket != null && ticket.IsQueued)
             {
-                queueStatusText.text = L(
-                    $"Đang tìm người chơi, vui lòng chờ...\n({ticket.displayName})",
-                    $"Searching for players, please wait...\n({ticket.displayName})");
+                RefreshQueueStatusLabel();
             }
         }
 
@@ -1129,14 +1315,20 @@ namespace TheLastSignal.UI
         private void HandleMatchmakingCancelled()
         {
             SetBusy(false);
-            ShowMenuView();
+            if (currentView == MenuScreenView.Queue)
+            {
+                ShowMenuView();
+            }
         }
 
         private void HandleMatchmakingError(string message)
         {
             SetBusy(false);
+            if (currentView == MenuScreenView.Queue)
+            {
+                ShowMenuView();
+            }
             ShowErrorMessage(message);
-            ShowMenuView();
         }
 
         private void HandleErrorReceived(string errorMessage)
@@ -1266,19 +1458,42 @@ namespace TheLastSignal.UI
         {
             if (!AuthSession.IsLoggedIn)
             {
-                ShowView(MenuScreenView.Auth);
+                ShowAuthView(MenuScreenView.OnlineMenu);
                 return;
             }
             lastSelectedMainMenuIndex = 1;
+            if (nameInputField != null && string.IsNullOrWhiteSpace(nameInputField.text) && !string.IsNullOrWhiteSpace(AuthSession.Username))
+            {
+                nameInputField.text = AuthSession.Username;
+            }
+            RefreshAccountHeaderLabels();
             ShowView(MenuScreenView.OnlineMenu);
         }
 
-        private void ShowAuthView() => ShowView(MenuScreenView.Auth);
+        private void ShowAuthView(MenuScreenView targetAfterAuth = MenuScreenView.MainMenu)
+        {
+            postAuthTargetView = targetAfterAuth;
+            SetAuthMode(isRegisterMode);
+            ShowView(MenuScreenView.Auth);
+        }
 
         private void ShowQueueView()
         {
-            if (queueStatusText != null) queueStatusText.text = L("Đang tìm người chơi, vui lòng chờ...", "Searching for players, please wait...");
+            queueWaitSeconds = 0f;
+            lastQueueLabelTick = 0f;
+            RefreshQueueStatusLabel();
             ShowView(MenuScreenView.Queue);
+        }
+
+        private void RefreshQueueStatusLabel()
+        {
+            if (queueStatusText == null) return;
+            int totalSec = Mathf.Max(0, Mathf.FloorToInt(queueWaitSeconds));
+            string timerText = $"{totalSec / 60:00}:{totalSec % 60:00}";
+            string name = ResolveDisplayNameInput();
+            queueStatusText.text = string.IsNullOrWhiteSpace(name)
+                ? L($"Đang quét phi hành đoàn khả dụng...\nThời gian chờ: {timerText}", $"Scanning for available crewmates...\nElapsed: {timerText}")
+                : L($"Đang tìm trận cho \"{name}\"...\nThời gian chờ: {timerText}", $"Searching for \"{name}\"...\nElapsed: {timerText}");
         }
 
         /// <summary>WF-01 F-04: opens the skin store - requires login same as Online, and kicks off a
@@ -1287,9 +1502,7 @@ namespace TheLastSignal.UI
         {
             string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
                 ? roomManager.BackendUrl
-                : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
-            PlayerPrefs.SetString("TLS_LastBackendUrl", url);
-            PlayerPrefs.Save();
+                : RoomManager.DefaultOnlineBackendUrl;
             _ = GameBalanceRuntime.FetchActivePublicConfigAsync(url, 3);
             if (storeManager != null)
             {
@@ -1301,13 +1514,13 @@ namespace TheLastSignal.UI
         {
             if (!AuthSession.IsLoggedIn)
             {
-                ShowView(MenuScreenView.Auth);
+                ShowAuthView(MenuScreenView.Store);
                 return;
             }
             ShowView(MenuScreenView.Store);
             if (storeManager != null)
             {
-                _ = storeManager.RefreshCatalogAsync(roomManager != null ? roomManager.BackendUrl : null);
+                _ = storeManager.RefreshCatalogAsync(roomManager != null ? roomManager.BackendUrl : RoomManager.DefaultOnlineBackendUrl);
             }
         }
 
@@ -1338,8 +1551,11 @@ namespace TheLastSignal.UI
                 MenuScreenView prevView = currentView;
                 float savedVol = pendingVolume;
                 bool savedFs = pendingFullscreen;
+                bool savedRegisterMode = isRegisterMode;
+                MenuScreenView savedPostAuthTarget = postAuthTargetView;
+                string savedAuthUser = authUsernameField != null ? authUsernameField.text : null;
+                string savedAuthEmail = authEmailField != null ? authEmailField.text : null;
                 string savedName = settingsNameInputField != null ? settingsNameInputField.text : null;
-                string savedServer = settingsServerInputField != null ? settingsServerInputField.text : null;
                 string savedJoinCode = joinCodeInputField != null ? joinCodeInputField.text : null;
 
                 mainMenuNavButtons.Clear();
@@ -1347,6 +1563,7 @@ namespace TheLastSignal.UI
                 soloDiffButtons.Clear();
                 spawnedPlayerRows.Clear();
                 spawnedSkinRows.Clear();
+                lastRoomRenderSignature = null;
 
                 if (panelFadeCoroutine != null)
                 {
@@ -1383,10 +1600,14 @@ namespace TheLastSignal.UI
                 }
                 RefreshFullscreenLabel(pendingFullscreen);
                 RefreshLanguageButtonLabel();
+                postAuthTargetView = savedPostAuthTarget;
+                SetAuthMode(savedRegisterMode);
+                if (authUsernameField != null && !string.IsNullOrEmpty(savedAuthUser)) authUsernameField.text = savedAuthUser;
+                if (authEmailField != null && !string.IsNullOrEmpty(savedAuthEmail)) authEmailField.text = savedAuthEmail;
                 if (settingsNameInputField != null && !string.IsNullOrEmpty(savedName)) settingsNameInputField.text = savedName;
-                if (settingsServerInputField != null && !string.IsNullOrEmpty(savedServer)) settingsServerInputField.text = savedServer;
                 if (joinCodeInputField != null && !string.IsNullOrEmpty(savedJoinCode)) joinCodeInputField.text = savedJoinCode;
                 RefreshSoloSetupSelectionVisuals();
+                RefreshAccountHeaderLabels();
                 ShowView(prevView);
                 if (prevView == MenuScreenView.RoomLobby && roomManager != null && roomManager.CurrentRoom != null)
                 {
@@ -1407,6 +1628,7 @@ namespace TheLastSignal.UI
         {
             lastSelectedMainMenuIndex = 3;
             languageBeforeSettings = GameLocalization.CurrentLanguage;
+            fullscreenBeforeSettings = backdropAudio != null ? backdropAudio.SavedFullscreen : Screen.fullScreen;
             SyncSettingsInputsFromState();
             ShowView(MenuScreenView.Settings);
         }
@@ -1488,10 +1710,20 @@ namespace TheLastSignal.UI
             panelFadeCoroutine = StartCoroutine(FadePanelRoutine(targetPanel.transform, cg, subtleScale));
         }
 
+        private float GetSafeModalScale(RectTransform rect)
+        {
+            if (rect == null) return ModalPanelScale;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rect);
+            float prefHeight = rect.rect.height;
+            if (prefHeight <= 1f) return ModalPanelScale;
+            float maxHeightFitScale = 960f / prefHeight;
+            return Mathf.Clamp(ModalPanelScale, 0.78f, Mathf.Min(ModalPanelScale, maxHeightFitScale));
+        }
+
         private IEnumerator FadePanelRoutine(Transform targetTransform, CanvasGroup cg, bool subtleScale)
         {
             const float duration = 0.16f;
-            float targetScale = subtleScale ? ModalPanelScale : 1f;
+            float targetScale = subtleScale ? GetSafeModalScale(targetTransform as RectTransform) : 1f;
             float elapsed = 0f;
             cg.alpha = 0f;
             if (subtleScale)
@@ -1536,10 +1768,11 @@ namespace TheLastSignal.UI
                     SoloDifficulty.Hard => L("Khó", "Hard"),
                     _ => L("Trung bình", "Normal")
                 };
-                soloBtnSubtitleText.text = L($"Thiết lập: {roleName} • {diffName}  //  Xuất kích", $"Setup: {roleName} • {diffName}  //  Deploy");
+                soloBtnSubtitleText.text = L($"Thiết lập: {roleName} • {diffName}  •  Xuất kích", $"Setup: {roleName} • {diffName}  •  Deploy");
             }
 
             RefreshQuickMuteUi();
+            RefreshAccountHeaderLabels();
         }
 
         private void RefreshQuickMuteUi()
@@ -1615,8 +1848,11 @@ namespace TheLastSignal.UI
         private void SetAuthBusy(bool busy, string message = "")
         {
             authBusy = busy;
-            if (loginButton != null) loginButton.interactable = !busy;
-            if (registerButton != null) registerButton.interactable = !busy;
+            if (authSubmitButton != null) authSubmitButton.interactable = !busy;
+            if (authLoginTabBtn != null) authLoginTabBtn.interactable = !busy;
+            if (authRegisterTabBtn != null) authRegisterTabBtn.interactable = !busy;
+            if (guestButton != null) guestButton.interactable = !busy;
+            if (offlineSoloButton != null) offlineSoloButton.interactable = !busy;
             ShowAuthStatus(busy ? message : string.Empty);
         }
 
@@ -1643,17 +1879,48 @@ namespace TheLastSignal.UI
                 playerCountText.text = L($"Thành viên trong phòng: {count}/{room.maxPlayers}", $"Crew in Room: {count}/{room.maxPlayers}");
             }
 
-            // Cập nhật danh sách người chơi
-            ClearSpawnedPlayerRows();
-            if (playerListContainer != null && room.players != null)
+            bool isHost = roomManager != null && roomManager.IsHost;
+            var sigBuilder = new System.Text.StringBuilder(192);
+            sigBuilder.Append(room.roomCode).Append('|')
+                .Append(room.hostPlayerId).Append('|')
+                .Append(room.status).Append('|')
+                .Append(isHost).Append('|')
+                .Append(room.maxPlayers);
+            if (room.players != null)
             {
-                string localId = roomManager.LocalPlayerId;
                 for (int i = 0; i < room.players.Count; i++)
                 {
                     PlayerDto p = room.players[i];
-                    bool isLocal = string.Equals(p.playerId, localId, StringComparison.OrdinalIgnoreCase);
-                    GameObject row = CreatePlayerRow(p, isLocal);
-                    spawnedPlayerRows.Add(row);
+                    sigBuilder.Append(';').Append(p.playerId).Append(':')
+                        .Append(p.displayName).Append(':')
+                        .Append(p.isHost).Append(':')
+                        .Append(p.isReady);
+                }
+            }
+            string renderSig = sigBuilder.ToString();
+
+            // Chỉ dựng lại danh sách dòng khi dữ liệu phòng thực sự thay đổi -> hết giật nút Kick
+            if (!string.Equals(renderSig, lastRoomRenderSignature, StringComparison.Ordinal))
+            {
+                lastRoomRenderSignature = renderSig;
+                ClearSpawnedPlayerRows();
+                if (playerListContainer != null)
+                {
+                    string localId = roomManager != null ? roomManager.LocalPlayerId : string.Empty;
+                    int maxSlots = Mathf.Max(4, room.maxPlayers);
+                    int occupied = room.players != null ? room.players.Count : 0;
+
+                    for (int i = 0; i < occupied; i++)
+                    {
+                        PlayerDto p = room.players[i];
+                        bool isLocal = string.Equals(p.playerId, localId, StringComparison.OrdinalIgnoreCase);
+                        GameObject row = CreatePlayerRow(p, isLocal);
+                        spawnedPlayerRows.Add(row);
+                    }
+                    for (int s = occupied; s < maxSlots; s++)
+                    {
+                        spawnedPlayerRows.Add(CreateEmptyPlayerSlotRow(s + 1));
+                    }
                 }
             }
 
@@ -1673,17 +1940,35 @@ namespace TheLastSignal.UI
             // Nút Bắt đầu trận (Host)
             if (startMatchButton != null)
             {
-                bool isHost = roomManager.IsHost;
                 startMatchButton.gameObject.SetActive(isHost);
 
                 if (isHost)
                 {
-                    bool allReady = room.players != null && room.players.Count >= 1 && room.players.TrueForAll(x => x.isReady);
+                    int readyCount = 0;
+                    if (room.players != null)
+                    {
+                        for (int i = 0; i < room.players.Count; i++)
+                        {
+                            if (room.players[i].isReady) readyCount++;
+                        }
+                    }
+                    bool allReady = room.players != null && room.players.Count >= 1 && readyCount == room.players.Count;
                     startMatchButton.interactable = allReady && !isBusy;
 
                     if (startButtonText != null)
                     {
-                        startButtonText.text = allReady ? L("BẮT ĐẦU TRẬN", "START MATCH") : L("CHỜ SẴN SÀNG...", "WAITING...");
+                        if (allReady)
+                        {
+                            startButtonText.text = L($"BẮT ĐẦU TRẬN ({count}/{room.maxPlayers})", $"START MATCH ({count}/{room.maxPlayers})");
+                        }
+                        else if (!roomManager.LocalPlayerIsReady)
+                        {
+                            startButtonText.text = L("BẠN CHƯA SẴN SÀNG", "MARK READY FIRST");
+                        }
+                        else
+                        {
+                            startButtonText.text = L($"CHỜ SẴN SÀNG ({readyCount}/{count})", $"WAITING ({readyCount}/{count})");
+                        }
                     }
                 }
             }
@@ -1713,14 +1998,14 @@ namespace TheLastSignal.UI
             rowLe.preferredHeight = 56f;
 
             row.GetComponent<Image>().color = skin.equipped
-                ? new Color(0.10f, 0.30f, 0.16f, 0.92f)
-                : new Color(0.032f, 0.038f, 0.055f, 0.88f);
-            AddOutline(row, skin.owned
-                ? new Color(0.25f, 0.88f, 0.50f, 0.5f)
-                : new Color(0.28f, 0.34f, 0.42f, 0.42f), 1f);
+                ? new Color(0.08f, 0.22f, 0.15f, 0.94f)
+                : new Color(0.032f, 0.038f, 0.055f, 0.90f);
+            AddOutline(row, skin.equipped
+                ? new Color(0.25f, 0.88f, 0.50f, 0.72f)
+                : (skin.owned ? new Color(0.32f, 0.68f, 0.86f, 0.48f) : new Color(0.30f, 0.36f, 0.44f, 0.38f)), 1f);
 
             HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(12, 12, 6, 6);
+            layout.padding = new RectOffset(14, 12, 6, 6);
             layout.spacing = 10f;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -1728,28 +2013,31 @@ namespace TheLastSignal.UI
             layout.childForceExpandHeight = false;
             layout.childAlignment = TextAnchor.MiddleLeft;
 
-            TextMeshProUGUI nameLbl = CreateLabel(row.transform, $"{skin.name} ({GameLocalization.LocalizeRoleKey(skin.characterRole)})", 0f,
+            string roleLabel = GameLocalization.LocalizeRoleKey(skin.characterRole);
+            TextMeshProUGUI nameLbl = CreateLabel(row.transform, $"{skin.name}  •  {roleLabel}", 0f,
                 Color.white, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
             SetFlexibleWidth(nameLbl.gameObject, 1f);
 
-            CreateLabel(row.transform, L($"{skin.price:N0}đ", $"{skin.price:N0} VND"), 95f, new Color(1f, 0.85f, 0.3f, 1f),
-                13f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 24f);
+            string priceStr = skin.owned ? L("ĐÃ SỞ HỮU", "OWNED") : L($"{skin.price:N0} đ", $"{skin.price:N0} VND");
+            Color priceColor = skin.owned ? new Color(0.56f, 0.82f, 0.68f, 1f) : new Color(0.98f, 0.78f, 0.28f, 1f);
+            CreateLabel(row.transform, priceStr, 96f, priceColor,
+                12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
 
             if (skin.equipped)
             {
-                CreateLabel(row.transform, L("ĐANG DÙNG", "EQUIPPED"), 100f, new Color(0.25f, 0.88f, 0.50f, 1f),
+                CreateLabel(row.transform, L("ĐANG TRANG BỊ", "EQUIPPED"), 110f, new Color(0.28f, 0.92f, 0.56f, 1f),
                     12f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
             }
             else if (skin.owned)
             {
                 string skinId = skin.skinId;
-                Button equipBtn = CreateStyledButton(row.transform, L("TRANG BỊ", "EQUIP"), new Color(0.15f, 0.45f, 0.65f, 1f), 100f, 34f, 12f);
+                Button equipBtn = CreateStyledButton(row.transform, L("TRANG BỊ", "EQUIP"), new Color(0.14f, 0.38f, 0.56f, 1f), 110f, 34f, 12f);
                 equipBtn.onClick.AddListener(() => OnEquipSkinClicked(skinId));
             }
             else
             {
                 string skinId = skin.skinId;
-                Button buyBtn = CreateStyledButton(row.transform, L("MUA", "BUY"), new Color(0.55f, 0.15f, 0.55f, 1f), 100f, 34f, 12f);
+                Button buyBtn = CreateStyledButton(row.transform, L("MUA NGAY", "PURCHASE"), new Color(0.58f, 0.09f, 0.11f, 1f), 110f, 34f, 12f);
                 buyBtn.onClick.AddListener(() => OnBuySkinClicked(skinId));
             }
 
@@ -1822,6 +2110,32 @@ namespace TheLastSignal.UI
                 }
             }
             spawnedPlayerRows.Clear();
+        }
+
+        private GameObject CreateEmptyPlayerSlotRow(int slotNumber)
+        {
+            GameObject row = new GameObject($"EmptySlot_{slotNumber}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            row.transform.SetParent(playerListContainer, false);
+
+            LayoutElement rowLe = row.GetComponent<LayoutElement>();
+            rowLe.minHeight = 40f;
+            rowLe.preferredHeight = 40f;
+
+            row.GetComponent<Image>().color = new Color(0.020f, 0.025f, 0.036f, 0.65f);
+            AddOutline(row, new Color(0.24f, 0.30f, 0.38f, 0.24f), 1f);
+
+            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(12, 12, 4, 4);
+            layout.spacing = 10f;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childAlignment = TextAnchor.MiddleLeft;
+
+            CreateLabel(row.transform, L($"Vị trí {slotNumber}  •  Đang chờ thành viên...", $"Slot {slotNumber}  •  Waiting for crewmate..."), 0f,
+                new Color(0.46f, 0.53f, 0.62f, 0.85f), 13.5f, FontStyles.Italic, TextAlignmentOptions.MidlineLeft, 24f);
+
+            return row;
         }
 
         private GameObject CreatePlayerRow(PlayerDto p, bool isLocal)
@@ -1965,6 +2279,7 @@ namespace TheLastSignal.UI
 
             errorBannerText.text = errorMsg;
             errorBanner.SetActive(true);
+            errorBanner.transform.SetAsLastSibling();
 
             if (errorBannerCoroutine != null) StopCoroutine(errorBannerCoroutine);
             errorBannerCoroutine = StartCoroutine(DismissErrorBannerAfterSeconds(4.5f));
@@ -1987,66 +2302,41 @@ namespace TheLastSignal.UI
 
         private void LoadSavedDisplayName()
         {
-            string saved = PlayerPrefs.GetString(DisplayNamePrefKey, "Survivor_" + UnityEngine.Random.Range(100, 999));
+            string saved = PlayerPrefs.GetString(DisplayNamePrefKey, string.Empty);
+            if (string.IsNullOrWhiteSpace(saved))
+            {
+                saved = AuthSession.IsLoggedIn && !string.IsNullOrWhiteSpace(AuthSession.Username)
+                    ? AuthSession.Username
+                    : "Survivor_" + UnityEngine.Random.Range(100, 999);
+            }
             if (nameInputField != null)
             {
                 nameInputField.text = saved;
             }
 
-            if (serverUrlInputField != null && roomManager != null)
-            {
-                serverUrlInputField.text = roomManager.BackendUrl;
-            }
-
-            UpdateServerSummaryText();
+            RefreshAccountHeaderLabels();
         }
 
-        private void UpdateServerSummaryText()
+        private void RefreshAccountHeaderLabels()
         {
-            string currentUrl = serverUrlInputField != null && !string.IsNullOrWhiteSpace(serverUrlInputField.text)
-                ? serverUrlInputField.text.Trim()
-                : (roomManager != null ? roomManager.BackendUrl : "http://localhost:8080");
-
-            if (serverSummaryText != null)
+            bool signedIn = AuthSession.IsLoggedIn;
+            if (onlineAccountLabel != null)
             {
-                serverSummaryText.text = L($"Máy chủ: {currentUrl}", $"Server: {currentUrl}");
+                onlineAccountLabel.text = signedIn
+                    ? L($"Tài khoản: {AuthSession.Username}", $"Account: {AuthSession.Username}")
+                    : L("Chế độ: Ngoại tuyến", "Mode: Offline");
             }
-
+            if (mainFooterAccountBtnText != null)
+            {
+                mainFooterAccountBtnText.text = signedIn
+                    ? L("ĐỔI TÀI KHOẢN", "SWITCH ACCOUNT")
+                    : L("ĐĂNG NHẬP", "SIGN IN");
+            }
             if (mainFooterText != null)
             {
-                mainFooterText.text = FormatMainFooterServerText(currentUrl);
-            }
-        }
-
-        private static string FormatMainFooterServerText(string url)
-        {
-            bool isLocal = string.IsNullOrEmpty(url)
-                || url.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0
-                || url.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0;
-            string modeTag = isLocal ? L("CỤC BỘ", "LOCAL") : L("TRỰC TUYẾN", "ONLINE");
-            string hostLabel = url;
-            if (!string.IsNullOrEmpty(url) && Uri.TryCreate(url, UriKind.Absolute, out Uri parsed))
-            {
-                hostLabel = parsed.Authority;
-            }
-            return L($"PHIÊN BẢN v0.1   |   MÁY CHỦ [{modeTag}]: {hostLabel}", $"VERSION v0.1   |   SERVER [{modeTag}]: {hostLabel}");
-        }
-
-        private void ToggleServerSettingsDrawer()
-        {
-            if (serverSettingsDrawer == null) return;
-
-            bool nextState = !serverSettingsDrawer.activeSelf;
-            serverSettingsDrawer.SetActive(nextState);
-
-            if (serverToggleBtnText != null)
-            {
-                serverToggleBtnText.text = nextState ? L("Thu gọn", "Collapse") : L("Đổi máy chủ", "Change Server");
-            }
-
-            if (menuPanel != null)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(menuPanel.GetComponent<RectTransform>());
+                mainFooterText.text = signedIn
+                    ? L($"TÀI KHOẢN: {AuthSession.Username}   •   PHIÊN BẢN v1.0", $"ACCOUNT: {AuthSession.Username}   •   VERSION v1.0")
+                    : L("NGOẠI TUYẾN   •   PHIÊN BẢN v1.0", "OFFLINE   •   VERSION v1.0");
             }
         }
 
@@ -2093,8 +2383,6 @@ namespace TheLastSignal.UI
             scrimImg.raycastTarget = true;
 
             BuildBackdropLayer();
-            BuildAuthPanel();
-            BuildStorePanel();
 
             // Shared Option 1 Horror Theme across Main Menu & all connected Modals
             Color cardSurface = new Color(0.024f, 0.028f, 0.042f, 0.96f);
@@ -2105,42 +2393,68 @@ namespace TheLastSignal.UI
             Color textPrimary = new Color(0.94f, 0.96f, 0.98f, 1f);
             Color textMuted = new Color(0.64f, 0.71f, 0.79f, 1f);
 
+            BuildAuthPanel(cardSurface, subCardSurface, borderAlert, borderSubtle, accentHeader, textPrimary, textMuted);
+            BuildStorePanel(cardSurface, subCardSurface, borderAlert, borderSubtle, accentHeader, textPrimary, textMuted);
+
             // ================= 0. MAIN MENU SCREEN =================
             BuildMainMenuPanel(accentHeader, textPrimary, textMuted);
 
             // ================= 1. ONLINE CO-OP MENU PANEL =================
-            menuPanel = CreateModalCard("MenuPanel", transform, 700f, cardSurface, borderAlert);
+            menuPanel = CreateModalCard("MenuPanel", transform, 650f, cardSurface, borderAlert);
 
-            VerticalLayoutGroup menuLayout = ConfigureVerticalGroup(menuPanel, new RectOffset(28, 28, 24, 22), 12f);
+            VerticalLayoutGroup menuLayout = ConfigureVerticalGroup(menuPanel, new RectOffset(24, 24, 20, 18), 10f);
 
-            // Header
-            GameObject headerBlock = CreateVerticalBlock("HeaderBlock", menuPanel.transform, 4f);
-            CreateLabel(headerBlock.transform, L("USS AETHELWULF  //  TRẠM ĐIỀU PHỐI PHI HÀNH ĐOÀN", "USS AETHELWULF  //  CREW DISPATCH TERMINAL"), 0f,
+            // Header + Account bar
+            GameObject headerBlock = CreateVerticalBlock("HeaderBlock", menuPanel.transform, 3f);
+            CreateLabel(headerBlock.transform, L("USS AETHELWULF  •  TRẠM ĐIỀU PHỐI PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW DISPATCH TERMINAL"), 0f,
                 accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
             CreateLabel(headerBlock.transform, L("CHƠI TRỰC TUYẾN (3 ĐẤU 1)", "ONLINE MULTIPLAYER (3V1)"), 0f,
-                textPrimary, 24f, FontStyles.Bold, TextAlignmentOptions.Center, 32f);
-            CreateLabel(headerBlock.transform, L("Tạo phòng mới hoặc nhập mã 6 ký tự để tham gia", "Create a new room or enter a 6-character code to join"), 0f,
-                textMuted, 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
+                textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
-            // Thẻ Chơi Online (Tên + Tạo phòng + Vào phòng)
+            GameObject accountRow = new GameObject("OnlineAccountRow", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            accountRow.transform.SetParent(menuPanel.transform, false);
+            accountRow.GetComponent<Image>().color = new Color(0.030f, 0.036f, 0.052f, 0.92f);
+            AddOutline(accountRow, borderSubtle, 1f);
+            LayoutElement accLe = accountRow.GetComponent<LayoutElement>();
+            accLe.minHeight = 38f;
+            accLe.preferredHeight = 38f;
+
+            HorizontalLayoutGroup accLayout = accountRow.AddComponent<HorizontalLayoutGroup>();
+            accLayout.padding = new RectOffset(14, 8, 4, 4);
+            accLayout.spacing = 10f;
+            accLayout.childControlWidth = true;
+            accLayout.childControlHeight = true;
+            accLayout.childForceExpandWidth = false;
+            accLayout.childForceExpandHeight = false;
+            accLayout.childAlignment = TextAnchor.MiddleLeft;
+
+            onlineAccountLabel = CreateLabel(accountRow.transform, L("Tài khoản: ---", "Account: ---"), 0f,
+                new Color(0.84f, 0.90f, 0.96f, 1f), 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(onlineAccountLabel.gameObject, 1f);
+
+            logoutButton = CreateStyledButton(accountRow.transform, L("ĐĂNG XUẤT", "SIGN OUT"),
+                new Color(0.24f, 0.08f, 0.10f, 1f), 115f, 28f, 11.5f);
+            logoutButton.onClick.AddListener(OnLogoutClicked);
+
+            // Thẻ Chơi Online (Tên + Tạo phòng + Vào phòng + Tìm trận nhanh)
             GameObject onlineCard = CreateSubCard("OnlineSectionCard", menuPanel.transform,
-                subCardSurface, borderSubtle, new RectOffset(16, 16, 14, 14), 10f);
+                subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 9f);
 
-            CreateLabel(onlineCard.transform, L("Tên hiển thị:", "Display Name:"), 0f,
-                textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            CreateLabel(onlineCard.transform, L("Tên hiển thị trong phòng:", "In-Room Display Name:"), 0f,
+                textPrimary, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
 
-            nameInputField = CreateInputField(onlineCard.transform, L("Nhập tên hiển thị...", "Enter display name..."), 24, 40f);
+            nameInputField = CreateInputField(onlineCard.transform, L("Nhập tên hiển thị...", "Enter display name..."), 24, 38f);
 
             createRoomButton = CreateStyledButton(onlineCard.transform, L("TẠO PHÒNG MỚI (CHỦ PHÒNG)", "CREATE ROOM (HOST)"),
-                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f);
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 40f, 14.5f);
             createRoomButton.onClick.AddListener(OnCreateRoomClicked);
 
             // Hàng Vào bằng mã phòng: Input 6 ký tự + nút VÀO PHÒNG cùng 1 hàng cân đối
             GameObject joinRow = new GameObject("JoinCodeRow", typeof(RectTransform), typeof(LayoutElement));
             joinRow.transform.SetParent(onlineCard.transform, false);
             LayoutElement joinRowLe = joinRow.GetComponent<LayoutElement>();
-            joinRowLe.minHeight = 42f;
-            joinRowLe.preferredHeight = 42f;
+            joinRowLe.minHeight = 40f;
+            joinRowLe.preferredHeight = 40f;
 
             HorizontalLayoutGroup joinLayout = joinRow.AddComponent<HorizontalLayoutGroup>();
             joinLayout.spacing = 10f;
@@ -2149,7 +2463,7 @@ namespace TheLastSignal.UI
             joinLayout.childForceExpandWidth = false;
             joinLayout.childForceExpandHeight = false;
 
-            joinCodeInputField = CreateInputField(joinRow.transform, L("MÃ PHÒNG (6 KÝ TỰ)", "ROOM CODE (6 CHARS)"), 6, 42f);
+            joinCodeInputField = CreateInputField(joinRow.transform, L("MÃ PHÒNG (6 KÝ TỰ)", "ROOM CODE (6 CHARS)"), 6, 40f);
             SetFlexibleWidth(joinCodeInputField.gameObject, 1f);
             if (joinCodeInputField.textComponent != null)
             {
@@ -2174,120 +2488,41 @@ namespace TheLastSignal.UI
             joinCodeInputField.onSubmit.AddListener(_ => OnJoinRoomClicked());
 
             joinRoomButton = CreateStyledButton(joinRow.transform, L("VÀO PHÒNG", "JOIN ROOM"),
-                new Color(0.14f, 0.36f, 0.28f, 1f), 175f, 42f, 15f);
+                new Color(0.14f, 0.36f, 0.28f, 1f), 170f, 40f, 14.5f);
             joinRoomButton.onClick.AddListener(OnJoinRoomClicked);
 
-            // WF-01 F-03: ghép trận tự động, cùng hàng chức năng với Tạo/Vào phòng
+            // WF-01 F-03: ghép trận tự động
             quickMatchButton = CreateStyledButton(onlineCard.transform, L("TÌM TRẬN NHANH", "QUICK MATCH"),
-                new Color(0.62f, 0.38f, 0.08f, 1f), 0f, 42f, 15f);
+                new Color(0.56f, 0.34f, 0.08f, 1f), 0f, 40f, 14.5f);
             quickMatchButton.onClick.AddListener(OnQuickMatchClicked);
 
-            // WF-01 F-04: cửa hàng trang phục
-            Button openStoreButton = CreateStyledButton(onlineCard.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"),
-                new Color(0.42f, 0.18f, 0.52f, 1f), 0f, 42f, 15f);
+            // Hàng tiện ích: Cửa hàng trang phục + Báo lỗi nằm cạnh nhau gọn gàng
+            GameObject utilityRow = new GameObject("OnlineUtilityRow", typeof(RectTransform), typeof(LayoutElement));
+            utilityRow.transform.SetParent(onlineCard.transform, false);
+            LayoutElement utilLe = utilityRow.GetComponent<LayoutElement>();
+            utilLe.minHeight = 38f;
+            utilLe.preferredHeight = 38f;
+
+            HorizontalLayoutGroup utilLayout = utilityRow.AddComponent<HorizontalLayoutGroup>();
+            utilLayout.spacing = 10f;
+            utilLayout.childControlWidth = true;
+            utilLayout.childControlHeight = true;
+            utilLayout.childForceExpandWidth = true;
+            utilLayout.childForceExpandHeight = false;
+
+            Button openStoreButton = CreateStyledButton(utilityRow.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"),
+                new Color(0.28f, 0.16f, 0.38f, 1f), 0f, 38f, 13.5f);
             openStoreButton.onClick.AddListener(ShowStoreView);
 
-            Button reportBugButton = CreateStyledButton(onlineCard.transform, L("BÁO LỖI / PHẢN HỒI", "REPORT BUG"),
-                new Color(0.36f, 0.22f, 0.10f, 1f), 0f, 36f, 13.5f);
+            Button reportBugButton = CreateStyledButton(utilityRow.transform, L("BÁO LỖI / PHẢN HỒI", "REPORT BUG"),
+                new Color(0.24f, 0.18f, 0.12f, 1f), 0f, 38f, 13.5f);
             reportBugButton.onClick.AddListener(() =>
             {
                 string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
                     ? roomManager.BackendUrl
-                    : PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+                    : RoomManager.DefaultOnlineBackendUrl;
                 BugReportUI.Open(url);
             });
-
-            // Thanh gọn hiển thị server hiện tại + nút mở cài đặt nâng cao (thu gọn mặc định)
-            GameObject serverSummaryRow = new GameObject("ServerSummaryRow", typeof(RectTransform), typeof(LayoutElement));
-            serverSummaryRow.transform.SetParent(menuPanel.transform, false);
-            LayoutElement summaryRowLe = serverSummaryRow.GetComponent<LayoutElement>();
-            summaryRowLe.minHeight = 30f;
-            summaryRowLe.preferredHeight = 30f;
-
-            HorizontalLayoutGroup summaryLayout = serverSummaryRow.AddComponent<HorizontalLayoutGroup>();
-            summaryLayout.spacing = 8f;
-            summaryLayout.childControlWidth = true;
-            summaryLayout.childControlHeight = true;
-            summaryLayout.childForceExpandWidth = false;
-            summaryLayout.childForceExpandHeight = false;
-            summaryLayout.childAlignment = TextAnchor.MiddleLeft;
-
-            serverSummaryText = CreateLabel(serverSummaryRow.transform, L("Máy chủ: http://localhost:8080", "Server: http://localhost:8080"), 0f,
-                textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 24f);
-            SetFlexibleWidth(serverSummaryText.gameObject, 1f);
-
-            Button toggleServerBtn = CreateStyledButton(serverSummaryRow.transform, L("Đổi máy chủ", "Change Server"),
-                new Color(0.10f, 0.13f, 0.19f, 1f), 115f, 28f, 12f);
-            serverToggleBtnText = toggleServerBtn.GetComponentInChildren<TextMeshProUGUI>();
-            toggleServerBtn.onClick.AddListener(ToggleServerSettingsDrawer);
-
-            // Drawer cài đặt server (ẩn mặc định để màn hình sạch sẽ)
-            serverSettingsDrawer = CreateSubCard("ServerSettingsDrawer", menuPanel.transform,
-                new Color(0.025f, 0.030f, 0.044f, 0.96f), borderSubtle, new RectOffset(14, 14, 10, 10), 8f);
-
-            CreateLabel(serverSettingsDrawer.transform, L("Địa chỉ Máy chủ:", "Server URL:"), 0f,
-                textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
-
-            serverUrlInputField = CreateInputField(serverSettingsDrawer.transform, "http://localhost:8080", 64, 36f);
-            if (roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl))
-            {
-                serverUrlInputField.text = roomManager.BackendUrl;
-            }
-            serverUrlInputField.onValueChanged.AddListener(_ => UpdateServerSummaryText());
-
-            GameObject presetRow = new GameObject("PresetRow", typeof(RectTransform), typeof(LayoutElement));
-            presetRow.transform.SetParent(serverSettingsDrawer.transform, false);
-            LayoutElement presetRowLe = presetRow.GetComponent<LayoutElement>();
-            presetRowLe.minHeight = 30f;
-            presetRowLe.preferredHeight = 30f;
-
-            HorizontalLayoutGroup presetLayout = presetRow.AddComponent<HorizontalLayoutGroup>();
-            presetLayout.spacing = 8f;
-            presetLayout.childControlWidth = true;
-            presetLayout.childControlHeight = true;
-            presetLayout.childForceExpandWidth = true;
-            presetLayout.childForceExpandHeight = false;
-
-            Button btnLocal = CreateStyledButton(presetRow.transform, L("Máy chủ nội bộ", "Local Server"),
-                new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 30f, 12f);
-            btnLocal.onClick.AddListener(() =>
-            {
-                string url = "http://localhost:8080";
-                if (serverUrlInputField != null) serverUrlInputField.text = url;
-                if (roomManager != null) roomManager.BackendUrl = url;
-                UpdateServerSummaryText();
-            });
-
-            Button btnTailscale = CreateStyledButton(presetRow.transform, L("Máy chủ trực tuyến", "Online Server"),
-                new Color(0.24f, 0.10f, 0.12f, 1f), 0f, 30f, 12f);
-            btnTailscale.onClick.AddListener(() =>
-            {
-                string url = "http://100.124.99.89:8080";
-                if (serverUrlInputField != null) serverUrlInputField.text = url;
-                if (roomManager != null) roomManager.BackendUrl = url;
-                UpdateServerSummaryText();
-            });
-
-            serverSettingsDrawer.SetActive(false);
-
-            if (legacyLobbyPanel != null)
-            {
-                Button switchBtn = CreateStyledButton(menuPanel.transform, L("Chuyển sang Phòng Chơi Nhanh", "Switch to Direct Lobby"),
-                    new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 34f, 13f);
-                switchBtn.onClick.AddListener(() =>
-                {
-                    gameObject.SetActive(false);
-                    legacyLobbyPanel.SetActive(true);
-                });
-
-                Button backBtn = CreateStyledButton(legacyLobbyPanel.transform, L("Mở Phòng Chờ Chính", "Open Main Room Lobby"),
-                    new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 34f, 13f);
-                backBtn.onClick.AddListener(() =>
-                {
-                    legacyLobbyPanel.SetActive(false);
-                    gameObject.SetActive(true);
-                });
-            }
 
             statusText = CreateLabel(menuPanel.transform, string.Empty, 0f,
                 new Color(1f, 0.82f, 0.32f, 1f), 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
@@ -2297,38 +2532,34 @@ namespace TheLastSignal.UI
             backToMainBtn.onClick.AddListener(ShowMainMenuView);
 
             // ================= 1b. QUEUE PANEL (Tìm trận nhanh) =================
-            queuePanel = new GameObject("QueuePanel", typeof(RectTransform), typeof(Image));
-            queuePanel.transform.SetParent(transform, false);
-            RectTransform queueRect = queuePanel.GetComponent<RectTransform>();
-            queueRect.anchorMin = new Vector2(0.5f, 0.5f);
-            queueRect.anchorMax = new Vector2(0.5f, 0.5f);
-            queueRect.sizeDelta = new Vector2(420f, 260f);
-            queuePanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+            queuePanel = CreateModalCard("QueuePanel", transform, 520f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(queuePanel, new RectOffset(28, 28, 24, 22), 14f);
 
-            VerticalLayoutGroup queueLayout = queuePanel.AddComponent<VerticalLayoutGroup>();
-            queueLayout.padding = new RectOffset(30, 30, 24, 24);
-            queueLayout.spacing = 16f;
-            queueLayout.childControlWidth = true;
-            queueLayout.childForceExpandWidth = true;
-            queueLayout.childAlignment = TextAnchor.MiddleCenter;
+            GameObject qHdr = CreateVerticalBlock("QueueHeader", queuePanel.transform, 4f);
+            CreateLabel(qHdr.transform, L("USS AETHELWULF  •  HỆ THỐNG GHÉP ĐỘI", "USS AETHELWULF  •  MATCHMAKING ARRAY"), 0f,
+                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(qHdr.transform, L("TÌM TRẬN NHANH", "QUICK MATCH"), 0f,
+                textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
-            CreateLabel(queuePanel.transform, L("TÌM TRẬN NHANH", "QUICK MATCH"), 0, new Color(0.3f, 0.8f, 1f), 20, FontStyles.Bold, TextAlignmentOptions.Center);
-            queueStatusText = CreateLabel(queuePanel.transform, L("Đang tìm người chơi, vui lòng chờ...", "Searching for players, please wait..."), 0, Color.white, 15, FontStyles.Normal, TextAlignmentOptions.Center);
+            GameObject qCard = CreateSubCard("QueueStatusCard", queuePanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 16, 16), 8f);
+            queueStatusText = CreateLabel(qCard.transform, L("Đang quét phi hành đoàn khả dụng...", "Scanning for available crewmates..."), 0f,
+                textPrimary, 15f, FontStyles.Bold, TextAlignmentOptions.Center, 48f);
 
-            cancelQueueButton = CreateStyledButton(queuePanel.transform, L("HỦY TÌM TRẬN", "CANCEL QUEUE"), new Color(0.6f, 0.18f, 0.18f));
+            cancelQueueButton = CreateStyledButton(queuePanel.transform, L("HỦY TÌM TRẬN (ESC)", "CANCEL QUEUE (ESC)"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 14.5f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
             cancelQueueButton.onClick.AddListener(OnCancelQueueClicked);
 
             queuePanel.SetActive(false);
 
             // ================= 2. ROOM LOBBY PANEL =================
-            roomPanel = CreateModalCard("RoomLobbyPanel", transform, 720f, cardSurface, borderAlert);
-            ConfigureVerticalGroup(roomPanel, new RectOffset(28, 28, 24, 22), 12f);
+            roomPanel = CreateModalCard("RoomLobbyPanel", transform, 700f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(roomPanel, new RectOffset(22, 22, 18, 16), 9f);
 
-            GameObject roomHeader = CreateVerticalBlock("RoomHeader", roomPanel.transform, 4f);
-            CreateLabel(roomHeader.transform, L("USS AETHELWULF  //  PHÒNG CHỜ PHI HÀNH ĐOÀN", "USS AETHELWULF  //  CREW READY ROOM"), 0f,
+            GameObject roomHeader = CreateVerticalBlock("RoomHeader", roomPanel.transform, 2f);
+            CreateLabel(roomHeader.transform, L("USS AETHELWULF  •  PHÒNG CHỜ PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW READY ROOM"), 0f,
                 accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
             CreateLabel(roomHeader.transform, L("CHUẨN BỊ XUẤT KÍCH", "PREPARE FOR DEPLOYMENT"), 0f,
-                textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 28f);
+                textPrimary, 21f, FontStyles.Bold, TextAlignmentOptions.Center, 26f);
 
             // Thẻ mã phòng nổi bật + nút SAO CHÉP
             GameObject codeCard = new GameObject("RoomCodeCard", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
@@ -2336,42 +2567,42 @@ namespace TheLastSignal.UI
             codeCard.GetComponent<Image>().color = subCardSurface;
             AddOutline(codeCard, borderSubtle, 1f);
             LayoutElement codeCardLe = codeCard.GetComponent<LayoutElement>();
-            codeCardLe.minHeight = 56f;
-            codeCardLe.preferredHeight = 56f;
+            codeCardLe.minHeight = 50f;
+            codeCardLe.preferredHeight = 50f;
 
             HorizontalLayoutGroup headerLayout = codeCard.AddComponent<HorizontalLayoutGroup>();
-            headerLayout.padding = new RectOffset(16, 12, 8, 8);
-            headerLayout.spacing = 12f;
+            headerLayout.padding = new RectOffset(14, 10, 6, 6);
+            headerLayout.spacing = 10f;
             headerLayout.childControlWidth = true;
             headerLayout.childControlHeight = true;
             headerLayout.childForceExpandWidth = false;
             headerLayout.childForceExpandHeight = false;
             headerLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 115f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
-            roomCodeDisplay = CreateLabel(codeCard.transform, "------", 0f, new Color(0.98f, 0.84f, 0.84f, 1f), 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 34f);
+            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 115f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 26f);
+            roomCodeDisplay = CreateLabel(codeCard.transform, "------", 0f, new Color(0.98f, 0.84f, 0.84f, 1f), 22f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 30f);
             SetFlexibleWidth(roomCodeDisplay.gameObject, 1f);
 
             copyCodeButton = CreateStyledButton(codeCard.transform, L("SAO CHÉP", "COPY"),
-                new Color(0.11f, 0.14f, 0.20f, 1f), 115f, 36f, 13f);
+                new Color(0.11f, 0.14f, 0.20f, 1f), 115f, 34f, 12.5f);
             copyButtonText = copyCodeButton.GetComponentInChildren<TextMeshProUGUI>();
             copyCodeButton.onClick.AddListener(OnCopyCodeClicked);
 
             playerCountText = CreateLabel(roomPanel.transform, L("Thành viên trong phòng: 1/4", "Crew in Room: 1/4"), 0f,
-                textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+                textMuted, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
 
-            // Khung danh sách người chơi
+            // Khung danh sách người chơi (4 slot cố định 4x42 + 3x6 + 16 pad = 202px, không bị tràn ở 4 người)
             GameObject listContainer = new GameObject("PlayerListContainer", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             listContainer.transform.SetParent(roomPanel.transform, false);
             listContainer.GetComponent<Image>().color = new Color(0.018f, 0.022f, 0.032f, 0.95f);
             AddOutline(listContainer, borderSubtle, 1f);
             LayoutElement listLe = listContainer.GetComponent<LayoutElement>();
-            listLe.minHeight = 185f;
-            listLe.preferredHeight = 185f;
+            listLe.minHeight = 204f;
+            listLe.preferredHeight = 204f;
 
             VerticalLayoutGroup listLayout = listContainer.AddComponent<VerticalLayoutGroup>();
-            listLayout.padding = new RectOffset(10, 10, 10, 10);
-            listLayout.spacing = 8f;
+            listLayout.padding = new RectOffset(8, 8, 8, 8);
+            listLayout.spacing = 6f;
             listLayout.childControlWidth = true;
             listLayout.childControlHeight = true;
             listLayout.childForceExpandWidth = true;
@@ -2783,128 +3014,103 @@ namespace TheLastSignal.UI
             return runtimeHoverSweepSprite;
         }
 
-        /// <summary>WF-01 F-01 RF-01: login/register, shown whenever ShowOnlineMenuView() finds no
-        /// active account yet - Solo never routes through here, it has its own account-free path
-        /// straight from MainMenu (SoloSetup), so this panel only needs to cover the Online flow.</summary>
-        private void BuildAuthPanel()
+        /// <summary>WF-01 F-01 RF-01: Startup & On-Demand Authentication Screen with Login, Register, Guest & Offline Solo.</summary>
+        private void BuildAuthPanel(Color cardSurface, Color subCardSurface, Color borderAlert, Color borderSubtle, Color accentHeader, Color textPrimary, Color textMuted)
         {
-            authPanel = new GameObject("AuthPanel", typeof(RectTransform), typeof(Image));
-            authPanel.transform.SetParent(transform, false);
-            RectTransform authRect = authPanel.GetComponent<RectTransform>();
-            authRect.anchorMin = new Vector2(0.5f, 0.5f);
-            authRect.anchorMax = new Vector2(0.5f, 0.5f);
-            authRect.sizeDelta = new Vector2(480f, 560f);
-            authPanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+            authPanel = CreateModalCard("AuthPanel", transform, 520f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(authPanel, new RectOffset(26, 26, 20, 20), 10f);
 
-            VerticalLayoutGroup authLayout = authPanel.AddComponent<VerticalLayoutGroup>();
-            authLayout.padding = new RectOffset(30, 30, 24, 24);
-            authLayout.spacing = 10f;
-            authLayout.childControlWidth = true;
-            authLayout.childForceExpandWidth = true;
+            GameObject authHdr = CreateVerticalBlock("AuthHeader", authPanel.transform, 3f);
+            CreateLabel(authHdr.transform, L("USS AETHELWULF  •  XÁC THỰC PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW AUTHENTICATION"), 0f,
+                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(authHdr.transform, "THE LAST SIGNAL", 0f,
+                textPrimary, 26f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
 
-            CreateLabel(authPanel.transform, "THE LAST SIGNAL", 0, new Color(0.3f, 0.8f, 1f), 24, FontStyles.Bold, TextAlignmentOptions.Center);
-            CreateLabel(authPanel.transform, L("Đăng Nhập / Đăng Ký (Trực Tuyến)", "Sign In / Register (Online)"), 0, Color.gray, 14, FontStyles.Normal, TextAlignmentOptions.Center);
+            // Chuyển nhanh Đăng nhập / Đăng ký
+            GameObject tabRow = new GameObject("AuthModeTabRow", typeof(RectTransform), typeof(LayoutElement));
+            tabRow.transform.SetParent(authPanel.transform, false);
+            LayoutElement tabLe = tabRow.GetComponent<LayoutElement>();
+            tabLe.minHeight = 36f;
+            tabLe.preferredHeight = 36f;
+            HorizontalLayoutGroup tabLayout = tabRow.AddComponent<HorizontalLayoutGroup>();
+            tabLayout.spacing = 8f;
+            tabLayout.childControlWidth = true;
+            tabLayout.childControlHeight = true;
+            tabLayout.childForceExpandWidth = true;
+            tabLayout.childForceExpandHeight = false;
 
-            CreateLabel(authPanel.transform, L("Địa chỉ Máy chủ:", "Server URL:"), 0, new Color(0.75f, 0.75f, 0.75f), 12);
-            authServerUrlInputField = CreateInputField(authPanel.transform, "http://localhost:8080", 64);
-            if (roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl))
-            {
-                authServerUrlInputField.text = roomManager.BackendUrl;
-            }
-            authServerUrlInputField.onValueChanged.AddListener(val =>
-            {
-                if (roomManager != null) roomManager.BackendUrl = val;
-                UpdateServerSummaryText();
-            });
+            authLoginTabBtn = CreateStyledButton(tabRow.transform, L("ĐĂNG NHẬP", "SIGN IN"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 36f, 13.5f);
+            authLoginTabBg = authLoginTabBtn.GetComponent<Image>();
+            authLoginTabBtn.onClick.AddListener(() => SetAuthMode(false));
 
-            GameObject authPresetRow = new GameObject("AuthPresetRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-            authPresetRow.transform.SetParent(authPanel.transform, false);
-            HorizontalLayoutGroup authPresetLayout = authPresetRow.GetComponent<HorizontalLayoutGroup>();
-            authPresetLayout.spacing = 8f;
-            authPresetLayout.childControlWidth = true;
-            authPresetLayout.childControlHeight = true;
-            authPresetLayout.childForceExpandWidth = true;
-            authPresetLayout.childForceExpandHeight = false;
+            authRegisterTabBtn = CreateStyledButton(tabRow.transform, L("ĐĂNG KÝ", "REGISTER"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 36f, 13.5f);
+            authRegisterTabBg = authRegisterTabBtn.GetComponent<Image>();
+            authRegisterTabBtn.onClick.AddListener(() => SetAuthMode(true));
 
-            Button authBtnLocal = CreateStyledButton(authPresetRow.transform, L("Máy chủ nội bộ", "Local Server"),
-                new Color(0.10f, 0.13f, 0.19f, 1f), 0f, 30f, 12f);
-            authBtnLocal.onClick.AddListener(() =>
-            {
-                string url = "http://localhost:8080";
-                if (authServerUrlInputField != null) authServerUrlInputField.text = url;
-                if (roomManager != null) roomManager.BackendUrl = url;
-                UpdateServerSummaryText();
-            });
+            GameObject formCard = CreateSubCard("AuthFormCard", authPanel.transform,
+                subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
 
-            Button authBtnTailscale = CreateStyledButton(authPresetRow.transform, L("Máy chủ trực tuyến", "Online Server"),
-                new Color(0.24f, 0.10f, 0.12f, 1f), 0f, 30f, 12f);
-            authBtnTailscale.onClick.AddListener(() =>
-            {
-                string url = "http://100.124.99.89:8080";
-                if (authServerUrlInputField != null) authServerUrlInputField.text = url;
-                if (roomManager != null) roomManager.BackendUrl = url;
-                UpdateServerSummaryText();
-            });
+            CreateLabel(formCard.transform, L("Tên đăng nhập:", "Username:"), 0f,
+                textPrimary, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+            authUsernameField = CreateInputField(formCard.transform, L("Tên đăng nhập (3-64 ký tự)...", "Username (3-64 chars)..."), 64, 38f);
+            authUsernameField.onSubmit.AddListener(_ => OnAuthSubmitClicked());
 
-            CreateLabel(authPanel.transform, L("Tên đăng nhập:", "Username:"), 0, Color.white, 14);
-            authUsernameField = CreateInputField(authPanel.transform, L("Tên đăng nhập (3-64 ký tự)...", "Username (3-64 chars)..."), 64);
+            authEmailBlock = CreateVerticalBlock("AuthEmailBlock", formCard.transform, 4f);
+            CreateLabel(authEmailBlock.transform, L("Email:", "Email:"), 0f,
+                textPrimary, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+            authEmailField = CreateInputField(authEmailBlock.transform, L("email@example.com", "you@example.com"), 255, 38f);
+            authEmailField.onSubmit.AddListener(_ => OnAuthSubmitClicked());
 
-            CreateLabel(authPanel.transform, L("Email (chỉ cần khi Đăng Ký):", "Email (for Registration only):"), 0, new Color(0.75f, 0.75f, 0.75f), 12);
-            authEmailField = CreateInputField(authPanel.transform, L("email@example.com", "you@example.com"), 255);
+            CreateLabel(formCard.transform, L("Mật khẩu:", "Password:"), 0f,
+                textPrimary, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+            authPasswordField = CreateInputField(formCard.transform, L("Mật khẩu (tối thiểu 8 ký tự)...", "Password (min 8 chars)..."), 72, 38f, isPassword: true);
+            authPasswordField.onSubmit.AddListener(_ => OnAuthSubmitClicked());
 
-            CreateLabel(authPanel.transform, L("Mật khẩu:", "Password:"), 0, Color.white, 14);
-            authPasswordField = CreateInputField(authPanel.transform, L("Mật khẩu (tối thiểu 8 ký tự)...", "Password (min 8 chars)..."), 72, isPassword: true);
+            authSubmitButton = CreateStyledButton(formCard.transform, L("ĐĂNG NHẬP", "SIGN IN"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 42f, 15f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            authSubmitBtnText = authSubmitButton.GetComponentInChildren<TextMeshProUGUI>();
+            authSubmitButton.onClick.AddListener(OnAuthSubmitClicked);
 
-            GameObject authActionsRow = new GameObject("AuthActionsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-            authActionsRow.transform.SetParent(authPanel.transform, false);
-            HorizontalLayoutGroup authActionsLayout = authActionsRow.GetComponent<HorizontalLayoutGroup>();
-            authActionsLayout.spacing = 10f;
-            authActionsLayout.childControlWidth = true;
-            authActionsLayout.childForceExpandWidth = true;
+            // Chơi ngay không cần đăng ký / đăng nhập bằng Guest Account tự động
+            guestButton = CreateStyledButton(authPanel.transform, L("CHƠI NGAY BẰNG KHÁCH (GUEST)", "PLAY AS GUEST (NO SIGN UP)"),
+                new Color(0.14f, 0.36f, 0.28f, 1f), 0f, 40f, 14f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            guestButton.onClick.AddListener(OnPlayAsGuestClicked);
 
-            loginButton = CreateStyledButton(authActionsRow.transform, L("ĐĂNG NHẬP", "SIGN IN"), new Color(0.18f, 0.45f, 0.85f));
-            loginButton.onClick.AddListener(OnLoginClicked);
+            authStatusText = CreateLabel(authPanel.transform, string.Empty, 0f,
+                new Color(1f, 0.82f, 0.32f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.Center, 30f);
 
-            registerButton = CreateStyledButton(authActionsRow.transform, L("ĐĂNG KÝ", "REGISTER"), new Color(0.15f, 0.65f, 0.35f));
-            registerButton.onClick.AddListener(OnRegisterClicked);
+            offlineSoloButton = CreateStyledButton(authPanel.transform, L("CHƠI ĐƠN NGOẠI TUYẾN →", "PLAY SOLO OFFLINE →"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 36f, 13f, MainMenuBackdropAudio.MenuSfxKind.Standard);
+            offlineSoloButton.onClick.AddListener(OnOfflineSoloEntryClicked);
 
-            authStatusText = CreateLabel(authPanel.transform, string.Empty, 0, new Color(1f, 0.85f, 0.3f), 13, FontStyles.Normal, TextAlignmentOptions.Center);
-
-            Button authBackBtn = CreateStyledButton(authPanel.transform, L("← QUAY LẠI MENU CHÍNH", "← BACK TO MAIN MENU"), new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f);
-            authBackBtn.onClick.AddListener(ShowMainMenuView);
-
+            SetAuthMode(false);
             authPanel.SetActive(false);
         }
 
-        /// <summary>WF-01 F-04: skin catalog - a scrollable list of skin rows (name, price,
-        /// owned/equipped state, Buy/Equip button), filled by HandleStoreCatalogUpdated whenever
-        /// StoreManager's catalog changes.</summary>
-        private void BuildStorePanel()
+        /// <summary>WF-01 F-04: skin catalog - dark horror styled outfit store modal.</summary>
+        private void BuildStorePanel(Color cardSurface, Color subCardSurface, Color borderAlert, Color borderSubtle, Color accentHeader, Color textPrimary, Color textMuted)
         {
-            storePanel = new GameObject("StorePanel", typeof(RectTransform), typeof(Image));
-            storePanel.transform.SetParent(transform, false);
-            RectTransform storeRect = storePanel.GetComponent<RectTransform>();
-            storeRect.anchorMin = new Vector2(0.5f, 0.5f);
-            storeRect.anchorMax = new Vector2(0.5f, 0.5f);
-            storeRect.sizeDelta = new Vector2(560f, 640f);
-            storePanel.GetComponent<Image>().color = new Color(0.08f, 0.1f, 0.16f, 0.95f);
+            storePanel = CreateModalCard("StorePanel", transform, 680f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(storePanel, new RectOffset(24, 24, 20, 18), 10f);
 
-            VerticalLayoutGroup storeLayout = storePanel.AddComponent<VerticalLayoutGroup>();
-            storeLayout.padding = new RectOffset(24, 24, 20, 20);
-            storeLayout.spacing = 10f;
-            storeLayout.childControlWidth = true;
-            storeLayout.childForceExpandWidth = true;
+            GameObject storeHdr = CreateVerticalBlock("StoreHeader", storePanel.transform, 3f);
+            CreateLabel(storeHdr.transform, L("USS AETHELWULF  •  KHO TRANG BỊ PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW ARMORY"), 0f,
+                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(storeHdr.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"), 0f,
+                textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
-            CreateLabel(storePanel.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"), 0, new Color(0.3f, 0.8f, 1f), 22, FontStyles.Bold, TextAlignmentOptions.Center);
-            storeStatusText = CreateLabel(storePanel.transform, string.Empty, 0, new Color(1f, 0.85f, 0.3f), 13, FontStyles.Normal, TextAlignmentOptions.Center);
+            storeStatusText = CreateLabel(storePanel.transform, string.Empty, 0f,
+                new Color(1f, 0.82f, 0.32f, 1f), 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
 
             GameObject scrollGo = new GameObject("SkinScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
             scrollGo.transform.SetParent(storePanel.transform, false);
-            scrollGo.GetComponent<Image>().color = new Color(0.03f, 0.035f, 0.05f, 0.6f);
+            scrollGo.GetComponent<Image>().color = subCardSurface;
+            AddOutline(scrollGo, borderSubtle, 1f);
             LayoutElement scrollLe = scrollGo.GetComponent<LayoutElement>();
-            scrollLe.minHeight = 420f;
-            scrollLe.preferredHeight = 420f;
-            scrollLe.flexibleHeight = 1f;
+            scrollLe.minHeight = 360f;
+            scrollLe.preferredHeight = 360f;
 
             GameObject viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
             viewportGo.transform.SetParent(scrollGo.transform, false);
@@ -2924,7 +3130,7 @@ namespace TheLastSignal.UI
             contentRect.sizeDelta = Vector2.zero;
 
             VerticalLayoutGroup contentLayout = contentGo.GetComponent<VerticalLayoutGroup>();
-            contentLayout.padding = new RectOffset(6, 6, 6, 6);
+            contentLayout.padding = new RectOffset(8, 8, 8, 8);
             contentLayout.spacing = 8f;
             contentLayout.childControlWidth = true;
             contentLayout.childControlHeight = true;
@@ -2943,8 +3149,9 @@ namespace TheLastSignal.UI
 
             skinListContainer = contentGo.transform;
 
-            Button storeBackBtn = CreateStyledButton(storePanel.transform, L("← QUAY LẠI MENU", "← BACK TO MENU"), new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f);
-            storeBackBtn.onClick.AddListener(ShowMenuView);
+            Button storeBackBtn = CreateStyledButton(storePanel.transform, L("← QUAY LẠI PHÒNG CHỜ (ESC)", "← BACK TO ONLINE MENU (ESC)"),
+                new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
+            storeBackBtn.onClick.AddListener(ShowOnlineMenuView);
 
             storePanel.SetActive(false);
         }
@@ -3011,7 +3218,7 @@ namespace TheLastSignal.UI
             signalPulseDot.color = crimsonAlert;
             signalPulseDot.raycastTarget = false;
 
-            TextMeshProUGUI beaconLbl = CreateLabel(beaconRow.transform, L("USS AETHELWULF  //  TÍN HIỆU KHẨN 142.8 MHz", "USS AETHELWULF  //  DISTRESS SIGNAL 142.8 MHz"), 0f,
+            TextMeshProUGUI beaconLbl = CreateLabel(beaconRow.transform, L("USS AETHELWULF  •  TÍN HIỆU KHẨN 142.8 MHz", "USS AETHELWULF  •  DISTRESS SIGNAL 142.8 MHz"), 0f,
                 new Color(0.88f, 0.34f, 0.36f, 0.92f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
             beaconLbl.characterSpacing = 1.4f;
             SetFlexibleWidth(beaconLbl.gameObject, 1f);
@@ -3076,7 +3283,7 @@ namespace TheLastSignal.UI
                 column.transform,
                 null,
                 L("CHƠI ĐƠN (NGOẠI TUYẾN)", "SOLO PLAY (OFFLINE)"),
-                L("Thiết lập: Ngẫu nhiên • Trung bình  //  Xuất kích", "Setup: Random • Normal  //  Deploy"),
+                L("Thiết lập: Ngẫu nhiên • Trung bình  •  Xuất kích", "Setup: Random • Normal  •  Deploy"),
                 rightTag: L("[ 1 NGƯỜI ]", "[ 1P SOLO ]"),
                 plateIdle: primaryPlateIdle,
                 plateSelected: primaryPlateSel,
@@ -3137,7 +3344,7 @@ namespace TheLastSignal.UI
             trLayout.childForceExpandHeight = false;
 
             CreateBarSegment(tierRule.transform, "SecTick", 16f, 1.5f, new Color(0.92f, 0.22f, 0.24f, 0.58f), null);
-            TextMeshProUGUI secLbl = CreateLabel(tierRule.transform, L("HỆ THỐNG TÀU  //  ĐIỀU KHIỂN", "SHIP SYSTEMS  //  CONTROLS"), 0f,
+            TextMeshProUGUI secLbl = CreateLabel(tierRule.transform, L("HỆ THỐNG TÀU  •  ĐIỀU KHIỂN", "SHIP SYSTEMS  •  CONTROLS"), 0f,
                 new Color(0.64f, 0.72f, 0.80f, 0.82f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             secLbl.characterSpacing = 1.1f;
             secLbl.textWrappingMode = TextWrappingModes.NoWrap;
@@ -3280,13 +3487,16 @@ namespace TheLastSignal.UI
                 new Color(0.84f, 0.89f, 0.94f, 0.95f), 15.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
             SetFlexibleWidth(leftFooter.gameObject, 1f);
 
-            string initialUrl = roomManager != null && !string.IsNullOrEmpty(roomManager.BackendUrl)
-                ? roomManager.BackendUrl
-                : "http://localhost:8080";
             mainFooterText = CreateLabel(footerRow.transform,
-                FormatMainFooterServerText(initialUrl), 0f,
+                L("NGOẠI TUYẾN   •   PHIÊN BẢN v1.0", "OFFLINE   •   VERSION v1.0"), 0f,
                 new Color(0.62f, 0.70f, 0.78f, 0.78f), 14f, FontStyles.Normal, TextAlignmentOptions.MidlineRight, 28f);
             mainFooterText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            Button switchAccBtn = CreateStyledButton(footerRow.transform, L("ĐỔI TÀI KHOẢN", "SWITCH ACCOUNT"),
+                new Color(0.10f, 0.13f, 0.19f, 0.92f), 145f, 26f, 11.5f);
+            mainFooterAccountBtnText = switchAccBtn.GetComponentInChildren<TextMeshProUGUI>();
+            switchAccBtn.onClick.AddListener(OnLogoutClicked);
+            fLayout.spacing = 12f;
 
             if (backdropAudio != null)
             {
@@ -3955,7 +4165,7 @@ namespace TheLastSignal.UI
                 idxRt.sizeDelta = new Vector2(40f, 0f);
                 idxTmp = idxGo.GetComponent<TextMeshProUGUI>();
                 if (runtimeUiFont != null) idxTmp.font = runtimeUiFont;
-                idxTmp.text = $"{indexCode} //";
+                idxTmp.text = $"{indexCode} •";
                 idxTmp.fontSize = secondaryRow ? 13f : 14f;
                 idxTmp.fontStyle = FontStyles.Bold;
                 idxTmp.color = new Color(barIdle.r, barIdle.g, barIdle.b, secondaryRow ? 0.72f : 0.88f);
@@ -4156,7 +4366,7 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(guidePanel, new RectOffset(26, 26, 20, 20), 10f);
 
             GameObject hdr = CreateVerticalBlock("GuideHeader", guidePanel.transform, 4f);
-            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  //  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  •  HỒ SƠ TÁC CHIẾN", "USS AETHELWULF  •  MISSION BRIEFING"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
             TextMeshProUGUI guideHdrTxt = CreateLabel(hdr.transform, L("HƯỚNG DẪN & VAI TRÒ PHI HÀNH ĐOÀN", "GUIDE & CREW ROLES"), 0f, textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 38f);
             guideHdrTxt.enableAutoSizing = true;
             guideHdrTxt.fontSizeMin = 15f;
@@ -4191,7 +4401,7 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(settingsPanel, new RectOffset(26, 26, 20, 20), 10f);
 
             GameObject hdr = CreateVerticalBlock("SettingsHeader", settingsPanel.transform, 4f);
-            CreateLabel(hdr.transform, L("USS AETHELWULF  //  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  //  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  •  HỆ THỐNG CẤU HÌNH", "USS AETHELWULF  •  SYSTEM SETTINGS"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
             TextMeshProUGUI setHdrTxt = CreateLabel(hdr.transform, L("CÀI ĐẶT TRÒ CHƠI", "GAME SETTINGS"), 0f, textPrimary, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 38f);
             setHdrTxt.enableAutoSizing = true;
             setHdrTxt.fontSizeMin = 15f;
@@ -4238,6 +4448,7 @@ namespace TheLastSignal.UI
             fullscreenToggleButton.onClick.AddListener(() =>
             {
                 pendingFullscreen = !pendingFullscreen;
+                backdropAudio?.SetFullscreen(pendingFullscreen);
                 RefreshFullscreenLabel(pendingFullscreen);
             });
 
@@ -4263,13 +4474,10 @@ namespace TheLastSignal.UI
                 GameLocalization.SetLanguage(nextLang);
             });
 
-            // Profile & Server card
+            // Profile card
             GameObject netCard = CreateSubCard("ProfileNetCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
             CreateLabel(netCard.transform, L("Tên hiển thị:", "Display Name:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             settingsNameInputField = CreateInputField(netCard.transform, L("Nhập tên hiển thị...", "Enter display name..."), 24, 38f);
-
-            CreateLabel(netCard.transform, L("Địa chỉ Máy chủ Trực tuyến:", "Online Server URL:"), 0f, textMuted, 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
-            settingsServerInputField = CreateInputField(netCard.transform, "http://localhost:8080", 64, 38f);
 
             GameObject settingsActionsRow = new GameObject("SettingsActionsRow", typeof(RectTransform), typeof(LayoutElement));
             settingsActionsRow.transform.SetParent(settingsPanel.transform, false);
@@ -4363,11 +4571,6 @@ namespace TheLastSignal.UI
             {
                 settingsNameInputField.text = nameInputField.text;
             }
-
-            if (settingsServerInputField != null && serverUrlInputField != null)
-            {
-                settingsServerInputField.text = serverUrlInputField.text;
-            }
         }
 
         private void RefreshFullscreenLabel(bool isFullscreen)
@@ -4393,6 +4596,10 @@ namespace TheLastSignal.UI
             if (backdropAudio != null)
             {
                 AudioListener.volume = backdropAudio.SavedVolume;
+                if (pendingFullscreen != fullscreenBeforeSettings)
+                {
+                    backdropAudio.SetFullscreen(fullscreenBeforeSettings);
+                }
             }
             if (GameLocalization.CurrentLanguage != languageBeforeSettings)
             {
@@ -4416,14 +4623,6 @@ namespace TheLastSignal.UI
                 if (nameInputField != null) nameInputField.text = trimmed;
             }
 
-            if (settingsServerInputField != null && !string.IsNullOrWhiteSpace(settingsServerInputField.text))
-            {
-                string url = settingsServerInputField.text.Trim();
-                if (serverUrlInputField != null) serverUrlInputField.text = url;
-                if (roomManager != null) roomManager.BackendUrl = url;
-                UpdateServerSummaryText();
-            }
-
             ShowMainMenuView();
         }
 
@@ -4433,7 +4632,7 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(soloSetupPanel, new RectOffset(28, 28, 24, 24), 12f);
 
             GameObject hdr = CreateVerticalBlock("SoloHeader", soloSetupPanel.transform, 4f);
-            CreateLabel(hdr.transform, L("USS AETHELWULF  //  NHIỆM VỤ ĐỘC LẬP", "USS AETHELWULF  //  SOLO DEPLOYMENT"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  •  NHIỆM VỤ ĐỘC LẬP", "USS AETHELWULF  •  SOLO DEPLOYMENT"), 0f, accentCyan, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
             CreateLabel(hdr.transform, L("CHUẨN BỊ XUẤT KÍCH (CHƠI ĐƠN)", "SOLO MISSION SETUP"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             // Role / Skin selector card
@@ -4586,7 +4785,7 @@ namespace TheLastSignal.UI
             ConfigureVerticalGroup(quitConfirmPanel, new RectOffset(28, 28, 24, 24), 14f);
 
             GameObject hdr = CreateVerticalBlock("QuitHeader", quitConfirmPanel.transform, 4f);
-            CreateLabel(hdr.transform, L("USS AETHELWULF  //  XÁC NHẬN NGẮT KẾT NỐI", "USS AETHELWULF  //  CONFIRM DISCONNECT"), 0f, accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateLabel(hdr.transform, L("USS AETHELWULF  •  XÁC NHẬN NGẮT KẾT NỐI", "USS AETHELWULF  •  CONFIRM DISCONNECT"), 0f, accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
             CreateLabel(hdr.transform, L("RỜI KHỎI TÀU?", "ABANDON SHIP?"), 0f, textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             GameObject infoBox = CreateSubCard("QuitInfoBox", quitConfirmPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 4f);
@@ -4612,7 +4811,7 @@ namespace TheLastSignal.UI
             confirmQuitBtn.onClick.AddListener(OnQuitGameClicked);
         }
 
-        private const float ModalPanelScale = 1.72f;
+        private const float ModalPanelScale = 1.16f;
 
         private static GameObject CreateModalCard(string name, Transform parent, float width, Color bgColor, Color borderColor)
         {

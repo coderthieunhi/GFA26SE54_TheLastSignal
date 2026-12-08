@@ -41,7 +41,7 @@ namespace TheLastSignal.UI
 
         private string selectedCategory = "GAMEPLAY";
         private string selectedSeverity = "MEDIUM";
-        private string activeBackendUrl = "http://localhost:8080";
+        private string activeBackendUrl = "http://103.77.242.55:8080";
         private bool isSubmitting;
         private Coroutine autoCloseCoroutine;
 
@@ -123,7 +123,7 @@ namespace TheLastSignal.UI
             }
             else
             {
-                activeBackendUrl = PlayerPrefs.GetString("TLS_LastBackendUrl", "http://localhost:8080");
+                activeBackendUrl = RoomManager.DefaultOnlineBackendUrl;
             }
 
             if (modalRoot != null && builtLanguage != GameLocalization.CurrentLanguage)
@@ -286,8 +286,9 @@ namespace TheLastSignal.UI
             rootRt.anchorMax = Vector2.one;
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
+            // Match dark horror / crimson terminal theme
             Image scrim = modalRoot.GetComponent<Image>();
-            scrim.color = new Color(0.012f, 0.020f, 0.045f, 0.84f);
+            scrim.color = new Color(0.008f, 0.012f, 0.022f, 0.88f);
             scrim.raycastTarget = true;
 
             GameObject card = new GameObject("BugReportCard", typeof(RectTransform), typeof(Image), typeof(ContentSizeFitter));
@@ -297,11 +298,11 @@ namespace TheLastSignal.UI
             cRt.anchorMax = new Vector2(0.5f, 0.5f);
             cRt.pivot = new Vector2(0.5f, 0.5f);
             cRt.sizeDelta = new Vector2(680f, 0f);
-            card.GetComponent<Image>().color = new Color(0.045f, 0.075f, 0.125f, 0.99f);
+            card.GetComponent<Image>().color = new Color(0.024f, 0.028f, 0.042f, 0.98f);
 
             Outline outline = card.AddComponent<Outline>();
-            outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.72f);
-            outline.effectDistance = new Vector2(2f, -2f);
+            outline.effectColor = new Color(0.86f, 0.22f, 0.24f, 0.65f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
 
             ContentSizeFitter csf = card.GetComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -315,8 +316,8 @@ namespace TheLastSignal.UI
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            CreateText(card.transform, "ADMIN PORTAL // PLAYER REPORT FEEDBACK", new Color(0.22f, 0.74f, 0.97f, 1f), 11f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateText(card.transform, GameLocalization.Text("BÁO LỖI & PHẢN HỒI HỆ THỐNG", "REPORT BUG / ISSUE"), Color.white, 22f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateText(card.transform, GameLocalization.Text("TRẠM HỖ TRỢ • BÁO CÁO SỰ CỐ", "SUPPORT TERMINAL • INCIDENT REPORT"), new Color(0.92f, 0.30f, 0.32f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            CreateText(card.transform, GameLocalization.Text("BÁO LỖI & PHẢN HỒI HỆ THỐNG", "REPORT BUG / ISSUE"), new Color(0.95f, 0.97f, 0.99f, 1f), 22f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             // Category Pills
             CreateText(card.transform, GameLocalization.Text("Danh mục sự cố:", "Issue Category:"), new Color(0.75f, 0.84f, 0.94f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
@@ -363,10 +364,10 @@ namespace TheLastSignal.UI
 
             // Bottom Actions
             GameObject btnRow = CreateHorizontalRow(card.transform, "ActionsRow", 42f, 10f);
-            Button cancelBtn = CreateActionButton(btnRow.transform, GameLocalization.Text("ĐÓNG (ESC)", "CLOSE (ESC)"), new Color(0.24f, 0.16f, 0.20f, 1f), Close);
+            Button cancelBtn = CreateActionButton(btnRow.transform, GameLocalization.Text("ĐÓNG (ESC)", "CLOSE (ESC)"), new Color(0.10f, 0.12f, 0.18f, 1f), Close);
             cancelBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
-            submitButton = CreateActionButton(btnRow.transform, GameLocalization.Text("GỬI BÁO LỖI", "SUBMIT REPORT"), new Color(0.08f, 0.56f, 0.68f, 1f), OnSubmitClicked);
+            submitButton = CreateActionButton(btnRow.transform, GameLocalization.Text("GỬI BÁO LỖI", "SUBMIT REPORT"), new Color(0.58f, 0.09f, 0.11f, 1f), OnSubmitClicked);
             submitButton.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1.4f;
             submitButtonText = submitButton.GetComponentInChildren<TextMeshProUGUI>();
 
@@ -380,8 +381,8 @@ namespace TheLastSignal.UI
             {
                 bool active = categoryButtons[i].code == selectedCategory;
                 categoryButtons[i].bg.color = active
-                    ? new Color(0.12f, 0.52f, 0.78f, 1f)
-                    : new Color(0.09f, 0.13f, 0.20f, 1f);
+                    ? new Color(0.58f, 0.12f, 0.16f, 1f)
+                    : new Color(0.045f, 0.055f, 0.082f, 1f);
             }
 
             for (int i = 0; i < severityButtons.Count; i++)
@@ -492,9 +493,9 @@ namespace TheLastSignal.UI
             le.preferredHeight = height;
 
             Image bg = go.GetComponent<Image>();
-            bg.color = new Color(0.025f, 0.045f, 0.085f, 1f);
+            bg.color = new Color(0.018f, 0.022f, 0.034f, 1f);
             Outline outline = go.AddComponent<Outline>();
-            outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.35f);
+            outline.effectColor = new Color(0.42f, 0.48f, 0.58f, 0.42f);
             outline.effectDistance = new Vector2(1f, -1f);
 
             GameObject viewport = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D));
@@ -557,7 +558,7 @@ namespace TheLastSignal.UI
             btn.targetGraphic = img;
             ColorBlock cb = btn.colors;
             cb.normalColor = bgColor;
-            cb.highlightedColor = Color.Lerp(bgColor, new Color(0.22f, 0.74f, 0.97f, 1f), 0.28f);
+            cb.highlightedColor = Color.Lerp(bgColor, new Color(0.92f, 0.30f, 0.32f, 1f), 0.28f);
             cb.pressedColor = new Color(bgColor.r * 0.75f, bgColor.g * 0.75f, bgColor.b * 0.75f, 1f);
             cb.selectedColor = cb.highlightedColor;
             btn.colors = cb;

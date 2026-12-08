@@ -99,9 +99,21 @@ namespace TheLastSignal.Entities.Environment
             ? TheLastSignal.Core.GameLocalization.Text("Khu Vực", "Sector")
             : TheLastSignal.Core.GameLocalization.LocalizeStationName(doorName);
 
-        public string InteractionPrompt => CurrentState == DoorState.Open
-            ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Close {DisplayDoorName} Door (Noise)")
-            : TheLastSignal.Core.GameLocalization.Text($"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Open {DisplayDoorName} Door (Noise)");
+        public string InteractionPrompt
+        {
+            get
+            {
+                if (IsNodeBControlledDoor && IsShadeAllowedBlackoutBreach(PlayerController.Local))
+                {
+                    return CurrentState == DoorState.Open
+                        ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName}", $"[E] Close {DisplayDoorName} Door")
+                        : TheLastSignal.Core.GameLocalization.Text($"[E] Phá Cửa Thoát Node B ({DisplayDoorName})", $"[E] Breach Node B Exit ({DisplayDoorName})");
+                }
+                return CurrentState == DoorState.Open
+                    ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Close {DisplayDoorName} Door (Noise)")
+                    : TheLastSignal.Core.GameLocalization.Text($"[E] Mở Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Open {DisplayDoorName} Door (Noise)");
+            }
+        }
         public string GetInteractionPrompt() => InteractionPrompt;
 
         public bool IsNodeBControlledDoor =>
@@ -116,11 +128,22 @@ namespace TheLastSignal.Entities.Environment
              (doorName.IndexOf("Airlock", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
               doorName.IndexOf("Bedroom", System.StringComparison.OrdinalIgnoreCase) >= 0));
 
+        /// <summary>
+        /// Prevents The Shade from getting soft-locked inside Node B when the power matrix enters Blackout:
+        /// during Blackout_Overload, The Shade can force-open Node B blast doors (except Airlock/Bedroom) to exit.
+        /// </summary>
+        private bool IsShadeAllowedBlackoutBreach(PlayerController player)
+        {
+            if (player == null || !player.IsMonster || BlocksMonsterInteraction) return false;
+            NodeBJunctionTerminal hub = NodeBJunctionTerminal.ActiveInstance;
+            return hub != null && hub.IsBlackout;
+        }
+
         public bool CanInteract(PlayerController player)
         {
             if (IsNodeBControlledDoor)
             {
-                return false;
+                return IsShadeAllowedBlackoutBreach(player);
             }
 
             if (player != null && player.IsMonster && BlocksMonsterInteraction)
@@ -238,7 +261,7 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void Interact(PlayerController player)
         {
-            if (IsNodeBControlledDoor)
+            if (IsNodeBControlledDoor && !IsShadeAllowedBlackoutBreach(player))
             {
                 return;
             }
@@ -294,11 +317,7 @@ namespace TheLastSignal.Entities.Environment
             }
 
             ulong senderId = rpcParams.Receive.SenderClientId;
-            if (IsNodeBControlledDoor)
-            {
-                return;
-            }
-
+            PlayerController senderPlayer = null;
             if (NetworkManager != null &&
                 NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient senderClient) &&
                 senderClient.PlayerObject != null)
@@ -311,12 +330,16 @@ namespace TheLastSignal.Entities.Environment
                 {
                     return;
                 }
-                if (BlocksMonsterInteraction &&
-                    senderClient.PlayerObject.TryGetComponent(out PlayerController senderPlayer) &&
-                    senderPlayer.IsMonster)
+                senderClient.PlayerObject.TryGetComponent(out senderPlayer);
+                if (BlocksMonsterInteraction && senderPlayer != null && senderPlayer.IsMonster)
                 {
                     return;
                 }
+            }
+
+            if (IsNodeBControlledDoor && !IsShadeAllowedBlackoutBreach(senderPlayer))
+            {
+                return;
             }
 
             if (!IsSenderInRange(senderId))

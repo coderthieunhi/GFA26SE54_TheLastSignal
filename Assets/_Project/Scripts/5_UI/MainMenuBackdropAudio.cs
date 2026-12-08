@@ -112,7 +112,7 @@ namespace TheLastSignal.UI
             AudioListener.volume = vol;
 
 #if !UNITY_EDITOR
-            Screen.fullScreen = SavedFullscreen;
+            ApplyDisplayMode(SavedFullscreen);
 #endif
         }
 
@@ -151,6 +151,27 @@ namespace TheLastSignal.UI
         {
             PlayerPrefs.SetInt(FullscreenPrefKey, isFullscreen ? 1 : 0);
             PlayerPrefs.Save();
+            ApplyDisplayMode(isFullscreen);
+        }
+
+        private static void ApplyDisplayMode(bool isFullscreen)
+        {
+#if !UNITY_EDITOR
+            int sysW = Display.main != null && Display.main.systemWidth > 0 ? Display.main.systemWidth : Screen.currentResolution.width;
+            int sysH = Display.main != null && Display.main.systemHeight > 0 ? Display.main.systemHeight : Screen.currentResolution.height;
+            if (isFullscreen)
+            {
+                Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
+                Screen.SetResolution(Mathf.Max(1280, sysW), Mathf.Max(720, sysH), FullScreenMode.FullScreenWindow);
+            }
+            else
+            {
+                int w = Mathf.Min(1280, Mathf.Max(960, sysW - 160));
+                int h = Mathf.Min(720, Mathf.Max(600, sysH - 140));
+                Screen.fullScreenMode = FullScreenMode.Windowed;
+                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            }
+#endif
             Screen.fullScreen = isFullscreen;
         }
 

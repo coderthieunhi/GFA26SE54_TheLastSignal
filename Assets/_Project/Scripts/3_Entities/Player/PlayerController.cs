@@ -387,6 +387,30 @@ namespace TheLastSignal.Entities.Player
             }
 
             EnsureSpriteRenderer();
+            TryGetComponent(out cachedBodyRenderer);
+        }
+
+        private SpriteRenderer cachedBodyRenderer;
+        private int lastDepthSortOrder = int.MinValue;
+
+        private void LateUpdate()
+        {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer) return;
+            if (cachedBodyRenderer == null)
+            {
+                if (!TryGetComponent(out cachedBodyRenderer)) return;
+            }
+            // Foot anchor ~ (transform.position.y - 0.30f) gives clean 2.5D top-down occlusion against crates
+            int nextOrder = Mathf.RoundToInt(-(transform.position.y - 0.30f) * 100f);
+            if (nextOrder != lastDepthSortOrder)
+            {
+                lastDepthSortOrder = nextOrder;
+                cachedBodyRenderer.sortingOrder = nextOrder;
+                if (skinAuraRenderer != null)
+                {
+                    skinAuraRenderer.sortingOrder = nextOrder - 5;
+                }
+            }
         }
 
         private void EnsureSpriteRenderer()

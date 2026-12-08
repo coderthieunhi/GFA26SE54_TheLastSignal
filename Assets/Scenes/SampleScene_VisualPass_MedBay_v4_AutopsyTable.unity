@@ -5892,9 +5892,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -3986
   m_MaskInteraction: 0
   m_Sprite: {fileID: 4205396959075889362, guid: 4b816df3476ee43e0a03e5c90c983985, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -12822,9 +12822,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -898
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 2fdacda3710f9443f9111943368917e3, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -13968,9 +13968,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -903
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 027eee63ab3f4f559fe45e8ce9b91d9c, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -16230,9 +16230,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 5100
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: a1b2c3d4e5f6789012345678abcdef01, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -28010,9 +28010,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -2402
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 6c6a33f9096934b289bb90e0bef6eedc, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -35204,9 +35204,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -4066
   m_MaskInteraction: 0
   m_Sprite: {fileID: 4205396959075889362, guid: 4b816df3476ee43e0a03e5c90c983985, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -36256,7 +36256,7 @@ GameObject:
   - component: {fileID: 434078385}
   - component: {fileID: 434078387}
   - component: {fileID: 434078386}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: Decor_Right_Small_Metal_Crate
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -36312,7 +36312,7 @@ BoxCollider2D:
   m_UsedByEffector: 0
   m_CompositeOperation: 0
   m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
+  m_Offset: {x: 0, y: -0.04}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0.5, y: 0.5}
@@ -36322,7 +36322,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 0.6, y: 0.6}
+  m_Size: {x: 0.92, y: 0.86}
   m_EdgeRadius: 0
 --- !u!212 &434078387
 SpriteRenderer:
@@ -36369,9 +36369,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 1700
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: ab690e1f2ef6e4cdca0f020a9a3ac4d0, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -51230,7 +51230,7 @@ GameObject:
   - component: {fileID: 644649503}
   - component: {fileID: 644649505}
   - component: {fileID: 644649504}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: Decor_Left_Medium_Container
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -51343,9 +51343,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 2150
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 84ded9a1f772a468d86ecd304750f965, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -62847,9 +62847,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 1890
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 580d09d052b804e5fa21f562e2d577e4, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -71700,9 +71700,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 59
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 432a979209fa64872a58bb155eec6b0a, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -101096,7 +101096,7 @@ GameObject:
   - component: {fileID: 1128481477}
   - component: {fileID: 1128481479}
   - component: {fileID: 1128481478}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: Decor_Left_Small_Olive_Crate
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -101152,7 +101152,7 @@ BoxCollider2D:
   m_UsedByEffector: 0
   m_CompositeOperation: 0
   m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
+  m_Offset: {x: 0, y: -0.04}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0.5, y: 0.5}
@@ -101162,7 +101162,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 0.6, y: 0.6}
+  m_Size: {x: 0.92, y: 0.86}
   m_EdgeRadius: 0
 --- !u!212 &1128481479
 SpriteRenderer:
@@ -101209,9 +101209,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 2150
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 4d8f858c493134f08a54383426d20dcd, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -139974,7 +139974,7 @@ MonoBehaviour:
     rid: 3389542127196439098
   m_FalloffIntensity: 0.35
   m_Color: {r: 0.92, g: 0.12, b: 0.1, a: 1}
-  m_Intensity: 0.26885
+  m_Intensity: 0.38
   m_LightVolumeIntensity: 1
   m_LightVolumeEnabled: 0
   m_ApplyToSortingLayers: 000000005e70fa6d202b7e97dbd9d9bei
@@ -150963,6 +150963,7 @@ MonoBehaviour:
   shadeHpText: {fileID: 93587328}
   slashSkillText: {fileID: 1273319738}
   dashSkillText: {fileID: 2036550221}
+  blackoutSkillText: {fileID: 0}
   dashCooldownFill: {fileID: 212132453}
   overlayRoot: {fileID: 576353166}
 --- !u!114 &1643115103
@@ -158662,9 +158663,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -4047
   m_MaskInteraction: 0
   m_Sprite: {fileID: -4893703627121664933, guid: 91981edbc02244fd097dfd7807cdbb39, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -159837,7 +159838,7 @@ GameObject:
   - component: {fileID: 1722642671}
   - component: {fileID: 1722642673}
   - component: {fileID: 1722642672}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: Prop_MH_CrateDamaged
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -159893,7 +159894,7 @@ BoxCollider2D:
   m_UsedByEffector: 0
   m_CompositeOperation: 0
   m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
+  m_Offset: {x: 0, y: -0.0328}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0.5, y: 0.5}
@@ -159903,7 +159904,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 0.5, y: 0.5}
+  m_Size: {x: 0.5704, y: 0.7052}
   m_EdgeRadius: 0
 --- !u!212 &1722642673
 SpriteRenderer:
@@ -159950,9 +159951,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 3
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 656
   m_MaskInteraction: 0
   m_Sprite: {fileID: -8566377997754200095, guid: e73bd8046221246869830fd88a839b65, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -163149,9 +163150,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: 2120
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 398fe1bc2a8644efb92a605596c7af9e, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -174821,7 +174822,7 @@ BoxCollider2D:
   m_UsedByEffector: 0
   m_CompositeOperation: 0
   m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
+  m_Offset: {x: 0, y: -0.0790625}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0.5, y: 0.5}
@@ -174831,7 +174832,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 0.85, y: 0.85}
+  m_Size: {x: 1.7537501, y: 1.6998438}
   m_EdgeRadius: 0
 --- !u!212 &1856352423
 SpriteRenderer:
@@ -174878,9 +174879,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -2291
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: cfc880cf224b40709e6a6d9ca4b0e385, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
@@ -210076,9 +210077,9 @@ SpriteRenderer:
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
   m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: -1753339104
-  m_SortingLayer: 2
-  m_SortingOrder: 2
+  m_SortingLayerID: -1093019173
+  m_SortingLayer: 3
+  m_SortingOrder: -4137
   m_MaskInteraction: 0
   m_Sprite: {fileID: -4893703627121664933, guid: 91981edbc02244fd097dfd7807cdbb39, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}

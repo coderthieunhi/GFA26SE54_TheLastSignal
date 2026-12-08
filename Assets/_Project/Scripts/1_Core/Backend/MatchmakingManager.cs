@@ -192,6 +192,7 @@ namespace TheLastSignal.Core.Backend
                 if (fresh.IsCancelled || fresh.IsExpired)
                 {
                     StopPolling();
+                    CurrentTicket = null;
                     OnError?.Invoke(fresh.IsExpired
                         ? GameLocalization.Text("Đã hết thời gian tìm trận. Vui lòng thử lại.", "Matchmaking timed out. Please try again.")
                         : GameLocalization.Text("Đã hủy tìm trận.", "Matchmaking cancelled."));

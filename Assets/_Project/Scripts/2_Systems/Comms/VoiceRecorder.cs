@@ -11,9 +11,9 @@ namespace TheLastSignal.Systems.Comms
     /// </summary>
     public class VoiceRecorder : IDisposable
     {
-        public const int SampleRate = 16000;
-        public const int ChunkSize = 960; // 60ms chunks at 16kHz
-        private const float NoiseGateThreshold = 0.025f;
+        public const int SampleRate = 8000;
+        public const int ChunkSize = 400; // 50ms chunks at 8kHz (800 bytes PCM16, fits safely inside single UTP MTU)
+        private const float NoiseGateThreshold = 0.008f;
 
         private string selectedDevice = null;
         private AudioClip recordingClip = null;

@@ -97,6 +97,8 @@ namespace TheLastSignal.Entities.Environment
         private Image progressFillImage;
         private TextMeshProUGUI progressText;
 
+        public static NodeBJunctionTerminal ActiveInstance { get; private set; }
+
         public NodeBPowerRoute ActiveRoute => activeRoute;
         public int MaxFuseSwitches => maxFuseSwitches;
         public int RemainingFuseSwitches => remainingFuseSwitches;
@@ -105,6 +107,7 @@ namespace TheLastSignal.Entities.Environment
 
         private void Awake()
         {
+            ActiveInstance = this;
             initialRoute = activeRoute;
             if (audioSource == null) audioSource = GetComponent<AudioSource>();
             if (audioSource != null)
@@ -148,6 +151,7 @@ namespace TheLastSignal.Entities.Environment
 
         public override void OnNetworkDespawn()
         {
+            if (ActiveInstance == this) ActiveInstance = null;
             netActiveRoute.OnValueChanged -= HandleNetHubChanged;
             netRemainingFuses.OnValueChanged -= HandleNetFusesChanged;
             netOpenActiveDoor.OnValueChanged -= HandleNetDoorFlagChanged;
@@ -438,8 +442,11 @@ namespace TheLastSignal.Entities.Environment
             OnHubStateChanged?.Invoke();
         }
 
+        private Coroutine sabotageEscapeWindowCoroutine;
+
         private void TriggerBlackout(bool isSabotage)
         {
+            NodeBPowerRoute previousRoute = activeRoute;
             activeRoute = NodeBPowerRoute.Blackout_Overload;
             remainingFuseSwitches = 0;
 
@@ -460,7 +467,46 @@ namespace TheLastSignal.Entities.Environment
                 : "<color=red>[NodeBJunctionTerminal] FUSE OVERLOAD BLOWOUT! Matrix tripped, total blackout!</color>");
 
             ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: true);
+
+            // Prevent trapping The Shade inside Node B after sabotage: keep 1 non-Airlock escape door open for 5s
+            if (isSabotage && (!IsNetworkSessionActive || IsServer))
+            {
+                DoorController escapeDoor = ResolveSabotageEscapeDoor(previousRoute);
+                if (escapeDoor != null)
+                {
+                    escapeDoor.SetState(DoorState.Open);
+                    if (sabotageEscapeWindowCoroutine != null) StopCoroutine(sabotageEscapeWindowCoroutine);
+                    sabotageEscapeWindowCoroutine = StartCoroutine(CloseSabotageEscapeDoorAfterDelay(escapeDoor, 5.0f));
+                }
+            }
+
             OnHubStateChanged?.Invoke();
+        }
+
+        private DoorController ResolveSabotageEscapeDoor(NodeBPowerRoute previousRoute)
+        {
+            DoorController preferred = previousRoute switch
+            {
+                NodeBPowerRoute.South_CargoHold => doorSouth,
+                NodeBPowerRoute.West_MessHall => doorWest,
+                NodeBPowerRoute.East_VentShaft => doorEast,
+                _ => null
+            };
+            if (preferred != null) return preferred;
+            if (doorSouth != null) return doorSouth;
+            if (doorWest != null) return doorWest;
+            if (doorEast != null) return doorEast;
+            return null;
+        }
+
+        private IEnumerator CloseSabotageEscapeDoorAfterDelay(DoorController door, float delaySeconds)
+        {
+            yield return new WaitForSeconds(delaySeconds);
+            if (IsBlackout && door != null && (!IsNetworkSessionActive || IsServer))
+            {
+                door.SetState(DoorState.Closed);
+            }
+            sabotageEscapeWindowCoroutine = null;
         }
 
         private void ResetFromBlackout()

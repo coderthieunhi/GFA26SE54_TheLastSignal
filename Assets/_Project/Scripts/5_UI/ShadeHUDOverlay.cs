@@ -231,14 +231,14 @@ namespace TheLastSignal.UI
                 else if (combatController.IsExposedToLight)
                 {
                     nextStatus = TheLastSignal.Core.GameLocalization.IsEnglish
-                        ? "<b><color=#FFAA00>[EXPOSED] LIGHT // -28% SPEED</color></b>"
-                        : "<b><color=#FFAA00>[LỘ DIỆN] ÁNH SÁNG // -28% TỐC ĐỘ</color></b>";
+                        ? "<b><color=#FFAA00>[EXPOSED] LIGHT • -28% SPEED</color></b>"
+                        : "<b><color=#FFAA00>[LỘ DIỆN] ÁNH SÁNG • -28% TỐC ĐỘ</color></b>";
                 }
                 else
                 {
                     nextStatus = TheLastSignal.Core.GameLocalization.IsEnglish
-                        ? "<b><color=#FF2244>[SHADOWS] APEX PREDATOR // +15% SPEED</color></b>"
-                        : "<b><color=#FF2244>[BÓNG TỐI] SĂN MỒI // +15% TỐC ĐỘ</color></b>";
+                        ? "<b><color=#FF2244>[SHADOWS] APEX PREDATOR • +15% SPEED</color></b>"
+                        : "<b><color=#FF2244>[BÓNG TỐI] SĂN MỒI • +15% TỐC ĐỘ</color></b>";
                 }
                 SetTmpIfChanged(statusText, ref cachedStatusText, nextStatus);
             }
@@ -633,24 +633,7 @@ namespace TheLastSignal.UI
             hpTextRt.anchorMax = Vector2.one;
             hpTextRt.sizeDelta = Vector2.zero;
 
-            // Top Right: Debug Key hint (only visible in Editor / Development Build)
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            GameObject hintGo = new GameObject("DebugHint", typeof(RectTransform), typeof(TextMeshProUGUI));
-            hintGo.transform.SetParent(topBar.transform, false);
-            TextMeshProUGUI hintText = hintGo.GetComponent<TextMeshProUGUI>();
-            hintText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<b><color=#FFAA00>[F7 / F8]</color></b>: Đổi Survivor / Shade",
-                "<b><color=#FFAA00>[F7 / F8]</color></b>: Toggle Survivor / Shade");
-            hintText.fontSize = 11;
-            hintText.alignment = TextAlignmentOptions.Right;
-            hintText.color = new Color(0.7f, 0.8f, 0.9f, 0.55f);
-            RectTransform hintRt = hintGo.GetComponent<RectTransform>();
-            hintRt.anchorMin = new Vector2(1f, 0.5f);
-            hintRt.anchorMax = new Vector2(1f, 0.5f);
-            hintRt.pivot = new Vector2(1f, 0.5f);
-            hintRt.anchoredPosition = new Vector2(-30f, 0f);
-            hintRt.sizeDelta = new Vector2(280f, 22f);
-#endif
+            // Top Right: Clean role header (debug F7/F8 hint removed)
 
             // 2. Bottom Status & Skills Bar
             GameObject bottomBar = new GameObject("BottomBar", typeof(RectTransform), typeof(Image));
@@ -678,74 +661,104 @@ namespace TheLastSignal.UI
             statGo.transform.SetParent(bottomBar.transform, false);
             statusText = statGo.GetComponent<TextMeshProUGUI>();
             statusText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<b><color=#FF2244>[BÓNG TỐI] SĂN MỒI // +15% TỐC ĐỘ</color></b>",
-                "<b><color=#FF2244>[SHADOWS] APEX PREDATOR // +15% SPEED</color></b>");
+                "<b><color=#FF2244>[BÓNG TỐI] SĂN MỒI • +15% TỐC ĐỘ</color></b>",
+                "<b><color=#FF2244>[SHADOWS] APEX PREDATOR • +15% SPEED</color></b>");
             statusText.fontSize = 13;
-            statusText.alignment = TextAlignmentOptions.Left;
+            statusText.alignment = TextAlignmentOptions.MidlineLeft;
             RectTransform statRt = statGo.GetComponent<RectTransform>();
             statRt.anchorMin = new Vector2(0f, 0.5f);
             statRt.anchorMax = new Vector2(0f, 0.5f);
             statRt.pivot = new Vector2(0f, 0.5f);
             statRt.anchoredPosition = new Vector2(28f, 0f);
-            statRt.sizeDelta = new Vector2(400f, 30f);
+            statRt.sizeDelta = new Vector2(420f, 30f);
 
-            // Right: Combat Skills ([Q] Blackout, [M1] Slash, [M2] Dash)
-            GameObject blackoutGo = new GameObject("BlackoutSkillText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            blackoutGo.transform.SetParent(bottomBar.transform, false);
+            // Right: Clean right-aligned HorizontalLayoutGroup for Combat Skills ([Q] Blackout, [M1] Slash, [M2] Dash)
+            GameObject skillsGroupGo = new GameObject("SkillsGroup", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
+            skillsGroupGo.transform.SetParent(bottomBar.transform, false);
+            RectTransform skillsRt = skillsGroupGo.GetComponent<RectTransform>();
+            skillsRt.anchorMin = new Vector2(1f, 0.5f);
+            skillsRt.anchorMax = new Vector2(1f, 0.5f);
+            skillsRt.pivot = new Vector2(1f, 0.5f);
+            skillsRt.anchoredPosition = new Vector2(-24f, 0f);
+            skillsRt.sizeDelta = new Vector2(0f, 40f);
+
+            HorizontalLayoutGroup skillsHlg = skillsGroupGo.GetComponent<HorizontalLayoutGroup>();
+            skillsHlg.spacing = 16f;
+            skillsHlg.childAlignment = TextAnchor.MiddleRight;
+            skillsHlg.childControlWidth = true;
+            skillsHlg.childControlHeight = false;
+            skillsHlg.childForceExpandWidth = false;
+            skillsHlg.childForceExpandHeight = false;
+
+            ContentSizeFitter skillsFitter = skillsGroupGo.GetComponent<ContentSizeFitter>();
+            skillsFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            skillsFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
+            // Skill 0: [Q] Blackout Pulse
+            GameObject blackoutGo = new GameObject("BlackoutSkillText", typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            blackoutGo.transform.SetParent(skillsGroupGo.transform, false);
             blackoutSkillText = blackoutGo.GetComponent<TextMeshProUGUI>();
             blackoutSkillText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<b>[Q] CẮT ĐIỆN</b>  <color=#C084FC>[SẴN SÀNG]</color>",
-                "<b>[Q] BLACKOUT</b>  <color=#C084FC>[READY]</color>");
-            blackoutSkillText.fontSize = 12;
-            blackoutSkillText.alignment = TextAlignmentOptions.Left;
+                "<b>[Q] CẮT ĐIỆN</b> <color=#C084FC>[SẴN SÀNG]</color>",
+                "<b>[Q] BLACKOUT</b> <color=#C084FC>[READY]</color>");
+            blackoutSkillText.fontSize = 12.5f;
+            blackoutSkillText.alignment = TextAlignmentOptions.MidlineRight;
+            blackoutSkillText.textWrappingMode = TextWrappingModes.NoWrap;
             blackoutSkillText.color = Color.white;
-            RectTransform blackoutRt = blackoutGo.GetComponent<RectTransform>();
-            blackoutRt.anchorMin = new Vector2(1f, 0.5f);
-            blackoutRt.anchorMax = new Vector2(1f, 0.5f);
-            blackoutRt.pivot = new Vector2(1f, 0.5f);
-            blackoutRt.anchoredPosition = new Vector2(-555f, 0f);
-            blackoutRt.sizeDelta = new Vector2(215f, 30f);
+            blackoutGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 30f);
+            blackoutGo.GetComponent<LayoutElement>().preferredHeight = 30f;
 
             Sprite slashIconSprite = Resources.Load<Sprite>("Monster/Icon_Skill_ClawSlash");
             Sprite dashIconSprite = Resources.Load<Sprite>("Monster/Icon_Skill_ShadowDash");
 
             // Skill 1: Claw Slash
-            GameObject slashIconGo = new GameObject("SlashIcon", typeof(RectTransform), typeof(Image));
-            slashIconGo.transform.SetParent(bottomBar.transform, false);
-            RectTransform siRt = slashIconGo.GetComponent<RectTransform>();
-            siRt.anchorMin = new Vector2(1f, 0.5f);
-            siRt.anchorMax = new Vector2(1f, 0.5f);
-            siRt.pivot = new Vector2(1f, 0.5f);
-            siRt.anchoredPosition = new Vector2(-505f, 0f);
-            siRt.sizeDelta = new Vector2(36f, 36f);
+            GameObject slashPair = new GameObject("SlashPair", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            slashPair.transform.SetParent(skillsGroupGo.transform, false);
+            HorizontalLayoutGroup slashPairHlg = slashPair.GetComponent<HorizontalLayoutGroup>();
+            slashPairHlg.spacing = 6f;
+            slashPairHlg.childAlignment = TextAnchor.MiddleRight;
+            slashPairHlg.childControlWidth = true;
+            slashPairHlg.childControlHeight = false;
+            slashPairHlg.childForceExpandWidth = false;
+            slashPair.GetComponent<LayoutElement>().preferredHeight = 36f;
+
+            GameObject slashIconGo = new GameObject("SlashIcon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            slashIconGo.transform.SetParent(slashPair.transform, false);
+            LayoutElement siLe = slashIconGo.GetComponent<LayoutElement>();
+            siLe.minWidth = 32f; siLe.preferredWidth = 32f; siLe.minHeight = 32f; siLe.preferredHeight = 32f;
+            slashIconGo.GetComponent<RectTransform>().sizeDelta = new Vector2(32f, 32f);
             Image siImg = slashIconGo.GetComponent<Image>();
             siImg.sprite = slashIconSprite;
 
-            GameObject slashGo = new GameObject("SlashSkillText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            slashGo.transform.SetParent(bottomBar.transform, false);
+            GameObject slashGo = new GameObject("SlashSkillText", typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            slashGo.transform.SetParent(slashPair.transform, false);
             slashSkillText = slashGo.GetComponent<TextMeshProUGUI>();
             slashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<b>[Chuột Trái / F] CÀO XÉ</b>  <color=#FF2233>[50 ST]</color>",
-                "<b>[LMB / F] CLAW SLASH</b>  <color=#FF2233>[50 DMG]</color>");
-            slashSkillText.fontSize = 12;
-            slashSkillText.alignment = TextAlignmentOptions.Left;
+                "<b>[Chuột Trái / F] CÀO XÉ</b> <color=#FF2233>[50 ST]</color>",
+                "<b>[LMB / F] CLAW SLASH</b> <color=#FF2233>[50 DMG]</color>");
+            slashSkillText.fontSize = 12.5f;
+            slashSkillText.alignment = TextAlignmentOptions.MidlineLeft;
+            slashSkillText.textWrappingMode = TextWrappingModes.NoWrap;
             slashSkillText.color = Color.white;
-            RectTransform slashRt = slashGo.GetComponent<RectTransform>();
-            slashRt.anchorMin = new Vector2(1f, 0.5f);
-            slashRt.anchorMax = new Vector2(1f, 0.5f);
-            slashRt.pivot = new Vector2(1f, 0.5f);
-            slashRt.anchoredPosition = new Vector2(-272f, 0f);
-            slashRt.sizeDelta = new Vector2(228f, 30f);
+            slashGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 30f);
+            slashGo.GetComponent<LayoutElement>().preferredHeight = 30f;
 
             // Skill 2: Shadow Dash
-            GameObject dashIconGo = new GameObject("DashIcon", typeof(RectTransform), typeof(Image));
-            dashIconGo.transform.SetParent(bottomBar.transform, false);
-            RectTransform diRt = dashIconGo.GetComponent<RectTransform>();
-            diRt.anchorMin = new Vector2(1f, 0.5f);
-            diRt.anchorMax = new Vector2(1f, 0.5f);
-            diRt.pivot = new Vector2(1f, 0.5f);
-            diRt.anchoredPosition = new Vector2(-224f, 0f);
-            diRt.sizeDelta = new Vector2(36f, 36f);
+            GameObject dashPair = new GameObject("DashPair", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            dashPair.transform.SetParent(skillsGroupGo.transform, false);
+            HorizontalLayoutGroup dashPairHlg = dashPair.GetComponent<HorizontalLayoutGroup>();
+            dashPairHlg.spacing = 6f;
+            dashPairHlg.childAlignment = TextAnchor.MiddleRight;
+            dashPairHlg.childControlWidth = true;
+            dashPairHlg.childControlHeight = false;
+            dashPairHlg.childForceExpandWidth = false;
+            dashPair.GetComponent<LayoutElement>().preferredHeight = 36f;
+
+            GameObject dashIconGo = new GameObject("DashIcon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            dashIconGo.transform.SetParent(dashPair.transform, false);
+            LayoutElement diLe = dashIconGo.GetComponent<LayoutElement>();
+            diLe.minWidth = 32f; diLe.preferredWidth = 32f; diLe.minHeight = 32f; diLe.preferredHeight = 32f;
+            dashIconGo.GetComponent<RectTransform>().sizeDelta = new Vector2(32f, 32f);
             Image diImg = dashIconGo.GetComponent<Image>();
             diImg.sprite = dashIconSprite;
 
@@ -765,21 +778,18 @@ namespace TheLastSignal.UI
             dashCooldownFill.fillOrigin = 2; // Top
             dashCooldownFill.color = new Color(0f, 0f, 0f, 0.70f);
 
-            GameObject dashGo = new GameObject("DashSkillText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            dashGo.transform.SetParent(bottomBar.transform, false);
+            GameObject dashGo = new GameObject("DashSkillText", typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            dashGo.transform.SetParent(dashPair.transform, false);
             dashSkillText = dashGo.GetComponent<TextMeshProUGUI>();
             dashSkillText.text = TheLastSignal.Core.GameLocalization.Text(
-                "<b>[Chuột Phải / SPACE] LƯỚT BÓNG</b>  <color=#00FFCC>[4.5m]</color>",
-                "<b>[RMB / SPACE] SHADOW DASH</b>  <color=#00FFCC>[4.5m]</color>");
-            dashSkillText.fontSize = 12;
-            dashSkillText.alignment = TextAlignmentOptions.Left;
+                "<b>[Chuột Phải / SPACE] LƯỚT BÓNG</b> <color=#00FFCC>[4.5m]</color>",
+                "<b>[RMB / SPACE] SHADOW DASH</b> <color=#00FFCC>[4.5m]</color>");
+            dashSkillText.fontSize = 12.5f;
+            dashSkillText.alignment = TextAlignmentOptions.MidlineLeft;
+            dashSkillText.textWrappingMode = TextWrappingModes.NoWrap;
             dashSkillText.color = Color.white;
-            RectTransform dashRt = dashGo.GetComponent<RectTransform>();
-            dashRt.anchorMin = new Vector2(1f, 0.5f);
-            dashRt.anchorMax = new Vector2(1f, 0.5f);
-            dashRt.pivot = new Vector2(1f, 0.5f);
-                dashRt.anchoredPosition = new Vector2(-20f, 0f);
-                dashRt.sizeDelta = new Vector2(215f, 30f);
+            dashGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 30f);
+            dashGo.GetComponent<LayoutElement>().preferredHeight = 30f;
 
             // 3. Center Strike Reticle
             GameObject reticleGo = new GameObject("StrikeReticle", typeof(RectTransform), typeof(Image));
