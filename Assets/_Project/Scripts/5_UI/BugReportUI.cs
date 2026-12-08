@@ -40,7 +40,7 @@ namespace TheLastSignal.UI
 
         private string selectedCategory = "GAMEPLAY";
         private string selectedSeverity = "MEDIUM";
-        private string activeBackendUrl = "http://103.77.242.55:8080";
+        private string activeBackendUrl = "https://103-77-242-55.nip.io";
         private bool isSubmitting;
         private Coroutine autoCloseCoroutine;
 

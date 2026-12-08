@@ -16,7 +16,7 @@ namespace TheLastSignal.Core.Backend
     {
         public static RoomManager Instance { get; private set; }
 
-        public const string DefaultOnlineBackendUrl = "http://103.77.242.55:8080";
+        public const string DefaultOnlineBackendUrl = "https://103-77-242-55.nip.io";
 
         [Header("Backend Connection")]
         [SerializeField] private string backendUrl = DefaultOnlineBackendUrl;
