@@ -37,6 +37,10 @@ namespace TheLastSignal.Core.Audio
         private AudioClip escapeClip;
         private AudioClip sanityPulseClip;
         private AudioClip sanityMurmurClip;
+        private AudioClip sanityPhantomFootstepClip;
+        private AudioClip sanityPhantomCreakClip;
+        private AudioClip sanityHeartbeatClip;
+        private AudioClip sanityReliefClip;
         private AudioClip terminalOpenClip;
         private AudioClip terminalCloseClip;
         private AudioClip terminalSwitchClip;
@@ -65,6 +69,9 @@ namespace TheLastSignal.Core.Audio
         private float lastGaspTime = -10f;
         private float lastHurtTime = -10f;
         private float lastSanityCueTime = -10f;
+        private float lastSanityPhantomTime = -10f;
+        private float lastSanityHeartbeatTime = -10f;
+        private float lastSanityReliefTime = -10f;
         private float lastTerminalAlertTime = -10f;
         private float lastDeniedTime = -10f;
         private float lastBrownoutTime = -10f;
@@ -108,6 +115,10 @@ namespace TheLastSignal.Core.Audio
             DestroyClip(ref escapeClip);
             DestroyClip(ref sanityPulseClip);
             DestroyClip(ref sanityMurmurClip);
+            DestroyClip(ref sanityPhantomFootstepClip);
+            DestroyClip(ref sanityPhantomCreakClip);
+            DestroyClip(ref sanityHeartbeatClip);
+            DestroyClip(ref sanityReliefClip);
             DestroyClip(ref terminalOpenClip);
             DestroyClip(ref terminalCloseClip);
             DestroyClip(ref terminalSwitchClip);
@@ -298,6 +309,50 @@ namespace TheLastSignal.Core.Audio
 
             if (dir.sanityMurmurClip == null) dir.sanityMurmurClip = BuildSanityMurmurClip();
             ProceduralAudioUtility.PlayUiOneShot(dir.sanityMurmurClip, 0.20f, Random.Range(0.90f, 1.08f));
+        }
+
+        public static void PlaySanityPhantomCue()
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null || Time.unscaledTime - dir.lastSanityPhantomTime < 6.0f) return;
+            dir.lastSanityPhantomTime = Time.unscaledTime;
+
+            int variant = Random.Range(0, 3);
+            if (variant == 0)
+            {
+                if (dir.sanityPhantomFootstepClip == null) dir.sanityPhantomFootstepClip = BuildSanityPhantomFootstepClip();
+                ProceduralAudioUtility.PlayUiOneShot(dir.sanityPhantomFootstepClip, 0.22f, Random.Range(0.92f, 1.10f));
+            }
+            else if (variant == 1)
+            {
+                if (dir.sanityPhantomCreakClip == null) dir.sanityPhantomCreakClip = BuildSanityPhantomCreakClip();
+                ProceduralAudioUtility.PlayUiOneShot(dir.sanityPhantomCreakClip, 0.19f, Random.Range(0.88f, 1.06f));
+            }
+            else
+            {
+                if (dir.sanityMurmurClip == null) dir.sanityMurmurClip = BuildSanityMurmurClip();
+                ProceduralAudioUtility.PlayUiOneShot(dir.sanityMurmurClip, 0.20f, Random.Range(0.84f, 0.98f));
+            }
+        }
+
+        public static void PlaySanityHeartbeat()
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null || Time.unscaledTime - dir.lastSanityHeartbeatTime < 1.6f) return;
+            dir.lastSanityHeartbeatTime = Time.unscaledTime;
+
+            if (dir.sanityHeartbeatClip == null) dir.sanityHeartbeatClip = BuildSanityHeartbeatClip();
+            ProceduralAudioUtility.PlayUiOneShot(dir.sanityHeartbeatClip, 0.28f, Random.Range(0.96f, 1.04f));
+        }
+
+        public static void PlaySanityRelief()
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null || Time.unscaledTime - dir.lastSanityReliefTime < 3.0f) return;
+            dir.lastSanityReliefTime = Time.unscaledTime;
+
+            if (dir.sanityReliefClip == null) dir.sanityReliefClip = BuildSanityReliefClip();
+            ProceduralAudioUtility.PlayUiOneShot(dir.sanityReliefClip, 0.26f, 1f);
         }
 
         public static void PlayTerminalOpen()
@@ -635,6 +690,72 @@ namespace TheLastSignal.Core.Audio
                 data[i] = (lp2 * 1.8f * flutter + sub) * Mathf.Sin(prog * Mathf.PI);
             }
             return ProceduralAudioUtility.BuildClip("Sanity_PhantomMurmur", data, Rate, 0.08f, 0.12f, 0.65f);
+        }
+
+        private static AudioClip BuildSanityPhantomFootstepClip()
+        {
+            const float dur = 0.62f;
+            int len = Mathf.RoundToInt(Rate * dur);
+            float[] data = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / Rate;
+                float step1 = Mathf.Exp(-Mathf.Abs(t - 0.10f) * 28f);
+                float step2 = Mathf.Exp(-Mathf.Abs(t - 0.36f) * 24f) * 0.72f;
+                float thud = (Mathf.Sin(2f * Mathf.PI * 82f * t) * 0.55f + ProceduralAudioUtility.HashNoise(i, 901u) * 0.45f);
+                data[i] = thud * (step1 + step2);
+            }
+            return ProceduralAudioUtility.BuildClip("Sanity_PhantomFootsteps", data, Rate, 0.01f, 0.06f, 0.68f);
+        }
+
+        private static AudioClip BuildSanityPhantomCreakClip()
+        {
+            const float dur = 0.72f;
+            int len = Mathf.RoundToInt(Rate * dur);
+            float[] data = new float[len];
+            float p = 0f;
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / Rate;
+                float prog = t / dur;
+                float freq = 260f + 140f * Mathf.Sin(prog * Mathf.PI * 2.4f);
+                p += 2f * Mathf.PI * freq / Rate;
+                float env = Mathf.Sin(prog * Mathf.PI) * (0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * 19f * t));
+                data[i] = (Mathf.Sin(p) * 0.6f + ProceduralAudioUtility.HashNoise(i, 912u) * 0.2f) * env;
+            }
+            return ProceduralAudioUtility.BuildClip("Sanity_PhantomCreak", data, Rate, 0.04f, 0.10f, 0.60f);
+        }
+
+        private static AudioClip BuildSanityHeartbeatClip()
+        {
+            const float dur = 0.65f;
+            int len = Mathf.RoundToInt(Rate * dur);
+            float[] data = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / Rate;
+                float lub = Mathf.Exp(-Mathf.Pow((t - 0.09f) / 0.045f, 2f));
+                float dub = Mathf.Exp(-Mathf.Pow((t - 0.25f) / 0.040f, 2f)) * 0.78f;
+                float bass = Mathf.Sin(2f * Mathf.PI * 52f * t) + 0.4f * Mathf.Sin(2f * Mathf.PI * 98f * t);
+                data[i] = bass * (lub + dub);
+            }
+            return ProceduralAudioUtility.BuildClip("Sanity_Heartbeat", data, Rate, 0.01f, 0.05f, 0.85f);
+        }
+
+        private static AudioClip BuildSanityReliefClip()
+        {
+            const float dur = 0.50f;
+            int len = Mathf.RoundToInt(Rate * dur);
+            float[] data = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / Rate;
+                float prog = t / dur;
+                float env = Mathf.Sin(prog * Mathf.PI) * Mathf.Exp(-prog * 1.4f);
+                float tone = Mathf.Sin(2f * Mathf.PI * 392f * t) * 0.45f + Mathf.Sin(2f * Mathf.PI * 587.33f * t) * 0.35f;
+                data[i] = tone * env;
+            }
+            return ProceduralAudioUtility.BuildClip("Sanity_Relief", data, Rate, 0.03f, 0.12f, 0.62f);
         }
 
         private static AudioClip BuildDeniedClip(string name)

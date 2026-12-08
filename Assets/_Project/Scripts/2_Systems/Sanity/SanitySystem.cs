@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using TheLastSignal.Entities.Monster;
 using TheLastSignal.Entities.Player;
 using TheLastSignal.Systems.Lighting;
 
@@ -21,6 +22,7 @@ namespace TheLastSignal.Systems.Sanity
         private readonly LightingController lighting;
         private readonly Action<ulong, SanityLevel> onThresholdCrossed;
         private readonly Dictionary<ulong, SanityLevel> lastLevelByPlayer = new Dictionary<ulong, SanityLevel>();
+        private readonly Dictionary<ulong, float> panicNoiseTimerByPlayer = new Dictionary<ulong, float>();
 
         private float accumulatorSeconds;
 
@@ -36,6 +38,7 @@ namespace TheLastSignal.Systems.Sanity
         {
             accumulatorSeconds = 0f;
             lastLevelByPlayer.Clear();
+            panicNoiseTimerByPlayer.Clear();
 
             IReadOnlyList<PlayerSanityState> states = PlayerSanityState.ActiveStates;
             for (int i = 0; i < states.Count; i++)
@@ -48,6 +51,7 @@ namespace TheLastSignal.Systems.Sanity
 
                 float starting = config != null ? config.StartingSanity : 100f;
                 state.ServerSetSanity(starting);
+                state.ServerSetSanityTrend(0);
                 lastLevelByPlayer[state.PlayerId] = LevelFor(starting);
             }
         }
@@ -76,6 +80,7 @@ namespace TheLastSignal.Systems.Sanity
         public void Shutdown()
         {
             lastLevelByPlayer.Clear();
+            panicNoiseTimerByPlayer.Clear();
         }
 
         private void StepOnce(float tickSeconds)
@@ -113,10 +118,25 @@ namespace TheLastSignal.Systems.Sanity
             }
 
             bool inLight = lighting != null && lighting.IsLitExcludingOwner(position, ownConeOwnerId);
+            bool inDroneLight = inLight && lighting != null && lighting.IsLitByDrone(position);
             bool nearTeammate = IsNearAnyTeammate(state, controller, allStates, out bool nearEngineer);
+            bool nearShade = IsNearAnyShade(position);
 
-            float newValue = ApplyTick(config, state.Sanity, inLight, ownFlashlightOn, nearTeammate, nearEngineer, tickSeconds);
+            float newValue = ApplyTick(
+                config,
+                state.Sanity,
+                inLight,
+                ownFlashlightOn,
+                nearTeammate,
+                nearEngineer,
+                inDroneLight,
+                nearShade,
+                tickSeconds,
+                out float netDeltaPerSecond);
             state.ServerSetSanity(newValue);
+
+            sbyte trend = ClassifySanityTrend(nearShade, netDeltaPerSecond);
+            state.ServerSetSanityTrend(trend);
 
             SanityLevel newLevel = LevelFor(newValue);
             if (!lastLevelByPlayer.TryGetValue(state.PlayerId, out SanityLevel previousLevel))
@@ -128,6 +148,91 @@ namespace TheLastSignal.Systems.Sanity
                 lastLevelByPlayer[state.PlayerId] = newLevel;
                 onThresholdCrossed?.Invoke(state.PlayerId, newLevel);
             }
+
+            if (newLevel == SanityLevel.Breaking)
+            {
+                panicNoiseTimerByPlayer.TryGetValue(state.PlayerId, out float timer);
+                timer += tickSeconds;
+                float interval = Mathf.Max(1.5f, config.BreakingPanicNoiseInterval);
+                if (timer >= interval)
+                {
+                    timer = 0f;
+                    NoiseAlertSystem.EmitNoise(
+                        position,
+                        config.BreakingPanicNoiseRadius,
+                        true,
+                        new Color(0.95f, 0.18f, 0.28f, 0.55f),
+                        1.6f);
+                }
+                panicNoiseTimerByPlayer[state.PlayerId] = timer;
+            }
+            else
+            {
+                panicNoiseTimerByPlayer[state.PlayerId] = 0f;
+            }
+        }
+
+        private static sbyte ClassifySanityTrend(bool nearShade, float netDeltaPerSecond)
+        {
+            if ((nearShade && netDeltaPerSecond < -0.1f) || netDeltaPerSecond <= -0.9f)
+            {
+                return -2;
+            }
+            if (netDeltaPerSecond < -0.05f)
+            {
+                return -1;
+            }
+            if (netDeltaPerSecond >= 1.5f)
+            {
+                return 2;
+            }
+            if (netDeltaPerSecond > 0.05f)
+            {
+                return 1;
+            }
+            return 0;
+        }
+
+        private bool IsNearAnyShade(Vector2 survivorPosition)
+        {
+            float radius = config != null ? config.ShadeTerrorRadius : 8.0f;
+            if (radius <= 0.05f)
+            {
+                return false;
+            }
+
+            float radiusSqr = radius * radius;
+            IReadOnlyList<ShadeAIController> aiShades = ShadeAIController.ActiveInstances;
+            for (int i = 0; i < aiShades.Count; i++)
+            {
+                ShadeAIController shade = aiShades[i];
+                if (shade == null || !shade.isActiveAndEnabled)
+                {
+                    continue;
+                }
+                if (((Vector2)shade.transform.position - survivorPosition).sqrMagnitude <= radiusSqr)
+                {
+                    return true;
+                }
+            }
+
+            IReadOnlyList<PlayerHealth> players = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerHealth ph = players[i];
+                if (ph == null || !ph.isActiveAndEnabled || !ph.IsAlive)
+                {
+                    continue;
+                }
+                PlayerController pc = ph.GetComponent<PlayerController>();
+                if (pc != null && pc.IsMonster &&
+                    ((Vector2)pc.transform.position - survivorPosition).sqrMagnitude <= radiusSqr)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool IsNearAnyTeammate(
@@ -184,7 +289,7 @@ namespace TheLastSignal.Systems.Sanity
         /// </summary>
         public static float ApplyTick(SanityConfigSO config, float currentValue, bool inLight, bool ownFlashlightOn, bool nearTeammate, float tickSeconds)
         {
-            return ApplyTick(config, currentValue, inLight, ownFlashlightOn, nearTeammate, false, tickSeconds);
+            return ApplyTick(config, currentValue, inLight, ownFlashlightOn, nearTeammate, false, false, false, tickSeconds, out _);
         }
 
         /// <summary>
@@ -192,10 +297,36 @@ namespace TheLastSignal.Systems.Sanity
         /// </summary>
         public static float ApplyTick(SanityConfigSO config, float currentValue, bool inLight, bool ownFlashlightOn, bool nearTeammate, bool nearEngineer, float tickSeconds)
         {
+            return ApplyTick(config, currentValue, inLight, ownFlashlightOn, nearTeammate, nearEngineer, false, false, tickSeconds, out _);
+        }
+
+        /// <summary>
+        /// Full Sanity 2.0 tick calculation supporting Drone spotlight bonus and Shade proximity terror pressure.
+        /// </summary>
+        public static float ApplyTick(
+            SanityConfigSO config,
+            float currentValue,
+            bool inLight,
+            bool ownFlashlightOn,
+            bool nearTeammate,
+            bool nearEngineer,
+            bool inDroneLight,
+            bool nearShade,
+            float tickSeconds,
+            out float netDeltaPerSecond)
+        {
             float delta;
             if (inLight)
             {
                 delta = config.LightRecoveryPerSecond;
+                if (inDroneLight)
+                {
+                    delta += config.DroneSpotlightBonusPerSecond;
+                }
+                if (nearShade)
+                {
+                    delta -= config.ShadeProximityTerrorDrainPerSecond;
+                }
             }
             else
             {
@@ -203,6 +334,10 @@ namespace TheLastSignal.Systems.Sanity
                 if (ownFlashlightOn)
                 {
                     drain *= config.FlashlightDrainMultiplier;
+                }
+                if (nearShade)
+                {
+                    drain *= config.ShadeProximityDrainMultiplier;
                 }
 
                 delta = -drain;
@@ -218,6 +353,7 @@ namespace TheLastSignal.Systems.Sanity
                 delta += config.EngineerAuraBonusPerSecond;
             }
 
+            netDeltaPerSecond = delta;
             return Mathf.Clamp(currentValue + delta * tickSeconds, 0f, config.MaxSanity);
         }
 

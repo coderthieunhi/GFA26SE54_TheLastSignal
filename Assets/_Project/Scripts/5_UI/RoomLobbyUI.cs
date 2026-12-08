@@ -83,7 +83,6 @@ namespace TheLastSignal.UI
         private GameObject settingsPanel;
         private GameObject quitConfirmPanel;
         private GameObject errorBanner;
-        private GameObject serverSettingsDrawer;
         private MenuScreenView currentView = MenuScreenView.MainMenu;
         private SurvivorRole? selectedSoloRole = null;
         private SoloDifficulty selectedSoloDifficulty = SoloDifficulty.Normal;
@@ -98,9 +97,24 @@ namespace TheLastSignal.UI
 
         private Transform skinListContainer;
         private TextMeshProUGUI storeStatusText;
+        private TextMeshProUGUI storeEmptyStateText;
         private readonly List<GameObject> spawnedSkinRows = new List<GameObject>();
+        private readonly List<(SkinDto skin, Image bg, Outline outline)> spawnedSkinCards = new List<(SkinDto, Image, Outline)>();
         private string selectedStoreRoleFilter = "ALL";
+        private string selectedStoreSkinCode;
         private readonly List<(string roleKey, Button btn, Image bg)> storeFilterButtons = new List<(string, Button, Image)>();
+        private Image storePreviewAuraImage;
+        private Image storePreviewSpriteImage;
+        private TextMeshProUGUI storePreviewNameText;
+        private TextMeshProUGUI storePreviewRoleText;
+        private TextMeshProUGUI storePreviewDescText;
+        private TextMeshProUGUI storePreviewPriceText;
+        private Button storePreviewActionBtn;
+        private Image storePreviewActionBg;
+        private TextMeshProUGUI storePreviewActionText;
+        private readonly Dictionary<string, Sprite> rolePreviewSpriteCache = new Dictionary<string, Sprite>();
+        private Texture2D fallbackShadePreviewTex;
+        private Sprite fallbackShadePreviewSprite;
         private int selectedGuideTabIndex = 0;
         private readonly List<(Button btn, Image bg)> guideTabButtons = new List<(Button, Image)>();
         private readonly List<GameObject> guideTabContents = new List<GameObject>();
@@ -109,11 +123,12 @@ namespace TheLastSignal.UI
         private bool isRegisterMode;
         private GameObject authEmailBlock;
         private GameObject authConfirmPasswordBlock;
-        private GameObject authDividerRow;
         private Button authLoginTabBtn;
         private Button authRegisterTabBtn;
         private Image authLoginTabBg;
         private Image authRegisterTabBg;
+        private Image authLoginTabUnderline;
+        private Image authRegisterTabUnderline;
         private TMP_InputField authUsernameField;
         private TMP_InputField authEmailField;
         private TMP_InputField authPasswordField;
@@ -596,6 +611,17 @@ namespace TheLastSignal.UI
                 Destroy(runtimeFogTex);
                 runtimeFogTex = null;
             }
+            if (fallbackShadePreviewSprite != null)
+            {
+                Destroy(fallbackShadePreviewSprite);
+                fallbackShadePreviewSprite = null;
+            }
+            if (fallbackShadePreviewTex != null)
+            {
+                Destroy(fallbackShadePreviewTex);
+                fallbackShadePreviewTex = null;
+            }
+            rolePreviewSpriteCache.Clear();
         }
 
         private void Update()
@@ -687,7 +713,7 @@ namespace TheLastSignal.UI
                 else if (currentView == MenuScreenView.Store)
                 {
                     backdropAudio?.PlayClick(MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
-                    ShowOnlineMenuView();
+                    ShowMainMenuView();
                 }
                 else if (currentView == MenuScreenView.Guide ||
                          currentView == MenuScreenView.OnlineMenu ||
@@ -892,12 +918,24 @@ namespace TheLastSignal.UI
                     ? new Color(0.95f, 0.34f, 0.36f, 0.90f)
                     : new Color(0.32f, 0.38f, 0.48f, 0.35f), !registerMode ? 1.4f : 1f);
             }
+            if (authLoginTabUnderline != null)
+            {
+                authLoginTabUnderline.color = !registerMode
+                    ? new Color(0.96f, 0.26f, 0.28f, 1f)
+                    : new Color(0.96f, 0.26f, 0.28f, 0f);
+            }
             if (authRegisterTabBtn != null && authRegisterTabBg != null)
             {
                 ApplyButtonTint(authRegisterTabBtn, authRegisterTabBg, registerMode ? activeTab : idleTab);
                 AddOutline(authRegisterTabBtn.gameObject, registerMode
                     ? new Color(0.95f, 0.34f, 0.36f, 0.90f)
                     : new Color(0.32f, 0.38f, 0.48f, 0.35f), registerMode ? 1.4f : 1f);
+            }
+            if (authRegisterTabUnderline != null)
+            {
+                authRegisterTabUnderline.color = registerMode
+                    ? new Color(0.96f, 0.26f, 0.28f, 1f)
+                    : new Color(0.96f, 0.26f, 0.28f, 0f);
             }
             if (authSubmitBtnText != null)
             {
@@ -1622,12 +1660,18 @@ namespace TheLastSignal.UI
 
         private void ShowStoreView()
         {
+            lastSelectedMainMenuIndex = 2;
+            ShowView(MenuScreenView.Store);
             if (!AuthSession.IsLoggedIn)
             {
-                ShowAuthView(MenuScreenView.Store);
+                SetStoreStatus(L(
+                    "Chế độ Xem trước — Đăng nhập tài khoản để mua hoặc trang bị.",
+                    "Preview Mode — Sign in to purchase or equip outfits."));
+                RefreshStoreFilterTabVisuals();
+                RebuildStoreList();
                 return;
             }
-            ShowView(MenuScreenView.Store);
+
             if (storeManager != null)
             {
                 if (storeManager.Catalog == null || storeManager.Catalog.Count == 0)
@@ -1647,12 +1691,12 @@ namespace TheLastSignal.UI
         private void ShowRoomView() => ShowView(MenuScreenView.RoomLobby);
         private void ShowGuideView()
         {
-            lastSelectedMainMenuIndex = 2;
+            lastSelectedMainMenuIndex = 3;
             ShowView(MenuScreenView.Guide);
         }
         private void ShowQuitConfirmView()
         {
-            if (currentView == MenuScreenView.MainMenu) lastSelectedMainMenuIndex = 4;
+            if (currentView == MenuScreenView.MainMenu) lastSelectedMainMenuIndex = 5;
             ShowView(MenuScreenView.QuitConfirm);
         }
         private static string L(string vi, string en) => GameLocalization.Text(vi, en);
@@ -1674,6 +1718,7 @@ namespace TheLastSignal.UI
                 bool savedRegisterMode = isRegisterMode;
                 bool savedShowPass = showAuthPassword;
                 string savedStoreFilter = selectedStoreRoleFilter;
+                string savedStoreSkin = selectedStoreSkinCode;
                 int savedGuideTab = selectedGuideTabIndex;
                 MenuScreenView savedPostAuthTarget = postAuthTargetView;
                 string savedAuthUser = authUsernameField != null ? authUsernameField.text : null;
@@ -1689,6 +1734,7 @@ namespace TheLastSignal.UI
                 guideTabContents.Clear();
                 spawnedPlayerRows.Clear();
                 spawnedSkinRows.Clear();
+                spawnedSkinCards.Clear();
                 lastRoomRenderSignature = null;
 
                 if (panelFadeCoroutine != null)
@@ -1728,6 +1774,7 @@ namespace TheLastSignal.UI
                 RefreshLanguageButtonLabel();
                 postAuthTargetView = savedPostAuthTarget;
                 selectedStoreRoleFilter = savedStoreFilter;
+                selectedStoreSkinCode = savedStoreSkin;
                 selectedGuideTabIndex = savedGuideTab;
                 SetGuideTab(savedGuideTab);
                 showAuthPassword = savedShowPass;
@@ -1748,9 +1795,16 @@ namespace TheLastSignal.UI
                 {
                     RefreshRoomView(roomManager.CurrentRoom);
                 }
-                else if (prevView == MenuScreenView.Store && storeManager != null && storeManager.Catalog != null)
+                else if (prevView == MenuScreenView.Store)
                 {
-                    HandleStoreCatalogUpdated(storeManager.Catalog);
+                    if (AuthSession.IsLoggedIn && storeManager != null && storeManager.Catalog != null)
+                    {
+                        HandleStoreCatalogUpdated(storeManager.Catalog);
+                    }
+                    else
+                    {
+                        ShowStoreView();
+                    }
                 }
             }
             finally
@@ -1761,7 +1815,7 @@ namespace TheLastSignal.UI
 
         private void ShowSettingsView()
         {
-            lastSelectedMainMenuIndex = 3;
+            lastSelectedMainMenuIndex = 4;
             languageBeforeSettings = GameLocalization.CurrentLanguage;
             fullscreenBeforeSettings = backdropAudio != null ? backdropAudio.SavedFullscreen : Screen.fullScreen;
             SyncSettingsInputsFromState();
@@ -1783,12 +1837,8 @@ namespace TheLastSignal.UI
             if (quitConfirmPanel != null) quitConfirmPanel.SetActive(view == MenuScreenView.QuitConfirm);
             if (topUtilityLayer != null) topUtilityLayer.SetActive(view == MenuScreenView.MainMenu || view == MenuScreenView.Auth);
 
-            if (backdropDimmer != null)
-            {
-                Color c = backdropDimmer.color;
-                c.a = view == MenuScreenView.MainMenu ? 0.04f : 0.72f;
-                backdropDimmer.color = c;
-            }
+            float startDimAlpha = backdropDimmer != null ? backdropDimmer.color.a : 0.04f;
+            float targetDimAlpha = view == MenuScreenView.MainMenu ? 0.04f : 0.72f;
 
             if (UnityEngine.EventSystems.EventSystem.current != null)
             {
@@ -1832,12 +1882,12 @@ namespace TheLastSignal.UI
                 MenuScreenView.QuitConfirm => quitConfirmPanel,
                 _ => null
             };
-            StartPanelFadeIn(activePanel, subtleScale: view != MenuScreenView.MainMenu);
+            StartPanelFadeIn(activePanel, subtleScale: view != MenuScreenView.MainMenu, startDimAlpha, targetDimAlpha);
 
             SetStatus(string.Empty);
         }
 
-        private void StartPanelFadeIn(GameObject targetPanel, bool subtleScale)
+        private void StartPanelFadeIn(GameObject targetPanel, bool subtleScale, float startDimAlpha, float targetDimAlpha)
         {
             if (targetPanel == null || !gameObject.activeInHierarchy) return;
 
@@ -1848,7 +1898,7 @@ namespace TheLastSignal.UI
             {
                 StopCoroutine(panelFadeCoroutine);
             }
-            panelFadeCoroutine = StartCoroutine(FadePanelRoutine(targetPanel.transform, cg, subtleScale));
+            panelFadeCoroutine = StartCoroutine(FadePanelRoutine(targetPanel.transform, cg, subtleScale, startDimAlpha, targetDimAlpha));
         }
 
         private float GetSafeModalScale(RectTransform rect)
@@ -1861,15 +1911,15 @@ namespace TheLastSignal.UI
             return Mathf.Clamp(ModalPanelScale, 0.78f, Mathf.Min(ModalPanelScale, maxHeightFitScale));
         }
 
-        private IEnumerator FadePanelRoutine(Transform targetTransform, CanvasGroup cg, bool subtleScale)
+        private IEnumerator FadePanelRoutine(Transform targetTransform, CanvasGroup cg, bool subtleScale, float startDimAlpha, float targetDimAlpha)
         {
-            const float duration = 0.16f;
+            const float duration = 0.18f;
             float targetScale = subtleScale ? GetSafeModalScale(targetTransform as RectTransform) : 1f;
             float elapsed = 0f;
             cg.alpha = 0f;
             if (subtleScale)
             {
-                float startScale = targetScale * 0.97f;
+                float startScale = targetScale * 0.955f;
                 targetTransform.localScale = new Vector3(startScale, startScale, 1f);
             }
 
@@ -1881,14 +1931,26 @@ namespace TheLastSignal.UI
                 cg.alpha = eased;
                 if (subtleScale)
                 {
-                    float s = Mathf.Lerp(targetScale * 0.97f, targetScale, eased);
+                    float s = Mathf.Lerp(targetScale * 0.955f, targetScale, eased);
                     targetTransform.localScale = new Vector3(s, s, 1f);
+                }
+                if (backdropDimmer != null)
+                {
+                    Color dc = backdropDimmer.color;
+                    dc.a = Mathf.Lerp(startDimAlpha, targetDimAlpha, eased);
+                    backdropDimmer.color = dc;
                 }
                 yield return null;
             }
 
             cg.alpha = 1f;
             targetTransform.localScale = new Vector3(targetScale, targetScale, 1f);
+            if (backdropDimmer != null)
+            {
+                Color dc = backdropDimmer.color;
+                dc.a = targetDimAlpha;
+                backdropDimmer.color = dc;
+            }
             panelFadeCoroutine = null;
         }
 
@@ -2143,6 +2205,7 @@ namespace TheLastSignal.UI
                 }
             }
             spawnedSkinRows.Clear();
+            spawnedSkinCards.Clear();
         }
 
         private static Color GetRoleBadgeColor(string roleKey)
@@ -2156,24 +2219,182 @@ namespace TheLastSignal.UI
             return new Color(0.62f, 0.70f, 0.80f, 1f);
         }
 
+        private Sprite GetPreviewSpriteForRole(string roleKey)
+        {
+            string upper = (roleKey ?? string.Empty).ToUpperInvariant();
+            string cacheKey = upper.Contains("SHADE") ? "SHADE"
+                : (upper.Contains("DRONE") ? "DRONE"
+                : (upper.Contains("LOG") ? "LOGISTICS" : "ENGINEER"));
+
+            if (rolePreviewSpriteCache.TryGetValue(cacheKey, out Sprite cached) && cached != null)
+            {
+                return cached;
+            }
+
+            if (cacheKey == "SHADE")
+            {
+                if (fallbackShadePreviewSprite == null)
+                {
+                    const int size = 64;
+                    fallbackShadePreviewTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                    {
+                        wrapMode = TextureWrapMode.Clamp,
+                        filterMode = FilterMode.Point
+                    };
+                    Vector2 c = new Vector2(size * 0.5f, size * 0.52f);
+                    for (int y = 0; y < size; y++)
+                    {
+                        for (int x = 0; x < size; x++)
+                        {
+                            float dx = (x - c.x) / 18f;
+                            float dy = (y - c.y) / 24f;
+                            float silhouette = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                            float headDx = (x - c.x) / 9.5f;
+                            float headDy = (y - 45f) / 9.5f;
+                            float head = Mathf.Clamp01(1f - Mathf.Sqrt(headDx * headDx + headDy * headDy));
+                            float eyeL = Vector2.Distance(new Vector2(x, y), new Vector2(28f, 45f)) <= 2.1f ? 1f : 0f;
+                            float eyeR = Vector2.Distance(new Vector2(x, y), new Vector2(36f, 45f)) <= 2.1f ? 1f : 0f;
+                            float mask = Mathf.Max(silhouette, head);
+                            if (eyeL > 0.5f || eyeR > 0.5f)
+                            {
+                                fallbackShadePreviewTex.SetPixel(x, y, new Color(1f, 0.25f, 0.35f, 1f));
+                            }
+                            else if (mask > 0.28f)
+                            {
+                                float bodyShade = Mathf.Lerp(0.08f, 0.24f, mask);
+                                fallbackShadePreviewTex.SetPixel(x, y, new Color(bodyShade * 1.4f, bodyShade * 0.6f, bodyShade * 1.8f, Mathf.Clamp01(mask * 1.6f)));
+                            }
+                            else
+                            {
+                                fallbackShadePreviewTex.SetPixel(x, y, Color.clear);
+                            }
+                        }
+                    }
+                    fallbackShadePreviewTex.Apply();
+                    fallbackShadePreviewSprite = Sprite.Create(fallbackShadePreviewTex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+                }
+                rolePreviewSpriteCache[cacheKey] = fallbackShadePreviewSprite;
+                return fallbackShadePreviewSprite;
+            }
+
+            string resourceName = cacheKey switch
+            {
+                "DRONE" => "DroneOperator_Idle_8Dir",
+                "LOGISTICS" => "Logistics_Idle_8Dir",
+                _ => "Engineer_Idle_8Dir"
+            };
+
+            Sprite resolved = null;
+            Sprite[] slices = Resources.LoadAll<Sprite>(resourceName);
+            if (slices != null && slices.Length > 0)
+            {
+                for (int i = 0; i < slices.Length; i++)
+                {
+                    if (slices[i] != null && slices[i].name.EndsWith("_South", StringComparison.OrdinalIgnoreCase))
+                    {
+                        resolved = slices[i];
+                        break;
+                    }
+                }
+                if (resolved == null) resolved = slices[0];
+            }
+            if (resolved == null)
+            {
+                resolved = Resources.Load<Sprite>(resourceName);
+            }
+
+            rolePreviewSpriteCache[cacheKey] = resolved;
+            return resolved;
+        }
+
+        private static void GetSkinVisualStyle(string skinCode, string roleKey, out Color bodyTint, out Color auraColor, out string flavorDesc)
+        {
+            if (string.Equals(skinCode, "SKIN_ENG_CYBER_RIG", StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(1.0f, 0.90f, 0.68f, 1f);
+                auraColor = new Color(1.0f, 0.72f, 0.14f, 0.58f);
+                flavorDesc = L(
+                    "Giáp kỹ sư gia cường mạ vàng công nghiệp với hào quang năng lượng hổ phách.",
+                    "Reinforced industrial cyber-rig plating with an amber reactor aura.");
+                return;
+            }
+            if (string.Equals(skinCode, "SKIN_DRONE_NIGHT_HAWK", StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(0.74f, 0.88f, 1f, 1f);
+                auraColor = new Color(0.16f, 0.78f, 1.0f, 0.58f);
+                flavorDesc = L(
+                    "Bộ đồ trinh sát đêm phủ xanh lam lạnh cùng dải cảm biến quang học.",
+                    "Midnight recon suit with cool cyan telemetry trim and optic aura.");
+                return;
+            }
+            if (string.Equals(skinCode, "SKIN_LOG_BIOHAZARD_MEDIC", StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(0.76f, 1.0f, 0.82f, 1f);
+                auraColor = new Color(0.20f, 0.95f, 0.52f, 0.58f);
+                flavorDesc = L(
+                    "Đồng phục ứng cứu sinh học phản quang xanh ngọc nổi bật trong bóng tối.",
+                    "Bioluminescent emerald hazard response suit built for dark corridors.");
+                return;
+            }
+            if (string.Equals(skinCode, "SKIN_SHADE_VOID_WRAITH", StringComparison.OrdinalIgnoreCase))
+            {
+                bodyTint = new Color(0.86f, 0.42f, 1.0f, 1f);
+                auraColor = new Color(0.64f, 0.18f, 0.95f, 0.65f);
+                flavorDesc = L(
+                    "Thực thể bóng tối biến dị Hư Không với luồng khí tím và ánh mắt đỏ thẫm.",
+                    "Void-warped entity shroud pulsing with violet spectral energy.");
+                return;
+            }
+
+            bodyTint = Color.white;
+            Color roleCol = GetRoleBadgeColor(roleKey);
+            auraColor = new Color(roleCol.r, roleCol.g, roleCol.b, 0.35f);
+            flavorDesc = L("Trang phục chuẩn của phi hành đoàn tàu USS Aethelwulf.", "Standard-issue USS Aethelwulf crew uniform.");
+        }
+
+        private static List<SkinDto> BuildFallbackPreviewCatalog()
+        {
+            return new List<SkinDto>
+            {
+                new SkinDto { skinId = "preview-eng", code = "SKIN_ENG_CYBER_RIG", name = "Cyber Rig Engineer", characterRole = "ENGINEER", price = 49000, owned = false, equipped = false },
+                new SkinDto { skinId = "preview-drone", code = "SKIN_DRONE_NIGHT_HAWK", name = "Night Hawk Pilot", characterRole = "DRONE", price = 49000, owned = false, equipped = false },
+                new SkinDto { skinId = "preview-log", code = "SKIN_LOG_BIOHAZARD_MEDIC", name = "Biohazard Medic", characterRole = "LOGISTICS", price = 39000, owned = false, equipped = false },
+                new SkinDto { skinId = "preview-shade", code = "SKIN_SHADE_VOID_WRAITH", name = "Void Wraith Shade", characterRole = "SHADE", price = 69000, owned = false, equipped = false }
+            };
+        }
+
         private GameObject CreateSkinRow(SkinDto skin)
         {
-            GameObject row = new GameObject($"SkinRow_{skin.code}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            row.transform.SetParent(skinListContainer, false);
+            GameObject card = new GameObject($"SkinCard_{skin.code}", typeof(RectTransform), typeof(Image), typeof(Button));
+            card.transform.SetParent(skinListContainer, false);
 
-            LayoutElement rowLe = row.GetComponent<LayoutElement>();
-            rowLe.minHeight = 56f;
-            rowLe.preferredHeight = 56f;
+            Image bgImg = card.GetComponent<Image>();
+            bgImg.color = skin.equipped
+                ? new Color(0.06f, 0.18f, 0.12f, 0.96f)
+                : new Color(0.032f, 0.040f, 0.058f, 0.92f);
+            bool isSelected = string.Equals(skin.code, selectedStoreSkinCode, StringComparison.OrdinalIgnoreCase);
+            AddOutline(card, GetSkinCardOutlineColor(skin.owned, skin.equipped, isSelected),
+                isSelected ? 2f : (skin.equipped ? 1.5f : 1f));
+            Outline outline = card.GetComponent<Outline>();
 
-            row.GetComponent<Image>().color = skin.equipped
-                ? new Color(0.08f, 0.22f, 0.15f, 0.94f)
-                : new Color(0.032f, 0.038f, 0.055f, 0.90f);
-            AddOutline(row, skin.equipped
-                ? new Color(0.25f, 0.88f, 0.50f, 0.72f)
-                : (skin.owned ? new Color(0.32f, 0.68f, 0.86f, 0.48f) : new Color(0.30f, 0.36f, 0.44f, 0.38f)), 1f);
+            Button cardBtn = card.GetComponent<Button>();
+            cardBtn.targetGraphic = bgImg;
+            cardBtn.onClick.AddListener(() => SelectStoreSkin(skin));
 
-            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(10, 12, 6, 6);
+            // Top role accent bar
+            GameObject topBar = new GameObject("TopRoleAccent", typeof(RectTransform), typeof(Image));
+            topBar.transform.SetParent(card.transform, false);
+            RectTransform tbRt = topBar.GetComponent<RectTransform>();
+            tbRt.anchorMin = new Vector2(0f, 1f);
+            tbRt.anchorMax = new Vector2(1f, 1f);
+            tbRt.pivot = new Vector2(0.5f, 1f);
+            tbRt.sizeDelta = new Vector2(0f, 3f);
+            Image tbImg = topBar.GetComponent<Image>();
+            tbImg.color = GetRoleBadgeColor(skin.characterRole);
+            tbImg.raycastTarget = false;
+
+            HorizontalLayoutGroup layout = card.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(10, 10, 10, 8);
             layout.spacing = 10f;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -2181,46 +2402,195 @@ namespace TheLastSignal.UI
             layout.childForceExpandHeight = false;
             layout.childAlignment = TextAnchor.MiddleLeft;
 
-            GameObject swatch = new GameObject("RoleSwatch", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            swatch.transform.SetParent(row.transform, false);
-            LayoutElement swLe = swatch.GetComponent<LayoutElement>();
-            swLe.minWidth = 5f;
-            swLe.preferredWidth = 5f;
-            swLe.minHeight = 36f;
-            swLe.preferredHeight = 36f;
-            swatch.GetComponent<Image>().color = GetRoleBadgeColor(skin.characterRole);
+            GetSkinVisualStyle(skin.code, skin.characterRole, out Color bodyTint, out Color auraColor, out _);
 
-            string roleLabel = GameLocalization.LocalizeRoleKey(skin.characterRole);
-            TextMeshProUGUI nameLbl = CreateLabel(row.transform, $"{skin.name}  •  {roleLabel}", 0f,
-                Color.white, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            // Framed sprite preview thumbnail
+            GameObject thumbBox = new GameObject("ThumbFrame", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            thumbBox.transform.SetParent(card.transform, false);
+            LayoutElement tbLe = thumbBox.GetComponent<LayoutElement>();
+            tbLe.minWidth = 60f;
+            tbLe.preferredWidth = 60f;
+            tbLe.minHeight = 68f;
+            tbLe.preferredHeight = 68f;
+            thumbBox.GetComponent<Image>().color = new Color(0.020f, 0.025f, 0.038f, 0.96f);
+            AddOutline(thumbBox, new Color(auraColor.r, auraColor.g, auraColor.b, 0.45f), 1f);
+
+            GameObject spriteGo = new GameObject("ThumbSprite", typeof(RectTransform), typeof(Image));
+            spriteGo.transform.SetParent(thumbBox.transform, false);
+            RectTransform spRt = spriteGo.GetComponent<RectTransform>();
+            spRt.anchorMin = new Vector2(0.08f, 0.08f);
+            spRt.anchorMax = new Vector2(0.92f, 0.92f);
+            spRt.offsetMin = Vector2.zero;
+            spRt.offsetMax = Vector2.zero;
+            Image spImg = spriteGo.GetComponent<Image>();
+            spImg.sprite = GetPreviewSpriteForRole(skin.characterRole);
+            spImg.color = bodyTint;
+            spImg.preserveAspect = true;
+            spImg.raycastTarget = false;
+
+            // Info stack (Name, Role, Price/Status pill)
+            GameObject infoCol = CreateVerticalBlock("CardInfo", card.transform, 3f);
+            SetFlexibleWidth(infoCol, 1f);
+
+            TextMeshProUGUI nameLbl = CreateLabel(infoCol.transform, skin.name, 0f,
+                Color.white, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             nameLbl.textWrappingMode = TextWrappingModes.NoWrap;
             nameLbl.overflowMode = TextOverflowModes.Ellipsis;
-            SetFlexibleWidth(nameLbl.gameObject, 1f);
 
-            string priceStr = skin.owned ? L("ĐÃ SỞ HỮU", "OWNED") : L($"{skin.price:N0} đ", $"{skin.price:N0} VND");
-            Color priceColor = skin.owned ? new Color(0.56f, 0.82f, 0.68f, 1f) : new Color(0.98f, 0.78f, 0.28f, 1f);
-            CreateLabel(row.transform, priceStr, 96f, priceColor,
-                12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
+            string roleLabel = GameLocalization.LocalizeRoleKey(skin.characterRole);
+            TextMeshProUGUI roleLbl = CreateLabel(infoCol.transform, roleLabel.ToUpperInvariant(), 0f,
+                GetRoleBadgeColor(skin.characterRole), 10.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 16f);
+            roleLbl.textWrappingMode = TextWrappingModes.NoWrap;
 
+            string statusText;
+            Color statusCol;
             if (skin.equipped)
             {
-                CreateLabel(row.transform, L("ĐANG TRANG BỊ", "EQUIPPED"), 110f, new Color(0.28f, 0.92f, 0.56f, 1f),
-                    12f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 24f);
+                statusText = L("● ĐANG MẶC", "● EQUIPPED");
+                statusCol = new Color(0.28f, 0.94f, 0.56f, 1f);
             }
             else if (skin.owned)
             {
-                string skinId = skin.skinId;
-                Button equipBtn = CreateStyledButton(row.transform, L("TRANG BỊ", "EQUIP"), new Color(0.14f, 0.38f, 0.56f, 1f), 110f, 34f, 12f);
-                equipBtn.onClick.AddListener(() => OnEquipSkinClicked(skinId));
+                statusText = L("✓ ĐÃ SỞ HỮU", "✓ OWNED");
+                statusCol = new Color(0.38f, 0.82f, 0.98f, 1f);
             }
             else
             {
-                string skinId = skin.skinId;
-                Button buyBtn = CreateStyledButton(row.transform, L("MUA NGAY", "PURCHASE"), new Color(0.58f, 0.09f, 0.11f, 1f), 110f, 34f, 12f);
-                buyBtn.onClick.AddListener(() => OnBuySkinClicked(skinId));
+                statusText = L($"{skin.price:N0} đ", $"{skin.price:N0} VND");
+                statusCol = new Color(0.98f, 0.78f, 0.28f, 1f);
             }
 
-            return row;
+            CreateLabel(infoCol.transform, statusText, 0f, statusCol,
+                12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+
+            spawnedSkinCards.Add((skin, bgImg, outline));
+            return card;
+        }
+
+        private static Color GetSkinCardOutlineColor(bool owned, bool equipped, bool selected)
+        {
+            if (selected) return new Color(0.96f, 0.34f, 0.38f, 0.96f);
+            if (equipped) return new Color(0.25f, 0.88f, 0.50f, 0.72f);
+            if (owned) return new Color(0.32f, 0.68f, 0.86f, 0.52f);
+            return new Color(0.30f, 0.36f, 0.44f, 0.40f);
+        }
+
+        private void SelectStoreSkin(SkinDto skin)
+        {
+            if (skin == null) return;
+            selectedStoreSkinCode = skin.code;
+            for (int i = 0; i < spawnedSkinCards.Count; i++)
+            {
+                var entry = spawnedSkinCards[i];
+                bool isSel = string.Equals(entry.skin.code, selectedStoreSkinCode, StringComparison.OrdinalIgnoreCase);
+                if (entry.outline != null)
+                {
+                    entry.outline.effectColor = GetSkinCardOutlineColor(entry.skin.owned, entry.skin.equipped, isSel);
+                    float thickness = isSel ? 2f : (entry.skin.equipped ? 1.5f : 1f);
+                    entry.outline.effectDistance = new Vector2(thickness, thickness);
+                }
+                if (entry.bg != null)
+                {
+                    entry.bg.color = entry.skin.equipped
+                        ? new Color(0.06f, 0.18f, 0.12f, 0.96f)
+                        : (isSel ? new Color(0.055f, 0.065f, 0.095f, 0.96f) : new Color(0.032f, 0.040f, 0.058f, 0.92f));
+                }
+            }
+            RefreshStorePreviewStage(skin);
+        }
+
+        private void RefreshStorePreviewStage(SkinDto skin)
+        {
+            if (storePreviewNameText == null) return;
+
+            if (skin == null)
+            {
+                storePreviewNameText.text = L("CHỌN TRANG PHỤC", "SELECT AN OUTFIT");
+                if (storePreviewRoleText != null) storePreviewRoleText.text = string.Empty;
+                if (storePreviewDescText != null) storePreviewDescText.text = L("Nhấn vào một thẻ bên trái để xem chi tiết.", "Click any outfit card on the left to inspect.");
+                if (storePreviewPriceText != null) storePreviewPriceText.text = string.Empty;
+                if (storePreviewSpriteImage != null) storePreviewSpriteImage.enabled = false;
+                if (storePreviewAuraImage != null) storePreviewAuraImage.enabled = false;
+                if (storePreviewActionBtn != null) storePreviewActionBtn.gameObject.SetActive(false);
+                return;
+            }
+
+            GetSkinVisualStyle(skin.code, skin.characterRole, out Color bodyTint, out Color auraColor, out string flavorDesc);
+            if (storePreviewSpriteImage != null)
+            {
+                storePreviewSpriteImage.enabled = true;
+                storePreviewSpriteImage.sprite = GetPreviewSpriteForRole(skin.characterRole);
+                storePreviewSpriteImage.color = bodyTint;
+            }
+            if (storePreviewAuraImage != null)
+            {
+                storePreviewAuraImage.enabled = true;
+                storePreviewAuraImage.color = auraColor;
+            }
+
+            Color roleCol = GetRoleBadgeColor(skin.characterRole);
+            if (storePreviewRoleText != null)
+            {
+                storePreviewRoleText.text = GameLocalization.LocalizeRoleKey(skin.characterRole).ToUpperInvariant();
+                storePreviewRoleText.color = roleCol;
+            }
+            storePreviewNameText.text = skin.name;
+            if (storePreviewDescText != null) storePreviewDescText.text = flavorDesc;
+
+            if (storePreviewPriceText != null)
+            {
+                if (skin.equipped)
+                {
+                    storePreviewPriceText.text = L("TRẠNG THÁI: ĐANG TRANG BỊ", "STATUS: EQUIPPED");
+                    storePreviewPriceText.color = new Color(0.28f, 0.94f, 0.56f, 1f);
+                }
+                else if (skin.owned)
+                {
+                    storePreviewPriceText.text = L("TRẠNG THÁI: ĐÃ SỞ HỮU", "STATUS: OWNED");
+                    storePreviewPriceText.color = new Color(0.38f, 0.82f, 0.98f, 1f);
+                }
+                else
+                {
+                    storePreviewPriceText.text = L($"GIÁ: {skin.price:N0} VNĐ", $"PRICE: {skin.price:N0} VND");
+                    storePreviewPriceText.color = new Color(0.98f, 0.78f, 0.28f, 1f);
+                }
+            }
+
+            if (storePreviewActionBtn != null && storePreviewActionText != null && storePreviewActionBg != null)
+            {
+                storePreviewActionBtn.gameObject.SetActive(true);
+                storePreviewActionBtn.onClick.RemoveAllListeners();
+
+                if (!AuthSession.IsLoggedIn)
+                {
+                    storePreviewActionBtn.interactable = true;
+                    storePreviewActionText.text = L("ĐĂNG NHẬP ĐỂ MỞ KHÓA", "SIGN IN TO UNLOCK");
+                    ApplyButtonTint(storePreviewActionBtn, storePreviewActionBg, new Color(0.24f, 0.28f, 0.38f, 1f));
+                    storePreviewActionBtn.onClick.AddListener(() => ShowAuthView(MenuScreenView.Store));
+                }
+                else if (skin.equipped)
+                {
+                    storePreviewActionBtn.interactable = false;
+                    storePreviewActionText.text = L("ĐANG SỬ DỤNG", "CURRENTLY EQUIPPED");
+                    ApplyButtonTint(storePreviewActionBtn, storePreviewActionBg, new Color(0.10f, 0.30f, 0.20f, 1f));
+                }
+                else if (skin.owned)
+                {
+                    string skinId = skin.skinId;
+                    storePreviewActionBtn.interactable = true;
+                    storePreviewActionText.text = L("TRANG BỊ NGAY", "EQUIP OUTFIT");
+                    ApplyButtonTint(storePreviewActionBtn, storePreviewActionBg, new Color(0.14f, 0.42f, 0.62f, 1f));
+                    storePreviewActionBtn.onClick.AddListener(() => OnEquipSkinClicked(skinId));
+                }
+                else
+                {
+                    string skinId = skin.skinId;
+                    storePreviewActionBtn.interactable = true;
+                    storePreviewActionText.text = L("MUA NGAY", "PURCHASE NOW");
+                    ApplyButtonTint(storePreviewActionBtn, storePreviewActionBg, new Color(0.62f, 0.12f, 0.14f, 1f));
+                    storePreviewActionBtn.onClick.AddListener(() => OnBuySkinClicked(skinId));
+                }
+            }
         }
 
         private async void OnBuySkinClicked(string skinId)
@@ -2252,18 +2622,12 @@ namespace TheLastSignal.UI
         private void ShowStorePlaceholderRow(string text)
         {
             ClearSpawnedSkinRows();
-            if (skinListContainer == null) return;
-            GameObject ph = new GameObject("StorePlaceholder", typeof(RectTransform), typeof(LayoutElement));
-            ph.transform.SetParent(skinListContainer, false);
-            ph.GetComponent<LayoutElement>().minHeight = 96f;
-            ph.GetComponent<LayoutElement>().preferredHeight = 96f;
-            VerticalLayoutGroup vg = ph.AddComponent<VerticalLayoutGroup>();
-            vg.childAlignment = TextAnchor.MiddleCenter;
-            vg.childControlWidth = true;
-            vg.childControlHeight = true;
-            CreateLabel(ph.transform, text, 0f, new Color(0.64f, 0.71f, 0.79f, 0.92f),
-                14f, FontStyles.Italic, TextAlignmentOptions.Center, 32f);
-            spawnedSkinRows.Add(ph);
+            if (storeEmptyStateText != null)
+            {
+                storeEmptyStateText.text = text ?? string.Empty;
+                storeEmptyStateText.gameObject.SetActive(!string.IsNullOrEmpty(text));
+            }
+            RefreshStorePreviewStage(null);
         }
 
         private void SetStoreFilter(string roleKey)
@@ -2292,13 +2656,23 @@ namespace TheLastSignal.UI
         {
             ClearSpawnedSkinRows();
             if (skinListContainer == null) return;
+            if (storeEmptyStateText != null) storeEmptyStateText.gameObject.SetActive(false);
+
             List<SkinDto> catalog = storeManager != null ? storeManager.Catalog : null;
+            if ((catalog == null || catalog.Count == 0) && !AuthSession.IsLoggedIn)
+            {
+                catalog = BuildFallbackPreviewCatalog();
+            }
+
             if (catalog == null || catalog.Count == 0)
             {
                 ShowStorePlaceholderRow(L("Hiện chưa có trang phục khả dụng.", "No outfits available yet."));
                 return;
             }
 
+            SkinDto matchedSelected = null;
+            SkinDto firstEquipped = null;
+            SkinDto firstVisible = null;
             int shown = 0;
             for (int i = 0; i < catalog.Count; i++)
             {
@@ -2311,6 +2685,13 @@ namespace TheLastSignal.UI
                         continue;
                     }
                 }
+                if (firstVisible == null) firstVisible = skin;
+                if (firstEquipped == null && skin.equipped) firstEquipped = skin;
+                if (matchedSelected == null && !string.IsNullOrEmpty(selectedStoreSkinCode) &&
+                    string.Equals(skin.code, selectedStoreSkinCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedSelected = skin;
+                }
                 spawnedSkinRows.Add(CreateSkinRow(skin));
                 shown++;
             }
@@ -2318,7 +2699,10 @@ namespace TheLastSignal.UI
             if (shown == 0)
             {
                 ShowStorePlaceholderRow(L("Không có trang phục nào thuộc vai trò này.", "No outfits found for this role."));
+                return;
             }
+
+            SelectStoreSkin(matchedSelected ?? firstEquipped ?? firstVisible);
         }
 
         private void HandleStoreCatalogUpdated(List<SkinDto> catalog)
@@ -2794,26 +3178,9 @@ namespace TheLastSignal.UI
                 new Color(0.56f, 0.34f, 0.08f, 1f), 0f, 40f, 14.5f);
             quickMatchButton.onClick.AddListener(OnQuickMatchClicked);
 
-            // Hàng tiện ích: Cửa hàng trang phục + Báo lỗi nằm cạnh nhau gọn gàng
-            GameObject utilityRow = new GameObject("OnlineUtilityRow", typeof(RectTransform), typeof(LayoutElement));
-            utilityRow.transform.SetParent(onlineCard.transform, false);
-            LayoutElement utilLe = utilityRow.GetComponent<LayoutElement>();
-            utilLe.minHeight = 38f;
-            utilLe.preferredHeight = 38f;
-
-            HorizontalLayoutGroup utilLayout = utilityRow.AddComponent<HorizontalLayoutGroup>();
-            utilLayout.spacing = 10f;
-            utilLayout.childControlWidth = true;
-            utilLayout.childControlHeight = true;
-            utilLayout.childForceExpandWidth = true;
-            utilLayout.childForceExpandHeight = false;
-
-            Button openStoreButton = CreateStyledButton(utilityRow.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"),
-                new Color(0.28f, 0.16f, 0.38f, 1f), 0f, 38f, 13.5f);
-            openStoreButton.onClick.AddListener(ShowStoreView);
-
-            Button reportBugButton = CreateStyledButton(utilityRow.transform, L("BÁO LỖI / PHẢN HỒI", "REPORT BUG"),
-                new Color(0.24f, 0.18f, 0.12f, 1f), 0f, 38f, 13.5f);
+            // Tiện ích báo lỗi nhanh
+            Button reportBugButton = CreateStyledButton(onlineCard.transform, L("BÁO LỖI / PHẢN HỒI", "REPORT BUG / FEEDBACK"),
+                new Color(0.24f, 0.18f, 0.12f, 1f), 0f, 36f, 13.5f);
             reportBugButton.onClick.AddListener(() =>
             {
                 string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
@@ -3095,7 +3462,7 @@ namespace TheLastSignal.UI
             sparkFlickerImg.color = new Color(0.98f, 0.55f, 0.22f, 0.03f);
             sparkFlickerImg.raycastTarget = false;
 
-            const int moteCount = 16;
+            const int moteCount = 24;
             RectTransform[] moteRects = new RectTransform[moteCount];
             Image[] moteImgs = new Image[moteCount];
             float[] moteAlphas = new float[moteCount];
@@ -3351,11 +3718,13 @@ namespace TheLastSignal.UI
             authLoginTabBtn = CreateStyledButton(tabRow.transform, L("ĐĂNG NHẬP", "SIGN IN"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 36f, 13.5f);
             authLoginTabBg = authLoginTabBtn.GetComponent<Image>();
+            authLoginTabUnderline = CreateAuthTabUnderline(authLoginTabBtn.transform, "LoginUnderline");
             authLoginTabBtn.onClick.AddListener(() => SetAuthMode(false));
 
             authRegisterTabBtn = CreateStyledButton(tabRow.transform, L("ĐĂNG KÝ", "REGISTER"),
                 new Color(0.06f, 0.08f, 0.13f, 1f), 0f, 36f, 13.5f);
             authRegisterTabBg = authRegisterTabBtn.GetComponent<Image>();
+            authRegisterTabUnderline = CreateAuthTabUnderline(authRegisterTabBtn.transform, "RegisterUnderline");
             authRegisterTabBtn.onClick.AddListener(() => SetAuthMode(true));
 
             GameObject formCard = CreateSubCard("AuthFormCard", authPanel.transform,
@@ -3419,6 +3788,10 @@ namespace TheLastSignal.UI
                 new Color(0.14f, 0.36f, 0.28f, 1f), 0f, 40f, 14f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
             guestButton.onClick.AddListener(OnPlayAsGuestClicked);
 
+            CreateLabel(authPanel.transform,
+                L("Không cần đăng ký • Tạo tài khoản tạm tự động để vào game ngay", "No sign-up needed • Auto-creates temporary session to play instantly"),
+                0f, textMuted, 11.5f, FontStyles.Italic, TextAlignmentOptions.Center, 18f);
+
             offlineSoloButton = CreateStyledButton(authPanel.transform, L("CHƠI ĐƠN NGOẠI TUYẾN →", "PLAY SOLO OFFLINE →"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 36f, 13f, MainMenuBackdropAudio.MenuSfxKind.Standard);
             offlineSoloButton.onClick.AddListener(OnOfflineSoloEntryClicked);
@@ -3427,17 +3800,32 @@ namespace TheLastSignal.UI
             authPanel.SetActive(false);
         }
 
-        /// <summary>WF-01 F-04: skin catalog - dark horror styled outfit store modal.</summary>
+        private static Image CreateAuthTabUnderline(Transform parent, string name)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.08f, 0f);
+            rt.anchorMax = new Vector2(0.92f, 0f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.sizeDelta = new Vector2(0f, 3f);
+            Image img = go.GetComponent<Image>();
+            img.color = new Color(0.96f, 0.26f, 0.28f, 0f);
+            img.raycastTarget = false;
+            return img;
+        }
+
+        /// <summary>WF-01 F-04: skin catalog - dark horror 2-column armory with live preview stage.</summary>
         private void BuildStorePanel(Color cardSurface, Color subCardSurface, Color borderAlert, Color borderSubtle, Color accentHeader, Color textPrimary, Color textMuted)
         {
-            storePanel = CreateModalCard("StorePanel", transform, 700f, cardSurface, borderAlert);
-            ConfigureVerticalGroup(storePanel, new RectOffset(24, 24, 20, 18), 9f);
+            storePanel = CreateModalCard("StorePanel", transform, 960f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(storePanel, new RectOffset(24, 24, 20, 18), 10f);
 
             GameObject storeHdr = CreateVerticalBlock("StoreHeader", storePanel.transform, 3f);
             CreateLabel(storeHdr.transform, L("USS AETHELWULF  •  KHO TRANG BỊ PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW ARMORY"), 0f,
                 accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateLabel(storeHdr.transform, L("CỬA HÀNG TRANG PHỤC", "OUTFIT STORE"), 0f,
-                textPrimary, 23f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            CreateLabel(storeHdr.transform, L("KHO TRANG PHỤC", "OUTFIT STORE"), 0f,
+                textPrimary, 24f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
 
             // Filter theo vai trò
             GameObject filterRow = new GameObject("StoreFilterRow", typeof(RectTransform), typeof(LayoutElement));
@@ -3484,13 +3872,24 @@ namespace TheLastSignal.UI
             storeStatusText.textWrappingMode = TextWrappingModes.Normal;
             storeStatusText.gameObject.SetActive(false);
 
+            // Two-column Armory layout: Grid Cards (Left) + Live Preview Stage (Right)
+            GameObject storeBody = new GameObject("StoreBody", typeof(RectTransform), typeof(LayoutElement));
+            storeBody.transform.SetParent(storePanel.transform, false);
+            LayoutElement bodyLe = storeBody.GetComponent<LayoutElement>();
+            bodyLe.minHeight = 400f;
+            bodyLe.preferredHeight = 400f;
+            HorizontalLayoutGroup bodyLayout = storeBody.AddComponent<HorizontalLayoutGroup>();
+            bodyLayout.spacing = 14f;
+            bodyLayout.childControlWidth = true;
+            bodyLayout.childControlHeight = true;
+            bodyLayout.childForceExpandWidth = false;
+            bodyLayout.childForceExpandHeight = true;
+
             GameObject scrollGo = new GameObject("SkinScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
-            scrollGo.transform.SetParent(storePanel.transform, false);
+            scrollGo.transform.SetParent(storeBody.transform, false);
             scrollGo.GetComponent<Image>().color = subCardSurface;
             AddOutline(scrollGo, borderSubtle, 1f);
-            LayoutElement scrollLe = scrollGo.GetComponent<LayoutElement>();
-            scrollLe.minHeight = 360f;
-            scrollLe.preferredHeight = 360f;
+            SetFlexibleWidth(scrollGo, 1f);
 
             GameObject viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
             viewportGo.transform.SetParent(scrollGo.transform, false);
@@ -3500,7 +3899,7 @@ namespace TheLastSignal.UI
             viewportRect.offsetMin = Vector2.zero;
             viewportRect.offsetMax = Vector2.zero;
 
-            GameObject contentGo = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            GameObject contentGo = new GameObject("Content", typeof(RectTransform), typeof(GridLayoutGroup), typeof(ContentSizeFitter));
             contentGo.transform.SetParent(viewportGo.transform, false);
             RectTransform contentRect = contentGo.GetComponent<RectTransform>();
             contentRect.anchorMin = new Vector2(0f, 1f);
@@ -3509,13 +3908,15 @@ namespace TheLastSignal.UI
             contentRect.anchoredPosition = Vector2.zero;
             contentRect.sizeDelta = Vector2.zero;
 
-            VerticalLayoutGroup contentLayout = contentGo.GetComponent<VerticalLayoutGroup>();
-            contentLayout.padding = new RectOffset(8, 8, 8, 8);
-            contentLayout.spacing = 8f;
-            contentLayout.childControlWidth = true;
-            contentLayout.childControlHeight = true;
-            contentLayout.childForceExpandWidth = true;
-            contentLayout.childForceExpandHeight = false;
+            GridLayoutGroup contentGrid = contentGo.GetComponent<GridLayoutGroup>();
+            contentGrid.padding = new RectOffset(10, 10, 10, 10);
+            contentGrid.spacing = new Vector2(10f, 10f);
+            contentGrid.cellSize = new Vector2(262f, 108f);
+            contentGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            contentGrid.constraintCount = 2;
+            contentGrid.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            contentGrid.startAxis = GridLayoutGroup.Axis.Horizontal;
+            contentGrid.childAlignment = TextAnchor.UpperLeft;
 
             ContentSizeFitter contentFitter = contentGo.GetComponent<ContentSizeFitter>();
             contentFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -3529,9 +3930,92 @@ namespace TheLastSignal.UI
 
             skinListContainer = contentGo.transform;
 
-            Button storeBackBtn = CreateStyledButton(storePanel.transform, L("← QUAY LẠI PHÒNG CHỜ (ESC)", "← BACK TO ONLINE MENU (ESC)"),
+            // Empty / Loading centered overlay inside SkinScrollView (avoids disturbing GridLayoutGroup)
+            storeEmptyStateText = CreateLabel(scrollGo.transform, string.Empty, 0f,
+                textMuted, 13.5f, FontStyles.Italic, TextAlignmentOptions.Center, 60f);
+            RectTransform emptyRt = storeEmptyStateText.GetComponent<RectTransform>();
+            emptyRt.anchorMin = new Vector2(0.08f, 0.25f);
+            emptyRt.anchorMax = new Vector2(0.92f, 0.75f);
+            emptyRt.offsetMin = Vector2.zero;
+            emptyRt.offsetMax = Vector2.zero;
+            storeEmptyStateText.textWrappingMode = TextWrappingModes.Normal;
+            storeEmptyStateText.gameObject.SetActive(false);
+
+            // Right Column: Live Character Spotlight Preview Stage
+            GameObject previewCard = CreateSubCard("StorePreviewStage", storeBody.transform,
+                subCardSurface, new Color(0.86f, 0.26f, 0.28f, 0.45f), new RectOffset(16, 16, 14, 14), 8f);
+            LayoutElement prevLe = previewCard.GetComponent<LayoutElement>() ?? previewCard.AddComponent<LayoutElement>();
+            prevLe.minWidth = 330f;
+            prevLe.preferredWidth = 330f;
+
+            CreateLabel(previewCard.transform, L("XEM TRƯỚC TRANG BỊ", "OUTFIT SPOTLIGHT"), 0f,
+                accentHeader, 11f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+
+            GameObject stageBox = new GameObject("SpotlightStageBox", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            stageBox.transform.SetParent(previewCard.transform, false);
+            LayoutElement sbLe = stageBox.GetComponent<LayoutElement>();
+            sbLe.minHeight = 172f;
+            sbLe.preferredHeight = 172f;
+            stageBox.GetComponent<Image>().color = new Color(0.016f, 0.020f, 0.032f, 0.98f);
+            AddOutline(stageBox, borderSubtle, 1f);
+
+            GameObject auraGo = new GameObject("PreviewAura", typeof(RectTransform), typeof(Image));
+            auraGo.transform.SetParent(stageBox.transform, false);
+            RectTransform auraRt = auraGo.GetComponent<RectTransform>();
+            auraRt.anchorMin = new Vector2(0.15f, 0.05f);
+            auraRt.anchorMax = new Vector2(0.85f, 0.95f);
+            auraRt.offsetMin = Vector2.zero;
+            auraRt.offsetMax = Vector2.zero;
+            storePreviewAuraImage = auraGo.GetComponent<Image>();
+            storePreviewAuraImage.sprite = CreateCorridorGlowSprite();
+            storePreviewAuraImage.color = new Color(0.32f, 0.74f, 0.92f, 0.45f);
+            storePreviewAuraImage.raycastTarget = false;
+
+            GameObject pedGo = new GameObject("SpotlightPedestal", typeof(RectTransform), typeof(Image));
+            pedGo.transform.SetParent(stageBox.transform, false);
+            RectTransform pedRt = pedGo.GetComponent<RectTransform>();
+            pedRt.anchorMin = new Vector2(0.22f, 0.08f);
+            pedRt.anchorMax = new Vector2(0.78f, 0.14f);
+            pedRt.offsetMin = Vector2.zero;
+            pedRt.offsetMax = Vector2.zero;
+            Image pedImg = pedGo.GetComponent<Image>();
+            pedImg.color = new Color(0.38f, 0.70f, 0.88f, 0.28f);
+            pedImg.raycastTarget = false;
+
+            GameObject charGo = new GameObject("PreviewCharacterSprite", typeof(RectTransform), typeof(Image));
+            charGo.transform.SetParent(stageBox.transform, false);
+            RectTransform chRt = charGo.GetComponent<RectTransform>();
+            chRt.anchorMin = new Vector2(0.5f, 0.52f);
+            chRt.anchorMax = new Vector2(0.5f, 0.52f);
+            chRt.pivot = new Vector2(0.5f, 0.5f);
+            chRt.sizeDelta = new Vector2(128f, 128f);
+            storePreviewSpriteImage = charGo.GetComponent<Image>();
+            storePreviewSpriteImage.preserveAspect = true;
+            storePreviewSpriteImage.raycastTarget = false;
+
+            storePreviewRoleText = CreateLabel(previewCard.transform, string.Empty, 0f,
+                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            storePreviewNameText = CreateLabel(previewCard.transform, L("CHỌN TRANG PHỤC", "SELECT OUTFIT"), 0f,
+                textPrimary, 17.5f, FontStyles.Bold, TextAlignmentOptions.Center, 24f);
+            storePreviewNameText.textWrappingMode = TextWrappingModes.NoWrap;
+            storePreviewNameText.overflowMode = TextOverflowModes.Ellipsis;
+
+            storePreviewDescText = CreateLabel(previewCard.transform, string.Empty, 0f,
+                textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.Center, 42f);
+            storePreviewDescText.textWrappingMode = TextWrappingModes.Normal;
+
+            storePreviewPriceText = CreateLabel(previewCard.transform, string.Empty, 0f,
+                new Color(0.98f, 0.78f, 0.28f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.Center, 20f);
+
+            storePreviewActionBtn = CreateStyledButton(previewCard.transform, L("CHỌN TRANG PHỤC", "SELECT OUTFIT"),
+                new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 40f, 13.5f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            storePreviewActionBg = storePreviewActionBtn.GetComponent<Image>();
+            storePreviewActionText = storePreviewActionBtn.GetComponentInChildren<TextMeshProUGUI>();
+            storePreviewActionBtn.gameObject.SetActive(false);
+
+            Button storeBackBtn = CreateStyledButton(storePanel.transform, L("← QUAY LẠI MENU CHÍNH (ESC)", "← BACK TO MAIN MENU (ESC)"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 38f, 14f, MainMenuBackdropAudio.MenuSfxKind.AlertCancel);
-            storeBackBtn.onClick.AddListener(ShowOnlineMenuView);
+            storeBackBtn.onClick.AddListener(ShowMainMenuView);
 
             storePanel.SetActive(false);
         }
@@ -3707,6 +4191,30 @@ namespace TheLastSignal.UI
                 out _);
             btnOnline.onClick.AddListener(ShowOnlineMenuView);
 
+            Button btnStore = CreateHorrorMenuButton(
+                column.transform,
+                null,
+                L("KHO TRANG PHỤC", "OUTFIT STORE"),
+                L("Tùy biến trang phục phi hành đoàn & The Shade", "Customize crew & The Shade outfits"),
+                rightTag: L("[ TRANG BỊ ]", "[ ARMORY ]"),
+                plateIdle: new Color(0.030f, 0.034f, 0.052f, 0.72f),
+                plateSelected: primaryPlateSel,
+                plateHover: primaryPlateHov,
+                barIdle: new Color(0.56f, 0.44f, 0.92f, 0.82f),
+                barSelected: crimsonGlow,
+                barHover: hoverCyanBar,
+                borderIdle: primaryBorderIdle,
+                borderSelected: primaryBorderSel,
+                borderHover: primaryBorderHov,
+                titleIdle: new Color(0.90f, 0.93f, 0.98f, 0.96f),
+                titleActive: Color.white,
+                subIdle: new Color(0.74f, 0.80f, 0.89f, 0.92f),
+                subActive: new Color(0.95f, 0.92f, 0.96f, 1f),
+                secondaryRow: false,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy,
+                out _);
+            btnStore.onClick.AddListener(ShowStoreView);
+
             // System category tag separating Primary missions from System rows
             GameObject tierRule = new GameObject("SystemSectionRow", typeof(RectTransform), typeof(LayoutElement));
             tierRule.transform.SetParent(column.transform, false);
@@ -3791,8 +4299,51 @@ namespace TheLastSignal.UI
                 out _);
             btnSettings.onClick.AddListener(ShowSettingsView);
 
+            GameObject bottomSystemRow = new GameObject("BottomSystemRow", typeof(RectTransform), typeof(LayoutElement));
+            bottomSystemRow.transform.SetParent(secondaryStack.transform, false);
+            LayoutElement bsrLe = bottomSystemRow.GetComponent<LayoutElement>();
+            bsrLe.minHeight = 50f;
+            bsrLe.preferredHeight = 50f;
+            HorizontalLayoutGroup bsrLayout = bottomSystemRow.AddComponent<HorizontalLayoutGroup>();
+            bsrLayout.spacing = 10f;
+            bsrLayout.childControlWidth = true;
+            bsrLayout.childControlHeight = true;
+            bsrLayout.childForceExpandWidth = true;
+            bsrLayout.childForceExpandHeight = false;
+
+            Button btnBugReport = CreateHorrorMenuButton(
+                bottomSystemRow.transform,
+                null,
+                L("BÁO LỖI / PHẢN HỒI", "REPORT BUG"),
+                null,
+                rightTag: null,
+                plateIdle: new Color(0.036f, 0.032f, 0.022f, 0.50f),
+                plateSelected: new Color(0.092f, 0.064f, 0.024f, 0.80f),
+                plateHover: new Color(0.065f, 0.055f, 0.036f, 0.74f),
+                barIdle: new Color(0.86f, 0.64f, 0.24f, 0.58f),
+                barSelected: new Color(0.98f, 0.76f, 0.30f, 1f),
+                barHover: new Color(0.94f, 0.74f, 0.36f, 0.90f),
+                borderIdle: new Color(0.56f, 0.44f, 0.24f, 0.22f),
+                borderSelected: new Color(0.96f, 0.72f, 0.26f, 0.72f),
+                borderHover: new Color(0.88f, 0.68f, 0.32f, 0.50f),
+                titleIdle: new Color(0.88f, 0.82f, 0.68f, 0.95f),
+                titleActive: new Color(1.0f, 0.96f, 0.86f, 1f),
+                subIdle: steelMuted,
+                subActive: boneWhite,
+                secondaryRow: true,
+                clickKind: MainMenuBackdropAudio.MenuSfxKind.Standard,
+                out _);
+            SetFlexibleWidth(btnBugReport.gameObject, 1f);
+            btnBugReport.onClick.AddListener(() =>
+            {
+                string url = roomManager != null && !string.IsNullOrWhiteSpace(roomManager.BackendUrl)
+                    ? roomManager.BackendUrl
+                    : RoomManager.DefaultOnlineBackendUrl;
+                BugReportUI.Open(url);
+            });
+
             Button btnQuit = CreateHorrorMenuButton(
-                secondaryStack.transform,
+                bottomSystemRow.transform,
                 null,
                 L("THOÁT TRÒ CHƠI", "QUIT GAME"),
                 null,
@@ -3813,10 +4364,12 @@ namespace TheLastSignal.UI
                 secondaryRow: true,
                 clickKind: MainMenuBackdropAudio.MenuSfxKind.AlertCancel,
                 out _);
+            SetFlexibleWidth(btnQuit.gameObject, 1f);
             btnQuit.onClick.AddListener(ShowQuitConfirmView);
 
             mainMenuNavButtons.Add(btnSolo);
             mainMenuNavButtons.Add(btnOnline);
+            mainMenuNavButtons.Add(btnStore);
             mainMenuNavButtons.Add(btnGuide);
             mainMenuNavButtons.Add(btnSettings);
             mainMenuNavButtons.Add(btnQuit);
@@ -3880,6 +4433,7 @@ namespace TheLastSignal.UI
                 backdropAudio.Initialize(backdropArtRect, signalPulseDot, mainTitleAfterimage, hudStatusPulseDots);
             }
             RefreshMainMenuDynamicLabels();
+            RefreshAccountHeaderLabels();
         }
 
         private void BuildLeftTelemetryRuler(Transform parent)

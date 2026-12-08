@@ -311,6 +311,7 @@ namespace TheLastSignal.Entities.Player
                         ulong completedRescuerId = activeRescuerClientId;
                         ResetReviveChannelServer();
                         Revive();
+                        ApplyReviveSanityBonus(rescuer);
                         GameManager.Instance?.RecordTeammateRevived(completedRescuerId);
                     }
                 }
@@ -461,7 +462,12 @@ namespace TheLastSignal.Entities.Player
                     bleedoutNetSyncTimer = 0f;
                     bleedoutRemaining.Value = bleedoutDuration;
                     Debug.Log($"<color=red>[PlayerHealth]</color> Player {gameObject.name} entered DOWNED state!");
+                    ApplySanityHitShock(enteredDowned: true);
                     CheckAllPlayersDownedCondition();
+                }
+                else
+                {
+                    ApplySanityHitShock(enteredDowned: false);
                 }
             }
             else
@@ -476,11 +482,13 @@ namespace TheLastSignal.Entities.Player
                     offlineBleedout = bleedoutDuration;
                     Debug.Log($"<color=red>[PlayerHealth]</color> Offline player entered DOWNED state!");
                     GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Downed, transform.position, true);
+                    ApplySanityHitShock(enteredDowned: true);
                     CheckAllPlayersDownedCondition();
                 }
                 else
                 {
                     GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Hurt, transform.position, true);
+                    ApplySanityHitShock(enteredDowned: false);
                 }
 
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
@@ -718,6 +726,7 @@ namespace TheLastSignal.Entities.Player
                 {
                     offlineReviveProgress = 0f;
                     Revive();
+                    ApplyReviveSanityBonus(rescuer);
                 }
             }
         }
@@ -1149,6 +1158,65 @@ namespace TheLastSignal.Entities.Player
             {
                 Debug.Log("<color=red>[PlayerHealth]</color> ALL SURVIVORS ARE DOWNED! Triggering Game Over.");
                 TheLastSignal.Core.GameManager.Instance.NotifyAllPlayersDowned();
+            }
+        }
+
+        private void ApplySanityHitShock(bool enteredDowned)
+        {
+            if (IsNetworkSessionActive && !IsServer) return;
+            if (TryGetComponent(out PlayerController selfCtrl) && selfCtrl.IsMonster) return;
+
+            var cfg = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            float maxSanity = cfg != null ? cfg.MaxSanity : 100f;
+            float hitLoss = cfg != null ? cfg.HitSanityLoss : 10f;
+
+            if (hitLoss > 0f && TryGetComponent(out PlayerSanityState selfSanity))
+            {
+                selfSanity.ServerAdjustSanity(-hitLoss, maxSanity);
+            }
+
+            if (!enteredDowned) return;
+
+            float witnessLoss = cfg != null ? cfg.TeammateDownedSanityLoss : 8f;
+            float witnessRadius = cfg != null ? cfg.TeammateDownedWitnessRadius : 14f;
+            if (witnessLoss <= 0f || witnessRadius <= 0.1f) return;
+
+            float radiusSqr = witnessRadius * witnessRadius;
+            Vector2 downedPos = transform.position;
+            var allSanities = PlayerSanityState.ActiveStates;
+            for (int i = 0; i < allSanities.Count; i++)
+            {
+                PlayerSanityState otherSanity = allSanities[i];
+                if (otherSanity == null || otherSanity.gameObject == gameObject) continue;
+                if (otherSanity.TryGetComponent(out PlayerController otherCtrl) && otherCtrl.IsMonster) continue;
+                if (otherSanity.TryGetComponent(out PlayerHealth otherHealth) && !otherHealth.IsAlive) continue;
+
+                if (((Vector2)otherSanity.transform.position - downedPos).sqrMagnitude <= radiusSqr)
+                {
+                    otherSanity.ServerAdjustSanity(-witnessLoss, maxSanity);
+                }
+            }
+        }
+
+        private void ApplyReviveSanityBonus(PlayerController rescuer)
+        {
+            if (IsNetworkSessionActive && !IsServer) return;
+
+            var cfg = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            float maxSanity = cfg != null ? cfg.MaxSanity : 100f;
+            float bonus = cfg != null ? cfg.ReviveSanityBonus : 10f;
+            if (bonus <= 0f) return;
+
+            if (TryGetComponent(out PlayerSanityState victimSanity))
+            {
+                victimSanity.ServerAdjustSanity(bonus, maxSanity);
+            }
+
+            if (rescuer != null && rescuer.gameObject != gameObject &&
+                !rescuer.IsMonster &&
+                rescuer.TryGetComponent(out PlayerSanityState rescuerSanity))
+            {
+                rescuerSanity.ServerAdjustSanity(bonus, maxSanity);
             }
         }
     }

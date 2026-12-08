@@ -40,6 +40,32 @@ namespace TheLastSignal.Systems.Sanity
         [Tooltip("Repair / revive speed multiplier while Breaking.")]
         [SerializeField, Range(0.4f, 1f)] private float breakingActionSpeedMultiplier = 0.65f;
 
+        [Header("Sanity 2.0: Terror, Drone & Morale")]
+        [Tooltip("Additional Sanity/s recovered when illuminated by the Drone's spotlight cone.")]
+        [SerializeField] private float droneSpotlightBonusPerSecond = 0.60f;
+        [Tooltip("Radius (m) around The Shade that triggers proximity terror Sanity drain.")]
+        [SerializeField] private float shadeTerrorRadius = 8.0f;
+        [Tooltip("Multiplies darkness Sanity drain while The Shade is within shadeTerrorRadius.")]
+        [SerializeField] private float shadeProximityDrainMultiplier = 2.0f;
+        [Tooltip("Direct Sanity/s terror pressure subtracted even in light while The Shade is within shadeTerrorRadius.")]
+        [SerializeField] private float shadeProximityTerrorDrainPerSecond = 0.85f;
+        [Tooltip("Immediate Sanity lost when struck by The Shade.")]
+        [SerializeField] private float hitSanityLoss = 10f;
+        [Tooltip("Immediate Sanity lost by nearby survivors witnessing a teammate get downed.")]
+        [SerializeField] private float teammateDownedSanityLoss = 8f;
+        [SerializeField] private float teammateDownedWitnessRadius = 14f;
+        [Tooltip("Immediate Sanity restored to all living survivors when any station repair finishes.")]
+        [SerializeField] private float stationCompleteTeamSanityBonus = 15f;
+        [Tooltip("Extra Sanity restored to the survivor who finished the station repair.")]
+        [SerializeField] private float stationCompleteRepairerExtraBonus = 5f;
+        [Tooltip("Immediate Sanity restored to both victim and rescuer upon completing a revive.")]
+        [SerializeField] private float reviveSanityBonus = 10f;
+        [Tooltip("Seconds between panicked breathing noise pings emitted while Breaking.")]
+        [SerializeField] private float breakingPanicNoiseInterval = 6.0f;
+        [SerializeField] private float breakingPanicNoiseRadius = 8.5f;
+        [Tooltip("Range (m) within which The Shade senses a Breaking survivor's panicked heartbeat.")]
+        [SerializeField] private float shadePanicSenseRadius = 12.0f;
+
         public float MaxSanity => maxSanity;
         public float StartingSanity => startingSanity;
         public float TickIntervalSeconds => tickIntervalSeconds;
@@ -56,6 +82,19 @@ namespace TheLastSignal.Systems.Sanity
         public float BreakingMoveSpeedMultiplier => breakingMoveSpeedMultiplier;
         public float DistressedActionSpeedMultiplier => distressedActionSpeedMultiplier;
         public float BreakingActionSpeedMultiplier => breakingActionSpeedMultiplier;
+        public float DroneSpotlightBonusPerSecond => droneSpotlightBonusPerSecond;
+        public float ShadeTerrorRadius => shadeTerrorRadius;
+        public float ShadeProximityDrainMultiplier => shadeProximityDrainMultiplier;
+        public float ShadeProximityTerrorDrainPerSecond => shadeProximityTerrorDrainPerSecond;
+        public float HitSanityLoss => hitSanityLoss;
+        public float TeammateDownedSanityLoss => teammateDownedSanityLoss;
+        public float TeammateDownedWitnessRadius => teammateDownedWitnessRadius;
+        public float StationCompleteTeamSanityBonus => stationCompleteTeamSanityBonus;
+        public float StationCompleteRepairerExtraBonus => stationCompleteRepairerExtraBonus;
+        public float ReviveSanityBonus => reviveSanityBonus;
+        public float BreakingPanicNoiseInterval => breakingPanicNoiseInterval;
+        public float BreakingPanicNoiseRadius => breakingPanicNoiseRadius;
+        public float ShadePanicSenseRadius => shadePanicSenseRadius;
 
         public void ApplyBalanceOverrides(TheLastSignal.Core.Backend.MatchBalanceConfig cfg)
         {
