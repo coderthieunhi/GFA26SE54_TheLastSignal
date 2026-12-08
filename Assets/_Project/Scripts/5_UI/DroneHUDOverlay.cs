@@ -260,14 +260,16 @@ namespace TheLastSignal.UI
                 "<b><color=#66F0FF>[UV FLASH]</color> HIGH-ENERGY UV BURST ACTIVE — SHADE SLOWED & DASH SUPPRESSED!</b>"), 2.2f);
         }
 
-        private void HandleDoorOverrideResult(string doorDisplayName, bool isNowOpen)
+        private void HandleDoorOverrideResult(string doorDisplayName, bool isNowOpen, float tempDurationSeconds)
         {
             string doorLabel = string.IsNullOrEmpty(doorDisplayName)
                 ? TheLastSignal.Core.GameLocalization.Text("CỬA", "DOOR")
                 : TheLastSignal.Core.GameLocalization.LocalizeStationName(doorDisplayName).ToUpperInvariant();
-            string stateLabel = isNowOpen
-                ? TheLastSignal.Core.GameLocalization.Text("ĐÃ MỞ", "OPENED")
-                : TheLastSignal.Core.GameLocalization.Text("ĐÃ ĐÓNG", "SEALED");
+            string stateLabel = tempDurationSeconds > 0.01f
+                ? TheLastSignal.Core.GameLocalization.Text($"MỞ TẠM {tempDurationSeconds:0.0}s", $"TEMP OPEN {tempDurationSeconds:0.0}s")
+                : (isNowOpen
+                    ? TheLastSignal.Core.GameLocalization.Text("ĐÃ MỞ", "OPENED")
+                    : TheLastSignal.Core.GameLocalization.Text("ĐÃ ĐÓNG", "SEALED"));
             ShowStatusBanner(TheLastSignal.Core.GameLocalization.Text(
                 $"<b><color=#00FFCC>[ĐIỀU KHIỂN CỬA]</color> {doorLabel}: {stateLabel} (-{activeDrone?.DoorOverrideCost ?? 10f:0} PIN)</b>",
                 $"<b><color=#00FFCC>[DOOR OVERRIDE]</color> {doorLabel}: {stateLabel} (-{activeDrone?.DoorOverrideCost ?? 10f:0} BAT)</b>"), 2.0f);
@@ -626,14 +628,14 @@ namespace TheLastSignal.UI
             if (doorOverrideStatusText != null)
             {
                 string nextDoor;
-                if (activeDrone.TryGetNearestDoorTarget(out DoorController door, out bool lockedByNodeB) && door != null)
+                if (activeDrone.TryGetNearestDoorTarget(out DoorController door, out bool isTempOverrideDoor) && door != null)
                 {
-                    if (lockedByNodeB)
+                    if (door.IsNodeBControlledDoor && door.IsOpen && !door.HasTemporaryOpenActive)
                     {
                         nextDoor = TheLastSignal.Core.GameLocalization.IsEnglish
-                            ? "<color=#FF4444>NODE B LOCKED — CANNOT OVERRIDE</color>"
-                            : "<color=#FF4444>CỬA KHÓA NODE B — KHÔNG THỂ CAN THIỆP</color>";
-                        if (doorOverrideAccentBar != null) doorOverrideAccentBar.color = new Color(0.95f, 0.22f, 0.22f, 0.9f);
+                            ? $"<color=#66EEAA>{door.DisplayName.ToUpperInvariant()} ALREADY OPEN</color>"
+                            : $"<color=#66EEAA>{door.DisplayName.ToUpperInvariant()} ĐANG MỞ SẴN</color>";
+                        if (doorOverrideAccentBar != null) doorOverrideAccentBar.color = new Color(0.28f, 0.78f, 0.55f, 0.75f);
                     }
                     else if (activeDrone.CurrentBattery < activeDrone.DoorOverrideCost)
                     {
@@ -641,6 +643,13 @@ namespace TheLastSignal.UI
                             ? $"<color=#FF5555>LOW BATTERY ({activeDrone.DoorOverrideCost:0} BAT REQ)</color>"
                             : $"<color=#FF5555>THIẾU PIN (CẦN {activeDrone.DoorOverrideCost:0} PIN)</color>";
                         if (doorOverrideAccentBar != null) doorOverrideAccentBar.color = new Color(0.85f, 0.25f, 0.25f, 0.8f);
+                    }
+                    else if (isTempOverrideDoor)
+                    {
+                        nextDoor = TheLastSignal.Core.GameLocalization.IsEnglish
+                            ? $"<color=#FFCC44>TEMP OPEN {door.DisplayName.ToUpperInvariant()} (1.5s) (-{activeDrone.DoorOverrideCost:0} BAT)</color>"
+                            : $"<color=#FFCC44>MỞ TẠM {door.DisplayName.ToUpperInvariant()} (1.5s) (-{activeDrone.DoorOverrideCost:0} PIN)</color>";
+                        if (doorOverrideAccentBar != null) doorOverrideAccentBar.color = new Color(1.0f, 0.78f, 0.22f, 1f);
                     }
                     else
                     {

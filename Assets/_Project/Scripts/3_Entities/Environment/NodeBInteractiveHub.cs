@@ -105,6 +105,15 @@ namespace TheLastSignal.Entities.Environment
         public bool IsBlackout => activeRoute == NodeBPowerRoute.Blackout_Overload;
         public bool IsChanneling => activeChanneler != null;
 
+        public bool IsDoorPoweredByActiveRoute(DoorController door)
+        {
+            if (door == null || IsBlackout) return false;
+            return (activeRoute == NodeBPowerRoute.North_Airlock && door == doorNorth) ||
+                   (activeRoute == NodeBPowerRoute.South_CargoHold && door == doorSouth) ||
+                   (activeRoute == NodeBPowerRoute.West_MessHall && door == doorWest) ||
+                   (activeRoute == NodeBPowerRoute.East_VentShaft && door == doorEast);
+        }
+
         private void Awake()
         {
             ActiveInstance = this;

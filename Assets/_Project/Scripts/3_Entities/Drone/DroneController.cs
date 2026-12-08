@@ -118,6 +118,8 @@ namespace TheLastSignal.Entities.Drone
         private float nextRthShortcutCheckTime;
         private readonly Collider2D[] radarOverlapBuffer = new Collider2D[24];
         private readonly RaycastHit2D[] flashLinecastBuffer = new RaycastHit2D[8];
+        private readonly Collider2D[] rthObstacleBuffer = new Collider2D[16];
+        private readonly RaycastHit2D[] rthRayBuffer = new RaycastHit2D[16];
         private ContactFilter2D radarFilter;
         private ContactFilter2D flashConeObstacleFilter;
         private Vector2 moveInput;
@@ -132,12 +134,22 @@ namespace TheLastSignal.Entities.Drone
         private float jamTimer = 0f;
         private float lastServerBatteryDeductTime = -10f;
         private float abilitySyncTimer = 0f;
-        private readonly List<Vector2> flightPathWaypoints = new List<Vector2>();
-        private const float WAYPOINT_SPACING = 0.8f;
-        private float rthStuckTimer = 0f;
-        private float rthGlobalStuckTimer = 0f;
-        private Vector2 rthLastPosition;
-        private const float RTH_CRUISE_SPEED = 3.2f;
+
+        // Autonomous Return-to-Home (2D Grid A* + LOS Smoothing)
+        private readonly List<Vector2> rthPathWaypoints = new List<Vector2>();
+        private readonly List<Collider2D> rthIgnoredDoorColliders = new List<Collider2D>();
+        private int rthWaypointIndex = 0;
+        private float rthBestDistToWp = float.MaxValue;
+        private float rthNoProgressTimer = 0f;
+        private float rthTotalElapsed = 0f;
+        private int rthRecomputeCount = 0;
+        private const float RTH_CRUISE_SPEED = 3.8f;
+        private const float RTH_GRID_CELL = 0.5f;
+        private const float RTH_GRID_MIN_X = -28.0f;
+        private const float RTH_GRID_MIN_Y = -72.0f;
+        private const int RTH_GRID_COLS = 112;
+        private const int RTH_GRID_ROWS = 252;
+        private const float RTH_CLEARANCE_RADIUS = 0.22f;
         private float radarTimer = 0f;
         private readonly List<RadarPingData> detectedEntities = new List<RadarPingData>();
         private float previousOperatorHealth = -1f;
@@ -207,7 +219,7 @@ namespace TheLastSignal.Entities.Drone
         public event Action<IReadOnlyList<RadarPingData>> OnRadarSweep;
         public event Action<string> OnEmergencyDisengage;
         public event Action OnFlashBurstStarted;
-        public event Action<string, bool> OnDoorOverrideResult;
+        public event Action<string, bool, float> OnDoorOverrideResult;
         public event Action<string> OnDroneStatusAlert;
         public event Action<float> OnDroneJammed;
 
@@ -414,6 +426,7 @@ namespace TheLastSignal.Entities.Drone
 
         public override void OnDestroy()
         {
+            SetRthDoorPassThrough(false);
             if (Instance == this)
             {
                 Instance = null;
@@ -624,8 +637,8 @@ namespace TheLastSignal.Entities.Drone
 
             isFlightActive = true;
             isReturningToDock = false;
-            flightPathWaypoints.Clear();
-            flightPathWaypoints.Add(activePos);
+            SetRthDoorPassThrough(false);
+            rthPathWaypoints.Clear();
             currentVelocity = Vector2.zero;
 
             // Lock the pilot's physical body in place (vulnerable at the terminal)
@@ -726,9 +739,8 @@ namespace TheLastSignal.Entities.Drone
             Vector2 authPos = rb != null ? rb.position : (Vector2)transform.position;
             isFlightActive = true;
             isReturningToDock = false;
-            flightPathWaypoints.Clear();
-            flightPathWaypoints.Add(dockAnchorPosition);
-            flightPathWaypoints.Add(authPos);
+            SetRthDoorPassThrough(false);
+            rthPathWaypoints.Clear();
             netIsReturningToDock.Value = false;
             netIsActive.Value = true;
             netOperatorClientId.Value = sender;
@@ -907,7 +919,9 @@ namespace TheLastSignal.Entities.Drone
         {
             isReturningToDock = false;
             isFlightActive = false;
-            flightPathWaypoints.Clear();
+            SetRthDoorPassThrough(false);
+            rthPathWaypoints.Clear();
+            rthWaypointIndex = 0;
             currentVelocity = Vector2.zero;
 
             if (rb != null)
@@ -989,7 +1003,8 @@ namespace TheLastSignal.Entities.Drone
             {
                 isFlightActive = false;
                 isReturningToDock = false;
-                flightPathWaypoints.Clear();
+                SetRthDoorPassThrough(false);
+                rthPathWaypoints.Clear();
                 currentVelocity = Vector2.zero;
                 if (rb != null)
                 {
@@ -1108,19 +1123,48 @@ namespace TheLastSignal.Entities.Drone
                 bool isLocallyControlled = currentOperator != null && (!IsNetworkSessionActive || currentOperator.IsOwner);
                 if (isLocallyControlled)
                 {
-                    RecordFlightBreadcrumb();
                     ApplyFlightPhysics(moveInput);
                 }
             }
         }
 
+        private void SetRthDoorPassThrough(bool enable)
+        {
+            if (circleCollider == null) circleCollider = GetComponent<CircleCollider2D>();
+            for (int i = 0; i < rthIgnoredDoorColliders.Count; i++)
+            {
+                Collider2D prev = rthIgnoredDoorColliders[i];
+                if (prev != null && circleCollider != null)
+                {
+                    Physics2D.IgnoreCollision(circleCollider, prev, false);
+                }
+            }
+            rthIgnoredDoorColliders.Clear();
+
+            if (!enable || circleCollider == null) return;
+
+            foreach (var kvp in DoorController.AllDoors)
+            {
+                DoorController door = kvp.Value;
+                if (door == null) continue;
+                Collider2D[] cols = door.GetComponentsInChildren<Collider2D>(true);
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    Collider2D col = cols[i];
+                    if (col == null) continue;
+                    Physics2D.IgnoreCollision(circleCollider, col, true);
+                    rthIgnoredDoorColliders.Add(col);
+                }
+            }
+        }
+
         /// <summary>
-        /// Engages autonomous return-to-base flight, navigating along recorded breadcrumbs back to dock.
+        /// Engages autonomous return-to-base flight, computing a 2D A* corridor path back to dock.
         /// </summary>
         public void StartAutoReturnFlight()
         {
             Vector2 currentPos = rb != null ? rb.position : (Vector2)transform.position;
-            if (Vector2.Distance(currentPos, dockAnchorPosition) <= 0.40f)
+            if (Vector2.Distance(currentPos, dockAnchorPosition) <= 0.45f)
             {
                 FinishDocking();
                 return;
@@ -1128,15 +1172,21 @@ namespace TheLastSignal.Entities.Drone
 
             isReturningToDock = true;
             isFlightActive = false;
+            SetRthDoorPassThrough(true);
+            BuildRthAStarPath(currentPos, dockAnchorPosition);
+
             if (IsNetworkSessionActive && IsServer && IsSpawned)
             {
                 netIsActive.Value = false;
                 netIsReturningToDock.Value = true;
                 netOperatorClientId.Value = ulong.MaxValue;
             }
-            rthStuckTimer = 0f;
-            rthGlobalStuckTimer = 0f;
-            rthLastPosition = currentPos;
+
+            rthBestDistToWp = float.MaxValue;
+            rthNoProgressTimer = 0f;
+            rthTotalElapsed = 0f;
+            rthRecomputeCount = 0;
+            nextRthShortcutCheckTime = 0f;
 
             if (rb != null)
             {
@@ -1151,36 +1201,241 @@ namespace TheLastSignal.Entities.Drone
                 gameplayLightSource.ServerSetEnabled(true);
             }
 
-            Debug.Log("<color=#00FFCC>[DroneController]</color> Autonomous Return-to-Home engaged: Navigating to Dock.");
+            Debug.Log($"<color=#00FFCC>[DroneController]</color> Autonomous A* Return-to-Home engaged ({rthPathWaypoints.Count} waypoints).");
         }
 
-        private void RecordFlightBreadcrumb()
+        private bool IsRthObstacleCollider(Collider2D col)
         {
-            Vector2 currentPos = rb != null ? rb.position : (Vector2)transform.position;
-            if (flightPathWaypoints.Count == 0)
+            if (col == null || col.isTrigger || col.gameObject == gameObject) return false;
+            if (col.GetComponentInParent<PlayerController>() != null) return false;
+            if (col.GetComponentInParent<DroneDockStation>() != null) return false;
+            if (col.GetComponentInParent<DoorController>() != null) return false;
+            return true;
+        }
+
+        private bool IsRthCellWalkable(Vector2 worldPos)
+        {
+            int hitCount = Physics2D.OverlapCircle(worldPos, RTH_CLEARANCE_RADIUS, flashConeObstacleFilter, rthObstacleBuffer);
+            for (int i = 0; i < hitCount; i++)
             {
-                flightPathWaypoints.Add(dockAnchorPosition);
-                flightPathWaypoints.Add(currentPos);
+                if (IsRthObstacleCollider(rthObstacleBuffer[i])) return false;
+            }
+            return true;
+        }
+
+        private bool IsRthSegmentClear(Vector2 from, Vector2 to)
+        {
+            Vector2 delta = to - from;
+            float dist = delta.magnitude;
+            if (dist <= 0.05f) return true;
+            int hitCount = Physics2D.CircleCast(from, RTH_CLEARANCE_RADIUS, delta / dist, flashConeObstacleFilter, rthRayBuffer, dist);
+            for (int i = 0; i < hitCount; i++)
+            {
+                if (IsRthObstacleCollider(rthRayBuffer[i].collider)) return false;
+            }
+            return true;
+        }
+
+        private static Vector2 CellToWorld(int gx, int gy)
+        {
+            return new Vector2(
+                RTH_GRID_MIN_X + (gx + 0.5f) * RTH_GRID_CELL,
+                RTH_GRID_MIN_Y + (gy + 0.5f) * RTH_GRID_CELL);
+        }
+
+        private static void WorldToCell(Vector2 pos, out int gx, out int gy)
+        {
+            gx = Mathf.Clamp(Mathf.FloorToInt((pos.x - RTH_GRID_MIN_X) / RTH_GRID_CELL), 0, RTH_GRID_COLS - 1);
+            gy = Mathf.Clamp(Mathf.FloorToInt((pos.y - RTH_GRID_MIN_Y) / RTH_GRID_CELL), 0, RTH_GRID_ROWS - 1);
+        }
+
+        private void FindNearestWalkableCell(ref int gx, ref int gy, bool[] walkableGrid)
+        {
+            if (walkableGrid[gy * RTH_GRID_COLS + gx]) return;
+            for (int radius = 1; radius <= 5; radius++)
+            {
+                for (int dy = -radius; dy <= radius; dy++)
+                {
+                    for (int dx = -radius; dx <= radius; dx++)
+                    {
+                        int nx = gx + dx;
+                        int ny = gy + dy;
+                        if (nx < 0 || nx >= RTH_GRID_COLS || ny < 0 || ny >= RTH_GRID_ROWS) continue;
+                        if (walkableGrid[ny * RTH_GRID_COLS + nx])
+                        {
+                            gx = nx;
+                            gy = ny;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        private void BuildRthAStarPath(Vector2 start, Vector2 goal)
+        {
+            rthPathWaypoints.Clear();
+            rthWaypointIndex = 0;
+            rthBestDistToWp = float.MaxValue;
+
+            if (IsRthSegmentClear(start, goal))
+            {
+                rthPathWaypoints.Add(goal);
                 return;
             }
 
-            Vector2 lastPoint = flightPathWaypoints[flightPathWaypoints.Count - 1];
-            if ((currentPos - lastPoint).sqrMagnitude >= (WAYPOINT_SPACING * WAYPOINT_SPACING))
+            int totalCells = RTH_GRID_COLS * RTH_GRID_ROWS;
+            bool[] walkable = new bool[totalCells];
+            for (int gy = 0; gy < RTH_GRID_ROWS; gy++)
             {
-                flightPathWaypoints.Add(currentPos);
+                for (int gx = 0; gx < RTH_GRID_COLS; gx++)
+                {
+                    walkable[gy * RTH_GRID_COLS + gx] = IsRthCellWalkable(CellToWorld(gx, gy));
+                }
+            }
+
+            WorldToCell(start, out int sx, out int sy);
+            WorldToCell(goal, out int tx, out int ty);
+            FindNearestWalkableCell(ref sx, ref sy, walkable);
+            FindNearestWalkableCell(ref tx, ref ty, walkable);
+
+            int startIdx = sy * RTH_GRID_COLS + sx;
+            int goalIdx = ty * RTH_GRID_COLS + tx;
+
+            float[] gScore = new float[totalCells];
+            int[] parent = new int[totalCells];
+            bool[] closed = new bool[totalCells];
+            for (int i = 0; i < totalCells; i++)
+            {
+                gScore[i] = float.MaxValue;
+                parent[i] = -1;
+            }
+
+            gScore[startIdx] = 0f;
+            var heap = new List<(int idx, float f)>(256) { (startIdx, Vector2.Distance(start, goal)) };
+
+            int[] dxs = { 1, -1, 0, 0, 1, 1, -1, -1 };
+            int[] dys = { 0, 0, 1, -1, 1, -1, 1, -1 };
+            bool found = false;
+
+            while (heap.Count > 0)
+            {
+                // Pop lowest f from min-heap
+                int curIdx = heap[0].idx;
+                int last = heap.Count - 1;
+                heap[0] = heap[last];
+                heap.RemoveAt(last);
+                if (heap.Count > 0)
+                {
+                    int p = 0;
+                    while (true)
+                    {
+                        int l = 2 * p + 1;
+                        if (l >= heap.Count) break;
+                        int r = l + 1;
+                        int minC = (r < heap.Count && heap[r].f < heap[l].f) ? r : l;
+                        if (heap[p].f <= heap[minC].f) break;
+                        (heap[p], heap[minC]) = (heap[minC], heap[p]);
+                        p = minC;
+                    }
+                }
+
+                if (closed[curIdx]) continue;
+                closed[curIdx] = true;
+
+                if (curIdx == goalIdx)
+                {
+                    found = true;
+                    break;
+                }
+
+                int cx = curIdx % RTH_GRID_COLS;
+                int cy = curIdx / RTH_GRID_COLS;
+                float curG = gScore[curIdx];
+
+                for (int dir = 0; dir < 8; dir++)
+                {
+                    int nx = cx + dxs[dir];
+                    int ny = cy + dys[dir];
+                    if (nx < 0 || nx >= RTH_GRID_COLS || ny < 0 || ny >= RTH_GRID_ROWS) continue;
+                    int nIdx = ny * RTH_GRID_COLS + nx;
+                    if (closed[nIdx] || !walkable[nIdx]) continue;
+
+                    // Prevent corner cutting on diagonal steps
+                    if (dxs[dir] != 0 && dys[dir] != 0)
+                    {
+                        if (!walkable[cy * RTH_GRID_COLS + nx] || !walkable[ny * RTH_GRID_COLS + cx])
+                        {
+                            continue;
+                        }
+                    }
+
+                    float stepCost = (dir < 4) ? RTH_GRID_CELL : (RTH_GRID_CELL * 1.4142f);
+                    float nextG = curG + stepCost;
+                    if (nextG < gScore[nIdx])
+                    {
+                        gScore[nIdx] = nextG;
+                        parent[nIdx] = curIdx;
+                        float h = Mathf.Sqrt((tx - nx) * (tx - nx) + (ty - ny) * (ty - ny)) * RTH_GRID_CELL;
+                        heap.Add((nIdx, nextG + h));
+                        int c = heap.Count - 1;
+                        while (c > 0)
+                        {
+                            int up = (c - 1) >> 1;
+                            if (heap[up].f <= heap[c].f) break;
+                            (heap[up], heap[c]) = (heap[c], heap[up]);
+                            c = up;
+                        }
+                    }
+                }
+            }
+
+            if (!found)
+            {
+                rthPathWaypoints.Add(goal);
+                return;
+            }
+
+            var rawPts = new List<Vector2>();
+            int trace = goalIdx;
+            while (trace != -1 && trace != startIdx)
+            {
+                rawPts.Add(CellToWorld(trace % RTH_GRID_COLS, trace / RTH_GRID_COLS));
+                trace = parent[trace];
+            }
+            rawPts.Reverse();
+            rawPts.Add(goal);
+
+            // Line-of-Sight string-pulling so the drone flies straight down corridors
+            Vector2 anchor = start;
+            int cursor = 0;
+            while (cursor < rawPts.Count)
+            {
+                int furthest = cursor;
+                for (int probe = rawPts.Count - 1; probe > cursor; probe--)
+                {
+                    if (IsRthSegmentClear(anchor, rawPts[probe]))
+                    {
+                        furthest = probe;
+                        break;
+                    }
+                }
+                anchor = rawPts[furthest];
+                rthPathWaypoints.Add(anchor);
+                cursor = furthest + 1;
             }
         }
 
         private void ExecuteAutoReturnFlightPhysics()
         {
             Vector2 currentPos = rb != null ? rb.position : (Vector2)transform.position;
+            rthTotalElapsed += Time.fixedDeltaTime;
 
-            // 1. Proximity check to dock cradle
+            // 1. Magnetic cradle capture
             float distToDock = Vector2.Distance(currentPos, dockAnchorPosition);
-            if (distToDock <= 0.40f)
+            if (distToDock <= 0.45f)
             {
-                // Smooth magnetic suction onto cradle
-                Vector2 snapPos = Vector2.MoveTowards(currentPos, dockAnchorPosition, 2.5f * Time.fixedDeltaTime);
+                Vector2 snapPos = Vector2.MoveTowards(currentPos, dockAnchorPosition, RTH_CRUISE_SPEED * Time.fixedDeltaTime);
                 if (rb != null)
                 {
                     rb.position = snapPos;
@@ -1189,123 +1444,82 @@ namespace TheLastSignal.Entities.Drone
                 transform.position = snapPos;
                 currentVelocity = Vector2.zero;
 
-                if (distToDock <= 0.06f)
+                if (distToDock <= 0.08f)
                 {
                     FinishDocking();
                 }
                 return;
             }
 
-            // 2. Intelligent String-Pulling Shortcut (throttled to ~5 Hz during RTH)
-            bool directToDock = false;
-            bool shouldEvaluateShortcuts = Time.fixedTime >= nextRthShortcutCheckTime;
-            if (shouldEvaluateShortcuts)
+            if (rthPathWaypoints.Count == 0)
             {
-                nextRthShortcutCheckTime = Time.fixedTime + 0.2f;
-                Vector2 toDock = dockAnchorPosition - currentPos;
-                float dockDist = toDock.magnitude;
-                if (dockDist > 0.05f)
+                BuildRthAStarPath(currentPos, dockAnchorPosition);
+            }
+
+            // 2. Throttled direct-to-dock Line-of-Sight shortcut
+            if (Time.fixedTime >= nextRthShortcutCheckTime)
+            {
+                nextRthShortcutCheckTime = Time.fixedTime + 0.25f;
+                if (IsRthSegmentClear(currentPos, dockAnchorPosition))
                 {
-                    RaycastHit2D hit = Physics2D.CircleCast(currentPos, 0.12f, toDock.normalized, dockDist, obstacleLayers);
-                    if (hit.collider == null)
-                    {
-                        directToDock = true;
-                        flightPathWaypoints.Clear();
-                    }
+                    rthPathWaypoints.Clear();
+                    rthPathWaypoints.Add(dockAnchorPosition);
+                    rthWaypointIndex = 0;
+                    rthBestDistToWp = float.MaxValue;
                 }
             }
 
-            // 3. String-Pulling on Waypoint History: Skip all intermediate points if earlier points are directly visible
-            Vector2 targetNavPos;
-            if (directToDock || flightPathWaypoints.Count == 0)
+            // 3. Advance through waypoints cleanly
+            while (rthWaypointIndex < rthPathWaypoints.Count - 1 &&
+                   Vector2.Distance(currentPos, rthPathWaypoints[rthWaypointIndex]) <= 0.35f)
             {
-                targetNavPos = dockAnchorPosition;
+                rthWaypointIndex++;
+                rthBestDistToWp = float.MaxValue;
+                rthNoProgressTimer = 0f;
+            }
+
+            Vector2 targetNavPos = rthWaypointIndex < rthPathWaypoints.Count
+                ? rthPathWaypoints[rthWaypointIndex]
+                : dockAnchorPosition;
+            float distToWp = Vector2.Distance(currentPos, targetNavPos);
+
+            // 4. Net-progress watchdog (recompute A* if wedged, failsafe dock after hard limit)
+            if (distToWp < rthBestDistToWp - 0.10f)
+            {
+                rthBestDistToWp = distToWp;
+                rthNoProgressTimer = 0f;
             }
             else
             {
-                if (shouldEvaluateShortcuts)
+                rthNoProgressTimer += Time.fixedDeltaTime;
+                if (rthNoProgressTimer >= 1.4f && rthRecomputeCount < 2)
                 {
-                    // Scan from 0 (earliest / closest to dock) up to current to find furthest visible shortcut
-                    for (int i = 0; i < flightPathWaypoints.Count; i++)
-                    {
-                        Vector2 wp = flightPathWaypoints[i];
-                        Vector2 toWp = wp - currentPos;
-                        float wpDist = toWp.magnitude;
-                        if (wpDist < 0.1f) continue;
-
-                        RaycastHit2D hit = Physics2D.CircleCast(currentPos, 0.12f, toWp.normalized, wpDist, obstacleLayers);
-                        if (hit.collider == null)
-                        {
-                            // Direct line of sight to waypoint i found! Prune all waypoints after i
-                            if (flightPathWaypoints.Count > i + 1)
-                            {
-                                flightPathWaypoints.RemoveRange(i + 1, flightPathWaypoints.Count - (i + 1));
-                            }
-                            break;
-                        }
-                    }
+                    rthRecomputeCount++;
+                    rthNoProgressTimer = 0f;
+                    BuildRthAStarPath(currentPos, dockAnchorPosition);
                 }
-
-                targetNavPos = flightPathWaypoints[flightPathWaypoints.Count - 1];
-
-                // 4. Waypoint arrival check with generous tolerance
-                float distToWp = Vector2.Distance(currentPos, targetNavPos);
-                if (distToWp <= 0.70f)
-                {
-                    flightPathWaypoints.RemoveAt(flightPathWaypoints.Count - 1);
-                    targetNavPos = flightPathWaypoints.Count > 0 
-                        ? flightPathWaypoints[flightPathWaypoints.Count - 1] 
-                        : dockAnchorPosition;
-                }
-            }
-
-            // 5. Anti-Stuck Detection: if drone stopped making progress for > 0.25s (and hard fallback after 5s)
-            if ((currentPos - rthLastPosition).sqrMagnitude < 0.002f)
-            {
-                rthStuckTimer += Time.fixedDeltaTime;
-                rthGlobalStuckTimer += Time.fixedDeltaTime;
-                if (rthGlobalStuckTimer > 5.0f)
+                else if (rthNoProgressTimer >= 3.2f || rthTotalElapsed >= 22.0f)
                 {
                     FinishDocking();
                     return;
                 }
-                if (rthStuckTimer > 0.25f)
-                {
-                    rthStuckTimer = 0f;
-                    if (flightPathWaypoints.Count > 0)
-                    {
-                        flightPathWaypoints.RemoveAt(flightPathWaypoints.Count - 1);
-                    }
-                }
             }
-            else
+
+            if (rthTotalElapsed >= 22.0f)
             {
-                rthStuckTimer = 0f;
-                rthGlobalStuckTimer = 0f;
-            }
-            rthLastPosition = currentPos;
-
-            // 6. Steer towards targetNavPos with wall feeler deflection
-            Vector2 desiredDir = (targetNavPos - currentPos).normalized;
-            Vector2 moveDir = desiredDir;
-
-            // Feeler to deflect smoothly around door frames / wall corners
-            RaycastHit2D feeler = Physics2D.CircleCast(currentPos, 0.15f, desiredDir, 0.6f, obstacleLayers);
-            if (feeler.collider != null && feeler.distance < 0.35f)
-            {
-                Vector2 slideDir = Vector2.Perpendicular(feeler.normal);
-                if (Vector2.Dot(slideDir, desiredDir) < 0f) slideDir = -slideDir;
-                moveDir = (desiredDir * 0.4f + slideDir * 0.6f).normalized;
+                FinishDocking();
+                return;
             }
 
+            // 5. Crisp straight steering along planned waypoint without random deflection jitter
+            Vector2 moveDir = (targetNavPos - currentPos).normalized;
             Vector2 targetVelocity = moveDir * RTH_CRUISE_SPEED;
-            currentVelocity = Vector2.MoveTowards(currentVelocity, targetVelocity, 20f * Time.fixedDeltaTime);
+            currentVelocity = Vector2.MoveTowards(currentVelocity, targetVelocity, 24f * Time.fixedDeltaTime);
             if (rb != null)
             {
                 rb.linearVelocity = currentVelocity;
             }
 
-            // Aim spotlight in flight direction
             if (moveDir.sqrMagnitude > 0.01f)
             {
                 aimAngleDegrees = Mathf.Atan2(moveDir.y, moveDir.x) * Mathf.Rad2Deg;
@@ -1469,7 +1683,7 @@ namespace TheLastSignal.Entities.Drone
             currentBattery = Mathf.Max(0f, currentBattery - (batteryDrainRate * dt));
             OnBatteryChanged?.Invoke(currentBattery);
 
-            if (currentBattery <= 0f)
+            if (currentBattery <= 0f && !isReturningToDock)
             {
                 ExitFlightAndReturnToDock("BATTERY DEPLETED // AUTO-RECALL TRIGGERED");
             }
@@ -1646,17 +1860,6 @@ namespace TheLastSignal.Entities.Drone
             netPosition.Value = pos;
             netAimAngle.Value = aimAngle;
 
-            // Record authoritative return breadcrumbs on server while remote client pilots
-            if (flightPathWaypoints.Count == 0)
-            {
-                flightPathWaypoints.Add(dockAnchorPosition);
-                flightPathWaypoints.Add(pos);
-            }
-            else if ((pos - flightPathWaypoints[flightPathWaypoints.Count - 1]).sqrMagnitude >= (WAYPOINT_SPACING * WAYPOINT_SPACING))
-            {
-                flightPathWaypoints.Add(pos);
-            }
-
             // Preserve server-authoritative ability battery deductions (UV flash / door override) against stale client snapshots
             if (Time.unscaledTime - lastServerBatteryDeductTime >= 0.35f)
             {
@@ -1772,16 +1975,13 @@ namespace TheLastSignal.Entities.Drone
             return true;
         }
 
-        public bool TryGetNearestDoorTarget(out DoorController door, out bool lockedByNodeB)
+        public bool TryGetNearestDoorTarget(out DoorController door, out bool isTempOverrideDoor)
         {
             door = null;
-            lockedByNodeB = false;
+            isTempOverrideDoor = false;
 
             Vector2 dronePos = transform.position;
-            float maxDistSqr = doorOverrideRange * doorOverrideRange;
-            float bestManualSqr = float.MaxValue;
-            float bestLockedSqr = float.MaxValue;
-            DoorController bestLockedDoor = null;
+            float bestDistSqr = doorOverrideRange * doorOverrideRange;
 
             foreach (var kvp in DoorController.AllDoors)
             {
@@ -1789,27 +1989,16 @@ namespace TheLastSignal.Entities.Drone
                 if (candidate == null || !candidate.gameObject.activeInHierarchy) continue;
 
                 float distSqr = ((Vector2)candidate.transform.position - dronePos).sqrMagnitude;
-                if (distSqr > maxDistSqr) continue;
-
-                if (candidate.IsNodeBControlledDoor)
+                if (distSqr <= bestDistSqr)
                 {
-                    if (distSqr < bestLockedSqr)
-                    {
-                        bestLockedSqr = distSqr;
-                        bestLockedDoor = candidate;
-                    }
-                }
-                else if (distSqr < bestManualSqr)
-                {
-                    bestManualSqr = distSqr;
+                    bestDistSqr = distSqr;
                     door = candidate;
                 }
             }
 
-            if (door == null && bestLockedDoor != null)
+            if (door != null)
             {
-                door = bestLockedDoor;
-                lockedByNodeB = true;
+                isTempOverrideDoor = door.IsDroneTemporaryOpenDoor && (!door.IsOpen || door.HasTemporaryOpenActive);
             }
 
             return door != null;
@@ -1906,20 +2095,19 @@ namespace TheLastSignal.Entities.Drone
             if (!isFlightActive || isReturningToDock || IsJammed) return false;
             if (doorOverrideCooldownTimer > 0f) return false;
 
-            if (!TryGetNearestDoorTarget(out DoorController targetDoor, out bool lockedByNodeB))
+            if (!TryGetNearestDoorTarget(out DoorController targetDoor, out _))
             {
                 OnDroneStatusAlert?.Invoke(GameLocalization.Text(
-                    "KHÔNG CÓ CỬA THỦ CÔNG TRONG TẦM CAN THIỆP",
-                    "NO MANUAL DOOR WITHIN OVERRIDE RANGE"));
+                    "KHÔNG CÓ CỬA TRONG TẦM CAN THIỆP",
+                    "NO DOOR WITHIN OVERRIDE RANGE"));
                 return false;
             }
 
-            if (lockedByNodeB)
+            if (targetDoor.IsNodeBControlledDoor && targetDoor.IsOpen && !targetDoor.HasTemporaryOpenActive)
             {
                 OnDroneStatusAlert?.Invoke(GameLocalization.Text(
-                    "CỬA KHÓA BỞI NODE B — KHÔNG THỂ ĐIỀU KHIỂN TỪ XA",
-                    "DOOR LOCKED BY NODE B — REMOTE OVERRIDE DENIED"));
-                if (TryGetComponent(out DroneView deniedView)) deniedView.PlayAccessDeniedSFX();
+                    "CỬA NODE B ĐANG MỞ SẴN",
+                    "NODE B DOOR IS ALREADY OPEN"));
                 return false;
             }
 
@@ -1946,11 +2134,11 @@ namespace TheLastSignal.Entities.Drone
 
         private bool ExecuteDoorOverrideAuthoritative(DoorController targetDoor)
         {
-            if (targetDoor == null || targetDoor.IsNodeBControlledDoor) return false;
+            if (targetDoor == null) return false;
             float available = IsNetworkSessionActive && IsSpawned ? netBattery.Value : currentBattery;
             if (available < doorOverrideCost || IsJammed) return false;
 
-            if (!targetDoor.ServerToggleFromDrone()) return false;
+            if (!targetDoor.ServerToggleFromDrone(out _, out float tempDurationSeconds)) return false;
 
             currentBattery = Mathf.Max(0f, available - doorOverrideCost);
             lastServerBatteryDeductTime = Time.unscaledTime;
@@ -1959,11 +2147,11 @@ namespace TheLastSignal.Entities.Drone
             if (IsNetworkSessionActive && IsServer && IsSpawned)
             {
                 netBattery.Value = currentBattery;
-                NotifyDoorOverrideClientRpc(doorKey, targetDoor.IsOpen);
+                NotifyDoorOverrideClientRpc(doorKey, targetDoor.IsOpen, tempDurationSeconds);
             }
             else
             {
-                PlayDoorOverrideEffects(doorKey, targetDoor.IsOpen);
+                PlayDoorOverrideEffects(doorKey, targetDoor.IsOpen, tempDurationSeconds);
             }
 
             OnBatteryChanged?.Invoke(currentBattery);
@@ -1983,7 +2171,8 @@ namespace TheLastSignal.Entities.Drone
             if (string.IsNullOrEmpty(doorKey)) return;
 
             DoorController targetDoor = DoorController.GetDoor(doorKey);
-            if (targetDoor == null || targetDoor.IsNodeBControlledDoor) return;
+            if (targetDoor == null) return;
+            if (targetDoor.IsNodeBControlledDoor && targetDoor.IsOpen && !targetDoor.HasTemporaryOpenActive) return;
 
             float maxAllowedDist = doorOverrideRange + 0.9f;
             if (((Vector2)targetDoor.transform.position - (Vector2)transform.position).sqrMagnitude > maxAllowedDist * maxAllowedDist)
@@ -1995,14 +2184,14 @@ namespace TheLastSignal.Entities.Drone
         }
 
         [ClientRpc]
-        private void NotifyDoorOverrideClientRpc(string doorDisplayName, bool isNowOpen)
+        private void NotifyDoorOverrideClientRpc(string doorDisplayName, bool isNowOpen, float tempDurationSeconds)
         {
-            PlayDoorOverrideEffects(doorDisplayName, isNowOpen);
+            PlayDoorOverrideEffects(doorDisplayName, isNowOpen, tempDurationSeconds);
         }
 
-        private void PlayDoorOverrideEffects(string doorDisplayName, bool isNowOpen)
+        private void PlayDoorOverrideEffects(string doorDisplayName, bool isNowOpen, float tempDurationSeconds)
         {
-            OnDoorOverrideResult?.Invoke(doorDisplayName, isNowOpen);
+            OnDoorOverrideResult?.Invoke(doorDisplayName, isNowOpen, tempDurationSeconds);
             if (TryGetComponent(out DroneView view))
             {
                 view.PlayDoorOverrideSFX();
