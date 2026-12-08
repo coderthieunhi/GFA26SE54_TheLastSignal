@@ -29,7 +29,6 @@ namespace TheLastSignal.UI
         private GameObject modalRoot;
         private TMP_InputField titleField;
         private TMP_InputField descriptionField;
-        private TextMeshProUGUI telemetryPreviewText;
         private TextMeshProUGUI statusText;
         private Button submitButton;
         private TextMeshProUGUI submitButtonText;
@@ -151,7 +150,6 @@ namespace TheLastSignal.UI
             if (descriptionField != null) descriptionField.text = string.Empty;
             SetStatus(string.Empty, new Color(0.75f, 0.85f, 0.95f, 1f));
             UpdateSelectionVisuals();
-            UpdateTelemetryPreview();
             SetSubmitInteractable(true);
 
             if (PlayerController.Local != null)
@@ -203,15 +201,6 @@ namespace TheLastSignal.UI
             return $"app={Application.version} unity={Application.unityVersion} os={SystemInfo.operatingSystem} " +
                    $"scene={sceneName} mode={GameBootstrap.CurrentMode} net={netInfo} state={sessionState} " +
                    $"role={role} repairs={repairs} balance={balanceVer} utc={DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}";
-        }
-
-        private void UpdateTelemetryPreview()
-        {
-            if (telemetryPreviewText != null)
-            {
-                telemetryPreviewText.text = string.Empty;
-                telemetryPreviewText.gameObject.SetActive(false);
-            }
         }
 
         private async void OnSubmitClicked()

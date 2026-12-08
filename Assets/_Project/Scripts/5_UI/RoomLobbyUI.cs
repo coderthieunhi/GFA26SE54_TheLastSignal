@@ -2382,9 +2382,10 @@ namespace TheLastSignal.UI
             cardBtn.targetGraphic = bgImg;
             cardBtn.onClick.AddListener(() => SelectStoreSkin(skin));
 
-            // Top role accent bar
-            GameObject topBar = new GameObject("TopRoleAccent", typeof(RectTransform), typeof(Image));
+            // Top role accent bar (ignored by HorizontalLayoutGroup so it spans the top edge cleanly)
+            GameObject topBar = new GameObject("TopRoleAccent", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             topBar.transform.SetParent(card.transform, false);
+            topBar.GetComponent<LayoutElement>().ignoreLayout = true;
             RectTransform tbRt = topBar.GetComponent<RectTransform>();
             tbRt.anchorMin = new Vector2(0f, 1f);
             tbRt.anchorMax = new Vector2(1f, 1f);
@@ -4375,6 +4376,21 @@ namespace TheLastSignal.UI
             mainMenuNavButtons.Add(btnSettings);
             mainMenuNavButtons.Add(btnQuit);
             WireVerticalNavigation(mainMenuNavButtons);
+
+            // Wire horizontal navigation between Báo lỗi (left) and Thoát trò chơi (right)
+            Navigation bugNav = new Navigation
+            {
+                mode = Navigation.Mode.Explicit,
+                selectOnUp = btnSettings,
+                selectOnDown = btnSolo,
+                selectOnLeft = btnQuit,
+                selectOnRight = btnQuit
+            };
+            btnBugReport.navigation = bugNav;
+            Navigation quitNav = btnQuit.navigation;
+            quitNav.selectOnLeft = btnBugReport;
+            quitNav.selectOnRight = btnBugReport;
+            btnQuit.navigation = quitNav;
 
             // Diegetic Telemetry Footer aligned to 106px grid margins: prominent gameplay controls left, subdued metadata right
             GameObject footer = new GameObject("MainMenuFooter", typeof(RectTransform));
