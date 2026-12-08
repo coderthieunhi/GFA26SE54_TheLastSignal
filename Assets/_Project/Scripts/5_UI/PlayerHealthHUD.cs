@@ -954,7 +954,7 @@ namespace TheLastSignal.UI
                         new Color(0.66f, 0.44f, 0.09f, 1f),
                         GameLocalization.Text("THỂ LỰC <b>100</b> / 100", "STAMINA <b>100</b> / 100"),
                         whiteSprite,
-                        sharedFont);
+                        monoFont ?? sharedFont);
                 }
                 else
                 {
@@ -1012,7 +1012,7 @@ namespace TheLastSignal.UI
             Color fillColor,
             string defaultLabel,
             Sprite whiteSprite,
-            TMP_FontAsset sharedFont)
+            TMP_FontAsset preferredFont)
         {
             Transform existing = panelTransform.Find(trackName);
             if (existing != null) Destroy(existing.gameObject);
@@ -1042,9 +1042,8 @@ namespace TheLastSignal.UI
             GameObject txtObj = new GameObject(textName);
             txtObj.transform.SetParent(trackObj.transform, false);
             TextMeshProUGUI labelTmp = txtObj.AddComponent<TextMeshProUGUI>();
-            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
-            if (monoFont != null) labelTmp.font = monoFont;
-            else if (sharedFont != null) labelTmp.font = sharedFont;
+            TMP_FontAsset resolvedFont = preferredFont ?? VietnameseUiFontUtility.GetMonoFont() ?? VietnameseUiFontUtility.GetSharedFont();
+            if (resolvedFont != null) labelTmp.font = resolvedFont;
             labelTmp.text = defaultLabel;
             labelTmp.fontSize = 12.5f;
             labelTmp.fontStyle = FontStyles.Bold;

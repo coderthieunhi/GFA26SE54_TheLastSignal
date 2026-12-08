@@ -2500,7 +2500,7 @@ namespace TheLastSignal.UI
             }
 
             CreateLabel(infoCol.transform, statusText, 0f, statusCol,
-                13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f, VietnameseUiFontUtility.GetMonoFont());
+                13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f, VietnameseUiFontUtility.GetSharedFont());
 
             spawnedSkinCards.Add((skin, bgImg));
             return card;

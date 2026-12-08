@@ -1086,6 +1086,7 @@ namespace TheLastSignal.UI
         private void BuildRolePanel()
         {
             if (rolePanel != null) return;
+            TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
             TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
             TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
 
@@ -1152,7 +1153,8 @@ namespace TheLastSignal.UI
             GameObject statusObj = new GameObject("Status_Detail");
             statusObj.transform.SetParent(rolePanel.transform, false);
             statusDetailText = statusObj.AddComponent<TextMeshProUGUI>();
-            if (monoFont != null) statusDetailText.font = monoFont;
+            TMP_FontAsset detailFont = sharedFont ?? monoFont;
+            if (detailFont != null) statusDetailText.font = detailFont;
             statusDetailText.fontSize = 13f;
             statusDetailText.alignment = TextAlignmentOptions.Left;
             statusDetailText.raycastTarget = false;

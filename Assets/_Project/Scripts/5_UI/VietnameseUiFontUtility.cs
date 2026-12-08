@@ -13,10 +13,12 @@ namespace TheLastSignal.UI
     public static class VietnameseUiFontUtility
     {
         private const string ProbeVietnameseChars =
-            "AÀÁẠĂẮẶÂẤẬĐEÈÉẸÊẾỆIÌÍỊOÒÓỌÔỐỘƠỚỢUÙÚỤƯỨỰYỲÝỴ" +
-            "aàáạăắặâấậđeèéẹêếệiìíịoòóọôốộơớợuùúụưứựyỳýỵ" +
+            "AÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐEÈÉẺẼẸÊỀẾỂỄỆIÌÍỈĨỊ" +
+            "OÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢUÙÚỦŨỤƯỪỨỬỮỰYỲÝỶỸỴ" +
+            "aàáảãạăằắẳẵặâầấẩẫậđeèéẻẽẹêềếểễệiìíỉĩị" +
+            "oòóỏõọôồốổỗộơờớởỡợuùúủũụưừứửữựyỳýỷỹỵ" +
             "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
-            " •←→✓●★⚠+-/:.,!?()[]{}|%°#&_'\"";
+            " •←→✓●★⚠+-/:.,!?()[]{}|%°#&_'\"▼▲";
 
         private static TMP_FontAsset cachedSharedFont;
         private static TMP_FontAsset cachedDisplayFont;
@@ -98,6 +100,10 @@ namespace TheLastSignal.UI
 
         public static TMP_FontAsset GetDisplayFont()
         {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                return GetSharedFont();
+            }
             if (!IsValid(cachedDisplayFont))
             {
                 TMP_FontAsset shared = GetSharedFont();
@@ -113,6 +119,10 @@ namespace TheLastSignal.UI
 
         public static TMP_FontAsset GetMonoFont()
         {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                return GetSharedFont();
+            }
             if (!IsValid(cachedMonoFont))
             {
                 GetSharedFont();
@@ -278,6 +288,22 @@ namespace TheLastSignal.UI
             return null;
         }
 
+        private static bool HasUsableMaterialTexture(TMP_FontAsset font)
+        {
+            if (!IsValid(font)) return false;
+            try
+            {
+                Material mat = font.material;
+                return mat != null &&
+                       mat.HasProperty(ShaderUtilities.ID_MainTex) &&
+                       mat.GetTexture(ShaderUtilities.ID_MainTex) != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static void AttachFallbackFonts(TMP_FontAsset font, bool includeSharedFallback)
         {
             if (font == null) return;
@@ -286,14 +312,20 @@ namespace TheLastSignal.UI
                 font.fallbackFontAssetTable = new List<TMP_FontAsset>();
             }
 
-            if (includeSharedFallback && IsValid(cachedSharedFont) && cachedSharedFont != font &&
+            // On -nographics (NullGfxDevice), fallback material lookups fail if material _MainTex is unavailable.
+            if (!HasUsableMaterialTexture(font))
+            {
+                return;
+            }
+
+            if (includeSharedFallback && HasUsableMaterialTexture(cachedSharedFont) && cachedSharedFont != font &&
                 !font.fallbackFontAssetTable.Contains(cachedSharedFont))
             {
                 font.fallbackFontAssetTable.Add(cachedSharedFont);
             }
 
             TMP_FontAsset defaultFont = TMP_Settings.defaultFontAsset;
-            if (defaultFont != null && defaultFont != font && !font.fallbackFontAssetTable.Contains(defaultFont))
+            if (HasUsableMaterialTexture(defaultFont) && defaultFont != font && !font.fallbackFontAssetTable.Contains(defaultFont))
             {
                 font.fallbackFontAssetTable.Add(defaultFont);
             }
