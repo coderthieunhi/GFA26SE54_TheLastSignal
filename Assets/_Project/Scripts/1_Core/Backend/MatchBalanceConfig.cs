@@ -43,7 +43,7 @@ namespace TheLastSignal.Core.Backend
 
         // 3. SANITY_LIGHTING
         public float maxSanity = 100.0f;
-        public float sanityDarknessDrainPerSec = 0.50f;
+        public float sanityDarknessDrainPerSec = 0.65f;
         public float sanityFlashlightDrainMultiplier = 0.50f;
         public float sanityLightRecoveryPerSec = 1.00f;
         public float sanityTeammateRadius = 4.0f;
@@ -99,7 +99,7 @@ namespace TheLastSignal.Core.Backend
         public float shadePvpDarknessSpeedMultiplier = 1.15f;
         public float shadePvpLightSlowMultiplier = 0.72f;
         public float shadePvpStrongLightSlowMultiplier = 0.60f;
-        public float shadePvpSlashDamage = 50.0f;
+        public float shadePvpSlashDamage = 20.0f;
         public float shadePvpSlashCooldownSec = 0.70f;
         public float shadePvpSlashRange = 1.80f;
         public float shadePvpDownedBleedoutDamageSec = 30.0f;
@@ -115,7 +115,7 @@ namespace TheLastSignal.Core.Backend
         public float shadeAiSafeZoneRepelDurationSec = 3.0f;
         public float shadeAiSightRange = 8.5f;
         public float shadeAiHearingMovingRange = 3.4f;
-        public float shadeAiSlashDamage = 34.0f;
+        public float shadeAiSlashDamage = 20.0f;
         public float shadeAiSlashCooldownSec = 4.95f;
         public float shadeAiDashCooldownSec = 25.5f;
         public float shadeAiDashDistance = 4.2f;

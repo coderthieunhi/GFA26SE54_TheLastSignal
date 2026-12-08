@@ -63,7 +63,7 @@ namespace TheLastSignal.Editor.Tests
             Assert.AreEqual(5, cfg.requiredRepairs);
             Assert.AreEqual(70.0f, cfg.evacuationDurationSec, 0.001f);
             Assert.AreEqual(3.0f, cfg.survivorMoveSpeed, 0.001f);
-            Assert.AreEqual(50.0f, cfg.shadePvpSlashDamage, 0.001f);
+            Assert.AreEqual(20.0f, cfg.shadePvpSlashDamage, 0.001f);
         }
 
         [Test]

@@ -29,7 +29,7 @@ namespace TheLastSignal.Entities.Monster
             NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
 
         [Header("Claw Slash Tunables (2 Hits to Down)")]
-        [SerializeField] private float slashDamage = 50.0f;
+        [SerializeField] private float slashDamage = 20.0f;
         [SerializeField] private float slashCooldown = 0.7f;
         [SerializeField] private float slashRange = 1.8f;
 

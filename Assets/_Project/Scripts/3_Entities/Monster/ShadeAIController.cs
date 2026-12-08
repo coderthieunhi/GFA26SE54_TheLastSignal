@@ -46,7 +46,7 @@ namespace TheLastSignal.Entities.Monster
         [SerializeField] private float safeZoneRepelDuration = 3.0f;
 
         [Header("Claw Slash (3 Hits to Down)")]
-        [SerializeField] private float slashDamage = 34f;
+        [SerializeField] private float slashDamage = 20f;
         [SerializeField] private float slashTriggerRange = 1.65f;
         [SerializeField] private float slashHitRadius = 1.15f;
         [SerializeField] private float slashCooldown = 4.95f;

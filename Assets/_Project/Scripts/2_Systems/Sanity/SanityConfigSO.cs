@@ -15,7 +15,7 @@ namespace TheLastSignal.Systems.Sanity
         [SerializeField] private float tickIntervalSeconds = 0.5f;
 
         [Header("Drain / Recovery (per second)")]
-        [SerializeField] private float darknessDrainPerSecond = 0.5f;
+        [SerializeField] private float darknessDrainPerSecond = 0.65f;
         [Tooltip("Multiplies darknessDrainPerSecond while the player's own flashlight is on and they " +
                  "are still in darkness (does not by itself count as 'in light').")]
         [SerializeField] private float flashlightDrainMultiplier = 0.5f;

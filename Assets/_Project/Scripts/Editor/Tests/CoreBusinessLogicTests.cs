@@ -44,8 +44,8 @@ namespace TheLastSignal.Editor.Tests
                 nearTeammate: false,
                 tickSeconds: 2.0f);
 
-            // Default drain is 0.5/s -> -1.0 in 2s
-            Assert.AreEqual(79.0f, result, 0.001f);
+            // Default drain is 0.65/s -> -1.30 in 2s
+            Assert.AreEqual(78.7f, result, 0.001f);
         }
 
         [Test]
@@ -59,8 +59,8 @@ namespace TheLastSignal.Editor.Tests
                 nearTeammate: false,
                 tickSeconds: 2.0f);
 
-            // Default drain 0.5/s * 0.5 mult = 0.25/s -> -0.5 in 2s
-            Assert.AreEqual(79.5f, result, 0.001f);
+            // Default drain 0.65/s * 0.5 mult = 0.325/s -> -0.65 in 2s
+            Assert.AreEqual(79.35f, result, 0.001f);
         }
 
         [Test]
