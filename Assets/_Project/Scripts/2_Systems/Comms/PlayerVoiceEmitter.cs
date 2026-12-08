@@ -95,10 +95,8 @@ namespace TheLastSignal.Systems.Comms
                 if (src == null) src = slotGo.AddComponent<AudioSource>();
                 src.playOnAwake = false;
                 src.loop = false;
-                src.spatialBlend = 0.30f; // Subtle 2D/3D tactical radio positioning
-                src.rolloffMode = AudioRolloffMode.Linear;
-                src.minDistance = 2f;
-                src.maxDistance = 25f;
+                src.spatialBlend = 0f; // 2D walkie-talkie team radio audible across entire station
+                src.volume = 0.95f;
                 src.dopplerLevel = 0f;
 
                 AudioHighPassFilter hp = slotGo.GetComponent<AudioHighPassFilter>();
@@ -120,10 +118,8 @@ namespace TheLastSignal.Systems.Comms
             radioEffectsAudioSource = fxGo.GetComponent<AudioSource>();
             if (radioEffectsAudioSource == null) radioEffectsAudioSource = fxGo.AddComponent<AudioSource>();
             radioEffectsAudioSource.playOnAwake = false;
-            radioEffectsAudioSource.spatialBlend = 0.30f;
-            radioEffectsAudioSource.rolloffMode = AudioRolloffMode.Linear;
-            radioEffectsAudioSource.minDistance = 2f;
-            radioEffectsAudioSource.maxDistance = 25f;
+            radioEffectsAudioSource.spatialBlend = 0f;
+            radioEffectsAudioSource.volume = 0.85f;
             radioEffectsAudioSource.dopplerLevel = 0f;
         }
 
@@ -170,7 +166,12 @@ namespace TheLastSignal.Systems.Comms
             currentVoiceLevel = VoiceAudioSynthesizer.CalculateRms(samples, samples.Length);
             OnSpeakingStateChanged?.Invoke(true, currentVoiceLevel);
 
-            TheLastSignal.Core.Audio.ProceduralAudioUtility.ApplyChunkEdgeTaper(samples, Mathf.Min(48, samples.Length / 4));
+            TheLastSignal.Core.Audio.ProceduralAudioUtility.ApplyChunkEdgeTaper(samples, Mathf.Min(24, samples.Length / 4));
+
+            for (int i = 0; i < samples.Length; i++)
+            {
+                samples[i] = Mathf.Clamp(samples[i] * 1.5f, -0.95f, 0.95f);
+            }
 
             int slot = nextStreamIndex;
             nextStreamIndex = (nextStreamIndex + 1) % StreamSlotCount;

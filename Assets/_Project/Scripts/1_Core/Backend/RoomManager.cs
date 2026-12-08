@@ -16,8 +16,10 @@ namespace TheLastSignal.Core.Backend
     {
         public static RoomManager Instance { get; private set; }
 
+        public const string DefaultOnlineBackendUrl = "http://103.77.242.55:8080";
+
         [Header("Backend Connection")]
-        [SerializeField] private string backendUrl = "http://localhost:8080";
+        [SerializeField] private string backendUrl = DefaultOnlineBackendUrl;
         [SerializeField] private float pollIntervalSeconds = 1.5f;
         [SerializeField] private int requestTimeoutSeconds = 5;
 
@@ -83,11 +85,21 @@ namespace TheLastSignal.Core.Backend
             if (PlayerPrefs.HasKey(BackendUrlPrefKey))
             {
                 string savedUrl = PlayerPrefs.GetString(BackendUrlPrefKey);
-                if (!string.IsNullOrWhiteSpace(savedUrl))
+                if (!string.IsNullOrWhiteSpace(savedUrl) &&
+                    savedUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    savedUrl.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    savedUrl.IndexOf("100.124.99.89", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     backendUrl = savedUrl;
                 }
             }
+            if (string.IsNullOrWhiteSpace(backendUrl))
+            {
+                backendUrl = DefaultOnlineBackendUrl;
+            }
+            PlayerPrefs.SetString(BackendUrlPrefKey, backendUrl);
+            PlayerPrefs.SetString("TLS_LastBackendUrl", backendUrl);
+            PlayerPrefs.Save();
 
             apiClient = new RoomApiClient(backendUrl, requestTimeoutSeconds);
         }
