@@ -1,10 +1,15 @@
+using System.Collections;
 using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.UI;
+using TMPro;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.Interaction;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.UI;
 
 namespace TheLastSignal.Entities.Environment
 {
@@ -79,6 +84,16 @@ namespace TheLastSignal.Entities.Environment
         private AudioSource audioSource;
         private bool hasInitializedVisualState = false;
 
+        // Shade Node B prying & temporary auto-reclose runtime state
+        private PlayerController shadeBreachChanneler;
+        private float shadeBreachProgress;
+        private float shadeBreachDuration = 1.8f;
+        private float nextBreachNoiseTime;
+        private Coroutine temporaryAutoCloseCoroutine;
+        private GameObject breachProgressRoot;
+        private Image breachFillImage;
+        private TextMeshProUGUI breachLabel;
+
         private static Sprite sharedVaporSprite;
         private static AudioClip sharedOpenClip;
         private static AudioClip sharedCloseClip;
@@ -103,11 +118,12 @@ namespace TheLastSignal.Entities.Environment
         {
             get
             {
-                if (IsNodeBControlledDoor && IsShadeAllowedBlackoutBreach(PlayerController.Local))
+                if (IsNodeBControlledDoor && IsShadeAllowedNodeBBreach(PlayerController.Local))
                 {
-                    return CurrentState == DoorState.Open
-                        ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName}", $"[E] Close {DisplayDoorName} Door")
-                        : TheLastSignal.Core.GameLocalization.Text($"[E] Phá Cửa Thoát Node B ({DisplayDoorName})", $"[E] Breach Node B Exit ({DisplayDoorName})");
+                    float sec = GetShadeBreachDuration();
+                    return TheLastSignal.Core.GameLocalization.Text(
+                        $"[E] Giữ {sec:0.0}s: Cạy Cửa {DisplayDoorName} (Gây tiếng động)",
+                        $"[E] Hold {sec:0.0}s: Pry Open {DisplayDoorName} (Noise)");
                 }
                 return CurrentState == DoorState.Open
                     ? TheLastSignal.Core.GameLocalization.Text($"[E] Đóng Cửa {DisplayDoorName} (Gây tiếng động)", $"[E] Close {DisplayDoorName} Door (Noise)")
@@ -122,28 +138,44 @@ namespace TheLastSignal.Entities.Environment
             doorName == "Door_MessHall" ||
             doorName == "Door_VentShaft";
 
+        public bool IsAirlockDoor =>
+            !string.IsNullOrEmpty(doorName) &&
+            doorName.IndexOf("Airlock", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+        public bool IsDroneTemporaryOpenDoor => IsNodeBControlledDoor || IsAirlockDoor;
+
+        public bool HasTemporaryOpenActive => temporaryAutoCloseCoroutine != null;
+
         public bool BlocksMonsterInteraction =>
             blockMonsterInteraction ||
             (!string.IsNullOrEmpty(doorName) &&
              (doorName.IndexOf("Airlock", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
               doorName.IndexOf("Bedroom", System.StringComparison.OrdinalIgnoreCase) >= 0));
 
-        /// <summary>
-        /// Prevents The Shade from getting soft-locked inside Node B when the power matrix enters Blackout:
-        /// during Blackout_Overload, The Shade can force-open Node B blast doors (except Airlock/Bedroom) to exit.
-        /// </summary>
-        private bool IsShadeAllowedBlackoutBreach(PlayerController player)
+        private float GetShadeBreachDuration()
         {
-            if (player == null || !player.IsMonster || BlocksMonsterInteraction) return false;
             NodeBJunctionTerminal hub = NodeBJunctionTerminal.ActiveInstance;
-            return hub != null && hub.IsBlackout;
+            return (hub != null && hub.IsBlackout) ? 1.5f : 1.8f;
+        }
+
+        /// <summary>
+        /// Option 1: The Shade can pry open closed Node B doors (Cargo Hold, Mess Hall, Vent Shaft) with
+        /// a short delay + loud warning noise so survivors cannot trap Shade out, while Airlock/Bedroom remain blocked.
+        /// </summary>
+        private bool IsShadeAllowedNodeBBreach(PlayerController player)
+        {
+            return player != null &&
+                   player.IsMonster &&
+                   !BlocksMonsterInteraction &&
+                   IsNodeBControlledDoor &&
+                   CurrentState == DoorState.Closed;
         }
 
         public bool CanInteract(PlayerController player)
         {
             if (IsNodeBControlledDoor)
             {
-                return IsShadeAllowedBlackoutBreach(player);
+                return IsShadeAllowedNodeBBreach(player);
             }
 
             if (player != null && player.IsMonster && BlocksMonsterInteraction)
@@ -197,6 +229,12 @@ namespace TheLastSignal.Entities.Environment
         public override void OnNetworkDespawn()
         {
             networkState.OnValueChanged -= HandleNetworkStateChanged;
+            CancelShadeBreachChannel();
+            if (temporaryAutoCloseCoroutine != null)
+            {
+                StopCoroutine(temporaryAutoCloseCoroutine);
+                temporaryAutoCloseCoroutine = null;
+            }
             base.OnNetworkDespawn();
         }
 
@@ -261,8 +299,12 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void Interact(PlayerController player)
         {
-            if (IsNodeBControlledDoor && !IsShadeAllowedBlackoutBreach(player))
+            if (IsNodeBControlledDoor)
             {
+                if (IsShadeAllowedNodeBBreach(player))
+                {
+                    StartShadeBreachChannel(player);
+                }
                 return;
             }
 
@@ -337,7 +379,7 @@ namespace TheLastSignal.Entities.Environment
                 }
             }
 
-            if (IsNodeBControlledDoor && !IsShadeAllowedBlackoutBreach(senderPlayer))
+            if (IsNodeBControlledDoor)
             {
                 return;
             }
@@ -348,8 +390,264 @@ namespace TheLastSignal.Entities.Environment
                 return;
             }
 
-            networkState.Value = networkState.Value == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+            DoorState next = networkState.Value == DoorState.Closed ? DoorState.Open : DoorState.Closed;
+            if (next == DoorState.Closed && temporaryAutoCloseCoroutine != null)
+            {
+                StopCoroutine(temporaryAutoCloseCoroutine);
+                temporaryAutoCloseCoroutine = null;
+            }
+            networkState.Value = next;
             Debug.Log($"<color=cyan>[DoorController]</color> {doorName} toggled to {networkState.Value}");
+        }
+
+        private void Update()
+        {
+            if (shadeBreachChanneler != null)
+            {
+                TickShadeBreachChannel();
+            }
+        }
+
+        private void StartShadeBreachChannel(PlayerController player)
+        {
+            if (player == null || shadeBreachChanneler == player) return;
+            shadeBreachChanneler = player;
+            shadeBreachProgress = 0f;
+            shadeBreachDuration = GetShadeBreachDuration();
+            nextBreachNoiseTime = Time.unscaledTime;
+            EnsureBreachProgressUi();
+            if (breachProgressRoot != null)
+            {
+                breachProgressRoot.SetActive(true);
+            }
+            UpdateBreachProgressUi(0f);
+        }
+
+        private void TickShadeBreachChannel()
+        {
+            if (shadeBreachChanneler == null ||
+                CurrentState == DoorState.Open ||
+                PauseMenuUI.IsPaused ||
+                SurvivorChatUI.IsTyping ||
+                shadeBreachChanneler.IsMovementLocked ||
+                !shadeBreachChanneler.IsMonster ||
+                (shadeBreachChanneler.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) ||
+                (shadeBreachChanneler.TryGetComponent(out ShadeStunState stun) && stun.IsStunned))
+            {
+                CancelShadeBreachChannel();
+                return;
+            }
+
+            if (Keyboard.current == null || !Keyboard.current.eKey.isPressed)
+            {
+                CancelShadeBreachChannel();
+                return;
+            }
+
+            float maxAllowed = Mathf.Max(shadeBreachChanneler.InteractionRange + 1.2f, 2.6f);
+            Vector2 playerPos = shadeBreachChanneler.transform.position;
+            Vector2 anchor = physicalCollider != null ? physicalCollider.ClosestPoint(playerPos) : (Vector2)transform.position;
+            if ((playerPos - anchor).sqrMagnitude > maxAllowed * maxAllowed)
+            {
+                CancelShadeBreachChannel();
+                return;
+            }
+
+            if (Time.unscaledTime >= nextBreachNoiseTime)
+            {
+                nextBreachNoiseTime = Time.unscaledTime + 0.65f;
+                TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                    transform.position, 10.5f, true, new Color(1f, 0.35f, 0.25f, 0.38f), 1.1f);
+                if (Application.isPlaying && GameBootstrap.CurrentMode != LaunchMode.DedicatedServer)
+                {
+                    EnsureAudioSetup();
+                    if (sharedCloseClip != null)
+                    {
+                        TheLastSignal.Core.Audio.ProceduralAudioUtility.PlayWorldOneShot(
+                            sharedCloseClip, transform.position, 0.55f, 0.78f, 2.0f, 16.0f);
+                    }
+                }
+            }
+
+            shadeBreachProgress += Time.deltaTime;
+            float pct = Mathf.Clamp01(shadeBreachProgress / Mathf.Max(0.2f, shadeBreachDuration));
+            UpdateBreachProgressUi(pct);
+
+            if (shadeBreachProgress >= shadeBreachDuration)
+            {
+                CancelShadeBreachChannel();
+                if (IsSpawned)
+                {
+                    RequestShadeNodeBBreachRpc();
+                }
+                else
+                {
+                    ServerOpenTemporarily(8.0f, loudNoise: true);
+                }
+            }
+        }
+
+        private void CancelShadeBreachChannel()
+        {
+            shadeBreachChanneler = null;
+            shadeBreachProgress = 0f;
+            if (breachProgressRoot != null)
+            {
+                breachProgressRoot.SetActive(false);
+            }
+        }
+
+        private void EnsureBreachProgressUi()
+        {
+            if (breachProgressRoot != null || GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+
+            breachProgressRoot = new GameObject("ShadeBreachProgressUI", typeof(RectTransform), typeof(Canvas));
+            breachProgressRoot.transform.SetParent(transform, false);
+            breachProgressRoot.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+
+            Canvas canvas = breachProgressRoot.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingLayerName = "UI";
+            canvas.sortingOrder = 55;
+
+            RectTransform rt = breachProgressRoot.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(220f, 38f);
+            rt.localScale = new Vector3(0.011f, 0.011f, 1f);
+
+            GameObject bgGo = new GameObject("Bg", typeof(RectTransform), typeof(Image));
+            bgGo.transform.SetParent(breachProgressRoot.transform, false);
+            RectTransform bgRt = bgGo.GetComponent<RectTransform>();
+            bgRt.anchorMin = Vector2.zero;
+            bgRt.anchorMax = Vector2.one;
+            bgRt.offsetMin = Vector2.zero;
+            bgRt.offsetMax = Vector2.zero;
+            bgGo.GetComponent<Image>().color = new Color(0.05f, 0.02f, 0.03f, 0.90f);
+
+            GameObject fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(bgGo.transform, false);
+            RectTransform fRt = fillGo.GetComponent<RectTransform>();
+            fRt.anchorMin = new Vector2(0.04f, 0.14f);
+            fRt.anchorMax = new Vector2(0.96f, 0.34f);
+            fRt.pivot = new Vector2(0f, 0.5f);
+            fRt.offsetMin = Vector2.zero;
+            fRt.offsetMax = Vector2.zero;
+            breachFillImage = fillGo.GetComponent<Image>();
+            breachFillImage.color = new Color(0.95f, 0.24f, 0.20f, 1f);
+
+            GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            lblGo.transform.SetParent(bgGo.transform, false);
+            RectTransform lRt = lblGo.GetComponent<RectTransform>();
+            lRt.anchorMin = new Vector2(0f, 0.38f);
+            lRt.anchorMax = Vector2.one;
+            lRt.offsetMin = new Vector2(6f, 0f);
+            lRt.offsetMax = new Vector2(-6f, -2f);
+            breachLabel = lblGo.GetComponent<TextMeshProUGUI>();
+            TMP_FontAsset font = VietnameseUiFontUtility.GetSharedFont();
+            if (font != null) breachLabel.font = font;
+            breachLabel.fontSize = 15f;
+            breachLabel.fontStyle = FontStyles.Bold;
+            breachLabel.color = new Color(1f, 0.78f, 0.72f, 1f);
+            breachLabel.alignment = TextAlignmentOptions.Center;
+            breachLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            breachProgressRoot.SetActive(false);
+        }
+
+        private void UpdateBreachProgressUi(float pct)
+        {
+            if (breachFillImage != null)
+            {
+                RectTransform fRt = breachFillImage.rectTransform;
+                fRt.anchorMax = new Vector2(Mathf.Lerp(0.04f, 0.96f, pct), 0.34f);
+            }
+            if (breachLabel != null)
+            {
+                int p = Mathf.RoundToInt(pct * 100f);
+                breachLabel.text = TheLastSignal.Core.GameLocalization.Text($"ĐANG CẠY CỬA ({p}%)...", $"PRYING DOOR ({p}%)...");
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestShadeNodeBBreachRpc(RpcParams rpcParams = default)
+        {
+            if (TheLastSignal.Core.GameManager.Instance != null && !TheLastSignal.Core.GameManager.Instance.IsPlaying)
+            {
+                return;
+            }
+            if (!IsNodeBControlledDoor || BlocksMonsterInteraction)
+            {
+                return;
+            }
+
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            if (NetworkManager == null ||
+                !NetworkManager.ConnectedClients.TryGetValue(senderId, out NetworkClient senderClient) ||
+                senderClient.PlayerObject == null)
+            {
+                return;
+            }
+
+            if (!senderClient.PlayerObject.TryGetComponent(out PlayerController senderPlayer) || !senderPlayer.IsMonster)
+            {
+                return;
+            }
+            if (senderPlayer.TryGetComponent(out PlayerHealth health) && !health.IsAlive)
+            {
+                return;
+            }
+            if (senderPlayer.TryGetComponent(out ShadeStunState stun) && stun.IsStunned)
+            {
+                return;
+            }
+            if (!IsSenderInRange(senderId))
+            {
+                return;
+            }
+
+            ServerOpenTemporarily(8.0f, loudNoise: true);
+        }
+
+        private void ServerOpenTemporarily(float openDurationSeconds, bool loudNoise)
+        {
+            if (temporaryAutoCloseCoroutine != null)
+            {
+                StopCoroutine(temporaryAutoCloseCoroutine);
+                temporaryAutoCloseCoroutine = null;
+            }
+
+            if (IsSpawned)
+            {
+                if (!IsServer) return;
+                networkState.Value = DoorState.Open;
+            }
+            else
+            {
+                localState = DoorState.Open;
+                ApplyState(playFeedback: true);
+            }
+
+            TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
+                transform.position,
+                loudNoise ? 12.5f : 7.2f,
+                true,
+                loudNoise ? new Color(1.0f, 0.25f, 0.20f, 0.45f) : new Color(0.65f, 0.85f, 1.0f, 0.28f),
+                loudNoise ? 1.35f : 1.15f);
+
+            temporaryAutoCloseCoroutine = StartCoroutine(AutoRecloseDoorAfterDelay(openDurationSeconds));
+        }
+
+        private IEnumerator AutoRecloseDoorAfterDelay(float delaySeconds)
+        {
+            yield return new WaitForSeconds(delaySeconds);
+            temporaryAutoCloseCoroutine = null;
+
+            if ((!IsSpawned || IsServer) && CurrentState == DoorState.Open)
+            {
+                NodeBJunctionTerminal hub = NodeBJunctionTerminal.ActiveInstance;
+                if (hub == null || !hub.IsDoorPoweredByActiveRoute(this))
+                {
+                    SetState(DoorState.Closed);
+                }
+            }
         }
 
         private bool IsSenderInRange(ulong clientId)
@@ -388,19 +686,54 @@ namespace TheLastSignal.Entities.Environment
         }
 
         /// <summary>
-        /// Authoritatively toggles a manual door when triggered remotely by the Recon Drone.
-        /// Rejects Node-B locked doors; handles both Netcode and offline single-player cleanly.
+        /// Authoritatively overrides a door remotely by the Recon Drone:
+        /// - Manual doors toggle Open/Closed permanently until next toggle.
+        /// - Node B &amp; Airlock doors open temporarily for 1.5s then auto-close cleanly (if not powered open by Node B).
         /// </summary>
         public bool ServerToggleFromDrone()
         {
-            if (IsNodeBControlledDoor)
+            return ServerToggleFromDrone(out _, out _);
+        }
+
+        public bool ServerToggleFromDrone(out bool openedTemporarily, out float tempDurationSeconds)
+        {
+            openedTemporarily = false;
+            tempDurationSeconds = 0f;
+
+            if (IsSpawned && !IsServer) return false;
+
+            if (IsDroneTemporaryOpenDoor)
             {
+                if (CurrentState == DoorState.Closed)
+                {
+                    ServerOpenTemporarily(1.5f, loudNoise: false);
+                    openedTemporarily = true;
+                    tempDurationSeconds = 1.5f;
+                    return true;
+                }
+
+                // If Airlock door is currently open, allow drone to seal it normally
+                if (IsAirlockDoor)
+                {
+                    SetState(DoorState.Closed);
+                    return true;
+                }
+
+                // Node B door already temporarily forced open by timer -> refresh 1.5s window
+                if (temporaryAutoCloseCoroutine != null)
+                {
+                    ServerOpenTemporarily(1.5f, loudNoise: false);
+                    openedTemporarily = true;
+                    tempDurationSeconds = 1.5f;
+                    return true;
+                }
+
+                // Node B door is currently powered open by the Junction Hub
                 return false;
             }
 
             if (IsSpawned)
             {
-                if (!IsServer) return false;
                 networkState.Value = networkState.Value == DoorState.Closed ? DoorState.Open : DoorState.Closed;
             }
             else
@@ -416,6 +749,11 @@ namespace TheLastSignal.Entities.Environment
         /// <summary>Host-only direct setter, kept for any future Host-side tooling that needs to force a state.</summary>
         public void SetState(DoorState state)
         {
+            if (state == DoorState.Closed && temporaryAutoCloseCoroutine != null)
+            {
+                StopCoroutine(temporaryAutoCloseCoroutine);
+                temporaryAutoCloseCoroutine = null;
+            }
             if (IsSpawned)
             {
                 if (IsServer)
