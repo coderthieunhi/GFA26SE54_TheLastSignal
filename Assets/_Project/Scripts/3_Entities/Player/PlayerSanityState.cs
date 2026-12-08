@@ -26,12 +26,17 @@ namespace TheLastSignal.Entities.Player
         private readonly NetworkVariable<float> sanity = new NetworkVariable<float>(
             100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        private readonly NetworkVariable<sbyte> sanityTrend = new NetworkVariable<sbyte>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         private float offlineSanity = 100f;
+        private sbyte offlineSanityTrend = 0;
 
         /// <summary>Invoked on every peer whenever the replicated (or offline) sanity value changes.</summary>
         public event Action<float> OnSanityChanged;
 
         public float Sanity => IsNetworkSessionActive && IsSpawned ? sanity.Value : offlineSanity;
+        public sbyte SanityTrend => IsNetworkSessionActive && IsSpawned ? sanityTrend.Value : offlineSanityTrend;
 
         /// <summary>Stable per-player id SanitySystem/threshold events key off.</summary>
         public ulong PlayerId => IsNetworkSessionActive && IsSpawned
@@ -46,6 +51,7 @@ namespace TheLastSignal.Entities.Player
             if (IsServer)
             {
                 sanity.Value = 100f;
+                sanityTrend.Value = 0;
             }
 
             OnSanityChanged?.Invoke(Sanity);
@@ -81,6 +87,7 @@ namespace TheLastSignal.Entities.Player
             if (!IsNetworkSessionActive)
             {
                 offlineSanity = 100f;
+                offlineSanityTrend = 0;
                 OnSanityChanged?.Invoke(offlineSanity);
             }
         }
@@ -105,6 +112,37 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        /// <summary>Server-only (or offline) writer for replicated SanityTrend (-2..+2).</summary>
+        public void ServerSetSanityTrend(sbyte trend)
+        {
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer) return;
+                if (sanityTrend.Value != trend)
+                {
+                    sanityTrend.Value = trend;
+                }
+            }
+            else if (offlineSanityTrend != trend)
+            {
+                offlineSanityTrend = trend;
+            }
+        }
+
+        /// <summary>
+        /// Server-only (or offline) relative sanity adjustment used for burst drains (hits, witness)
+        /// and morale recovery (station repair, revive).
+        /// </summary>
+        public void ServerAdjustSanity(float delta, float maxSanity = 100f)
+        {
+            if (Mathf.Approximately(delta, 0f)) return;
+            if (IsNetworkSessionActive && !IsServer) return;
+
+            float clampedMax = Mathf.Max(1f, maxSanity);
+            float next = Mathf.Clamp(Sanity + delta, 0f, clampedMax);
+            ServerSetSanity(next);
+        }
+
         /// <summary>
         /// Resets to full sanity on session start/restart, mirroring PlayerHealth.ResetHealth() exactly:
         /// called from PlayerController.ResetState() on every peer, but only ever writes the
@@ -119,11 +157,13 @@ namespace TheLastSignal.Entities.Player
                 if (IsServer)
                 {
                     sanity.Value = 100f;
+                    sanityTrend.Value = 0;
                 }
             }
             else
             {
                 offlineSanity = 100f;
+                offlineSanityTrend = 0;
                 OnSanityChanged?.Invoke(offlineSanity);
             }
         }

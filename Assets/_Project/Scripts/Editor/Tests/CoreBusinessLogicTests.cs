@@ -127,6 +127,62 @@ namespace TheLastSignal.Editor.Tests
         }
 
         [Test]
+        public void Sanity_ShadeProximityDoublesDarknessDrainAndDrainsInLight()
+        {
+            float inDarkNearShade = SanitySystem.ApplyTick(
+                sanityConfig,
+                currentValue: 80f,
+                inLight: false,
+                ownFlashlightOn: false,
+                nearTeammate: false,
+                nearEngineer: false,
+                inDroneLight: false,
+                nearShade: true,
+                tickSeconds: 2.0f,
+                out float darkDeltaPerSec);
+
+            // Darkness 0.65/s * 2.0 = -1.30/s -> -2.60 over 2s
+            Assert.AreEqual(-1.30f, darkDeltaPerSec, 0.001f);
+            Assert.AreEqual(77.4f, inDarkNearShade, 0.001f);
+
+            float inLightNearShade = SanitySystem.ApplyTick(
+                sanityConfig,
+                currentValue: 50f,
+                inLight: true,
+                ownFlashlightOn: false,
+                nearTeammate: false,
+                nearEngineer: false,
+                inDroneLight: false,
+                nearShade: true,
+                tickSeconds: 2.0f,
+                out float lightDeltaPerSec);
+
+            // Light recovery 1.0/s - Shade terror 0.85/s = +0.15/s -> +0.30 over 2s
+            Assert.AreEqual(0.15f, lightDeltaPerSec, 0.001f);
+            Assert.AreEqual(50.3f, inLightNearShade, 0.001f);
+        }
+
+        [Test]
+        public void Sanity_DroneSpotlightAddsExtraRecoveryBonus()
+        {
+            float withDrone = SanitySystem.ApplyTick(
+                sanityConfig,
+                currentValue: 40f,
+                inLight: true,
+                ownFlashlightOn: false,
+                nearTeammate: false,
+                nearEngineer: false,
+                inDroneLight: true,
+                nearShade: false,
+                tickSeconds: 2.0f,
+                out float droneDeltaPerSec);
+
+            // Light 1.0/s + Drone 0.60/s = +1.60/s -> +3.20 over 2s
+            Assert.AreEqual(1.60f, droneDeltaPerSec, 0.001f);
+            Assert.AreEqual(43.2f, withDrone, 0.001f);
+        }
+
+        [Test]
         public void RoleAssignment_ProducesUniqueRolesForOneTwoAndThreeSurvivors()
         {
             var rng = new System.Random(42);

@@ -478,17 +478,38 @@ namespace TheLastSignal.UI
                 stateLabel = GameLocalization.Text("ỔN ĐỊNH", "STEADY");
             }
 
+            sbyte trend = boundSanityState != null ? boundSanityState.SanityTrend : (sbyte)0;
+            string trendBadge = trend switch
+            {
+                >= 2 => " <color=#38BDF8>▲▲</color>",
+                1 => " <color=#4ADE80>▲</color>",
+                -1 => " <color=#F59E0B>▼</color>",
+                <= -2 => " <color=#FF3344>▼▼</color>",
+                _ => string.Empty
+            };
+
             if (sanityFillImage != null)
             {
                 sanityFillImage.fillAmount = ratio;
-                sanityFillImage.color = barColor;
+                Color resolvedColor = barColor;
+                if (trend > 0 && ratio < 0.995f)
+                {
+                    float pulse = 0.25f + 0.20f * Mathf.Sin(Time.unscaledTime * 5f);
+                    resolvedColor = Color.Lerp(barColor, new Color(0.22f, 0.92f, 0.78f, 1f), pulse);
+                }
+                else if (sanityValue <= breaking || trend <= -2)
+                {
+                    float pulse = 0.20f + 0.25f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 7f));
+                    resolvedColor = Color.Lerp(barColor, new Color(1f, 0.15f, 0.22f, 1f), pulse);
+                }
+                sanityFillImage.color = resolvedColor;
             }
 
             if (sanityText != null)
             {
                 int curInt = Mathf.CeilToInt(sanityValue);
                 int maxInt = Mathf.CeilToInt(maxSanity);
-                string nextSanity = $"{(GameLocalization.IsEnglish ? "SANITY" : "LÝ TRÍ")} <b>{curInt}</b> / {maxInt}  [{stateLabel}]";
+                string nextSanity = $"{(GameLocalization.IsEnglish ? "SANITY" : "LÝ TRÍ")} <b>{curInt}</b> / {maxInt}  [{stateLabel}]{trendBadge}";
                 if (!string.Equals(cachedSanityText, nextSanity, System.StringComparison.Ordinal))
                 {
                     cachedSanityText = nextSanity;

@@ -177,6 +177,42 @@ namespace TheLastSignal.Systems.Lighting
             return false;
         }
 
+        /// <summary>True if <paramref name="position"/> is actively illuminated by a Drone's spotlight cone.</summary>
+        public bool IsLitByDrone(Vector2 position)
+        {
+            var sources = GameplayLightSource.ActiveSources;
+            for (int i = 0; i < sources.Count; i++)
+            {
+                GameplayLightSource source = sources[i];
+                if (source == null || !source.isActiveAndEnabled || !source.IsEnabled)
+                {
+                    continue;
+                }
+
+                if (source.Type != GameplayLightType.Cone)
+                {
+                    continue;
+                }
+
+                if (source.gameObject.name.IndexOf("DroneCone", System.StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                if (IsSuppressedByBlackout(source, position))
+                {
+                    continue;
+                }
+
+                if (Covers(source, position))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Hook for the Shade epic: identical lighting test as IsLit, named for that call site's intent.
         /// No Shade-specific rule exists yet (e.g. a cone's own owner is never excluded here, since the

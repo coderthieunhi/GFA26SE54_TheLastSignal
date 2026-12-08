@@ -17,7 +17,11 @@ namespace TheLastSignal.Entities.Player
     public class PlayerFlashlightView : MonoBehaviour
     {
         [SerializeField] private PlayerFlashlight flashlight;
+        private PlayerSanityState sanityState;
         private Light2D light2D;
+        private float baseIntensity = 1.65f;
+        private float nextFlickerTime = 4f;
+        private float flickerEndTime = -1f;
         private float currentAngleDegrees;
         private float targetAngleDegrees;
         private bool hasInitialAngle;
@@ -30,6 +34,7 @@ namespace TheLastSignal.Entities.Player
             {
                 flashlight = GetComponentInParent<PlayerFlashlight>();
             }
+            sanityState = GetComponentInParent<PlayerSanityState>();
 
             // Headless: a Dedicated Server never renders (ARCHITECTURE_RULES.md Rule 2/4) — strip this
             // cone's Light2D so the server never carries render-only state.
@@ -41,6 +46,7 @@ namespace TheLastSignal.Entities.Player
             }
 
             SyncLight2DWithConfig();
+            baseIntensity = light2D != null ? light2D.intensity : 1.65f;
         }
 
         private void SyncLight2DWithConfig()
@@ -83,11 +89,65 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
-            if (flashlight == null || !flashlight.IsSpawned || flashlight.IsOwner || !hasInitialAngle) return;
-            if (!Mathf.Approximately(currentAngleDegrees, targetAngleDegrees))
+            if (flashlight == null) return;
+
+            if (flashlight.IsSpawned && !flashlight.IsOwner && hasInitialAngle &&
+                !Mathf.Approximately(currentAngleDegrees, targetAngleDegrees))
             {
                 currentAngleDegrees = Mathf.LerpAngle(currentAngleDegrees, targetAngleDegrees, Mathf.Min(1f, Time.deltaTime * 18f));
                 transform.rotation = Quaternion.Euler(0f, 0f, currentAngleDegrees - 90f);
+            }
+
+            UpdateLowSanityFlicker();
+        }
+
+        private void UpdateLowSanityFlicker()
+        {
+            if (light2D == null) return;
+
+            if (!flashlight.IsOn || sanityState == null)
+            {
+                if (!Mathf.Approximately(light2D.intensity, baseIntensity))
+                {
+                    light2D.intensity = baseIntensity;
+                }
+                flickerEndTime = -1f;
+                return;
+            }
+
+            var cfg = TheLastSignal.Core.GameManager.Instance != null
+                ? TheLastSignal.Core.GameManager.Instance.SanityConfig
+                : null;
+            float breakingThreshold = cfg != null ? cfg.BreakingThreshold : 15f;
+
+            if (sanityState.Sanity > breakingThreshold)
+            {
+                if (!Mathf.Approximately(light2D.intensity, baseIntensity))
+                {
+                    light2D.intensity = baseIntensity;
+                }
+                flickerEndTime = -1f;
+                return;
+            }
+
+            float now = Time.time;
+            if (flickerEndTime < 0f && now >= nextFlickerTime)
+            {
+                flickerEndTime = now + Random.Range(0.22f, 0.38f);
+                nextFlickerTime = now + Random.Range(3.5f, 7.0f);
+            }
+
+            if (now <= flickerEndTime)
+            {
+                light2D.intensity = baseIntensity * Random.Range(0.10f, 0.85f);
+            }
+            else
+            {
+                flickerEndTime = -1f;
+                if (!Mathf.Approximately(light2D.intensity, baseIntensity))
+                {
+                    light2D.intensity = baseIntensity;
+                }
             }
         }
 

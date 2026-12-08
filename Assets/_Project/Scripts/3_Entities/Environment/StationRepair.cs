@@ -466,6 +466,7 @@ namespace TheLastSignal.Entities.Environment
                     ApplyCompletionVisual(true);
                     lightZone?.ServerSetLit(true);
                     NotifyStationCompletedOnce();
+                    AwardStationCompleteSanityBonus(GetClientId(player));
                 }
                 isStationCompleted = predictedFinished;
             }
@@ -507,6 +508,30 @@ namespace TheLastSignal.Entities.Environment
 
             pendingClientStepCallback = onOutcome;
             AdvanceStepRpc();
+        }
+
+        private static void AwardStationCompleteSanityBonus(ulong completingClientId)
+        {
+            var cfg = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            float maxSanity = cfg != null ? cfg.MaxSanity : 100f;
+            float teamBonus = cfg != null ? cfg.StationCompleteTeamSanityBonus : 15f;
+            float repairerExtra = cfg != null ? cfg.StationCompleteRepairerExtraBonus : 5f;
+            if (teamBonus <= 0f && repairerExtra <= 0f) return;
+
+            var states = PlayerSanityState.ActiveStates;
+            for (int i = 0; i < states.Count; i++)
+            {
+                PlayerSanityState state = states[i];
+                if (state == null || !state.isActiveAndEnabled) continue;
+                if (state.TryGetComponent(out PlayerController pc) && pc.IsMonster) continue;
+                if (state.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) continue;
+
+                float bonus = teamBonus + (state.PlayerId == completingClientId ? repairerExtra : 0f);
+                if (bonus > 0f)
+                {
+                    state.ServerAdjustSanity(bonus, maxSanity);
+                }
+            }
         }
 
         private static bool HasSevereSanityPenalty(PlayerController player)
@@ -685,6 +710,7 @@ namespace TheLastSignal.Entities.Environment
                 serverSessionStartSteps.Clear();
                 lightZone?.ServerSetLit(true);
                 NotifyStationCompletedOnce();
+                AwardStationCompleteSanityBonus(completingClientId);
                 if (completingClientId != ulong.MaxValue)
                 {
                     GameManager.Instance?.RecordMachineRepaired(completingClientId);

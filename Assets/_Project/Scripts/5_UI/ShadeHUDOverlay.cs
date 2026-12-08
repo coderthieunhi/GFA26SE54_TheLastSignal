@@ -69,6 +69,7 @@ namespace TheLastSignal.UI
 
         private readonly List<FaultAlertEntry> activeFaultAlerts = new List<FaultAlertEntry>();
         private readonly List<FaultAlertWidget> faultWidgets = new List<FaultAlertWidget>();
+        private readonly List<FaultAlertWidget> panicWidgets = new List<FaultAlertWidget>();
         private Transform faultMarkerContainer;
         private AudioSource faultAlertAudioSource;
         private AudioClip faultAlertClip;
@@ -187,6 +188,7 @@ namespace TheLastSignal.UI
             }
 
             RefreshFaultAlertMarkers(isShade);
+            RefreshBreakingPanicMarkers(isShade);
 
             if (!isShade || combatController == null)
             {
@@ -1015,12 +1017,12 @@ namespace TheLastSignal.UI
             faultMarkerContainer = go.transform;
         }
 
-        private FaultAlertWidget GetOrCreateFaultWidget(int index)
+        private FaultAlertWidget GetOrCreateMarkerWidget(List<FaultAlertWidget> pool, int index, string namePrefix)
         {
             EnsureFaultMarkerContainer();
-            while (faultWidgets.Count <= index)
+            while (pool.Count <= index)
             {
-                GameObject root = new GameObject($"FaultAlert_{faultWidgets.Count}", typeof(RectTransform));
+                GameObject root = new GameObject($"{namePrefix}_{pool.Count}", typeof(RectTransform));
                 root.transform.SetParent(faultMarkerContainer, false);
                 RectTransform rt = root.GetComponent<RectTransform>();
                 rt.sizeDelta = new Vector2(180f, 54f);
@@ -1066,7 +1068,7 @@ namespace TheLastSignal.UI
                 VietnameseUiFontUtility.EnsureValidFonts(txtGo);
 
                 root.SetActive(false);
-                faultWidgets.Add(new FaultAlertWidget
+                pool.Add(new FaultAlertWidget
                 {
                     Root = root,
                     Rect = rt,
@@ -1076,7 +1078,54 @@ namespace TheLastSignal.UI
                 });
             }
 
-            return faultWidgets[index];
+            return pool[index];
+        }
+
+        private static void HideWidgetsFrom(List<FaultAlertWidget> pool, int startIndex)
+        {
+            for (int i = startIndex; i < pool.Count; i++)
+            {
+                if (pool[i].Root != null && pool[i].Root.activeSelf)
+                {
+                    pool[i].Root.SetActive(false);
+                }
+            }
+        }
+
+        private static void PositionMarkerWidget(RectTransform rect, Camera cam, Vector2 worldPosition)
+        {
+            Vector3 vp = cam.WorldToViewportPoint(new Vector3(worldPosition.x, worldPosition.y, 0f));
+            bool inFront = vp.z > 0f;
+            bool onScreen = inFront && vp.x >= 0.05f && vp.x <= 0.95f && vp.y >= 0.08f && vp.y <= 0.92f;
+
+            if (onScreen)
+            {
+                rect.anchorMin = new Vector2(vp.x, vp.y);
+                rect.anchorMax = new Vector2(vp.x, vp.y);
+                rect.anchoredPosition = new Vector2(0f, 22f);
+                return;
+            }
+
+            if (!inFront)
+            {
+                vp.x = 1f - vp.x;
+                vp.y = 1f - vp.y;
+            }
+
+            Vector2 dir = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
+            if (dir.sqrMagnitude < 0.0001f) dir = Vector2.up;
+
+            float scaleX = Mathf.Abs(dir.x) > 0.0001f ? 0.44f / Mathf.Abs(dir.x) : 99f;
+            float scaleY = Mathf.Abs(dir.y) > 0.0001f ? 0.36f / Mathf.Abs(dir.y) : 99f;
+            float scale = Mathf.Min(scaleX, scaleY);
+
+            Vector2 clamped = new Vector2(
+                Mathf.Clamp(0.5f + dir.x * scale, 0.06f, 0.94f),
+                Mathf.Clamp(0.5f + dir.y * scale, 0.12f, 0.86f));
+
+            rect.anchorMin = clamped;
+            rect.anchorMax = clamped;
+            rect.anchoredPosition = Vector2.zero;
         }
 
         private void RefreshFaultAlertMarkers(bool canDisplay)
@@ -1093,13 +1142,7 @@ namespace TheLastSignal.UI
             Camera cam = Camera.main;
             if (!canDisplay || cam == null || localPlayer == null || activeFaultAlerts.Count == 0)
             {
-                for (int i = 0; i < faultWidgets.Count; i++)
-                {
-                    if (faultWidgets[i].Root != null && faultWidgets[i].Root.activeSelf)
-                    {
-                        faultWidgets[i].Root.SetActive(false);
-                    }
-                }
+                HideWidgetsFrom(faultWidgets, 0);
                 return;
             }
 
@@ -1107,43 +1150,11 @@ namespace TheLastSignal.UI
             for (int i = 0; i < activeFaultAlerts.Count; i++)
             {
                 FaultAlertEntry alert = activeFaultAlerts[i];
-                FaultAlertWidget widget = GetOrCreateFaultWidget(i);
+                FaultAlertWidget widget = GetOrCreateMarkerWidget(faultWidgets, i, "FaultAlert");
                 if (widget == null || widget.Root == null) continue;
                 widget.Root.SetActive(true);
 
-                Vector3 vp = cam.WorldToViewportPoint(new Vector3(alert.WorldPosition.x, alert.WorldPosition.y, 0f));
-                bool inFront = vp.z > 0f;
-                bool onScreen = inFront && vp.x >= 0.05f && vp.x <= 0.95f && vp.y >= 0.08f && vp.y <= 0.92f;
-
-                if (onScreen)
-                {
-                    widget.Rect.anchorMin = new Vector2(vp.x, vp.y);
-                    widget.Rect.anchorMax = new Vector2(vp.x, vp.y);
-                    widget.Rect.anchoredPosition = new Vector2(0f, 22f);
-                }
-                else
-                {
-                    if (!inFront)
-                    {
-                        vp.x = 1f - vp.x;
-                        vp.y = 1f - vp.y;
-                    }
-
-                    Vector2 dir = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
-                    if (dir.sqrMagnitude < 0.0001f) dir = Vector2.up;
-
-                    float scaleX = Mathf.Abs(dir.x) > 0.0001f ? 0.44f / Mathf.Abs(dir.x) : 99f;
-                    float scaleY = Mathf.Abs(dir.y) > 0.0001f ? 0.36f / Mathf.Abs(dir.y) : 99f;
-                    float scale = Mathf.Min(scaleX, scaleY);
-
-                    Vector2 clamped = new Vector2(
-                        Mathf.Clamp(0.5f + dir.x * scale, 0.06f, 0.94f),
-                        Mathf.Clamp(0.5f + dir.y * scale, 0.12f, 0.86f));
-
-                    widget.Rect.anchorMin = clamped;
-                    widget.Rect.anchorMax = clamped;
-                    widget.Rect.anchoredPosition = Vector2.zero;
-                }
+                PositionMarkerWidget(widget.Rect, cam, alert.WorldPosition);
 
                 float pulse = 0.72f + 0.28f * Mathf.Sin(now * 10f);
                 float remain = Mathf.Clamp01((alert.ExpireTime - now) / Mathf.Max(0.1f, alert.Duration));
@@ -1161,13 +1172,61 @@ namespace TheLastSignal.UI
                 widget.LabelText.color = new Color(1f, 0.42f, 0.42f, alpha);
             }
 
-            for (int i = activeFaultAlerts.Count; i < faultWidgets.Count; i++)
+            HideWidgetsFrom(faultWidgets, activeFaultAlerts.Count);
+        }
+
+        private void RefreshBreakingPanicMarkers(bool canDisplay)
+        {
+            Camera cam = Camera.main;
+            if (!canDisplay || cam == null || localPlayer == null)
             {
-                if (faultWidgets[i].Root != null && faultWidgets[i].Root.activeSelf)
-                {
-                    faultWidgets[i].Root.SetActive(false);
-                }
+                HideWidgetsFrom(panicWidgets, 0);
+                return;
             }
+
+            var sanityCfg = GameManager.Instance != null ? GameManager.Instance.SanityConfig : null;
+            float breakingThreshold = sanityCfg != null ? sanityCfg.BreakingThreshold : 15f;
+            float senseRadius = sanityCfg != null ? sanityCfg.ShadePanicSenseRadius : 12.0f;
+            if (senseRadius <= 0.1f)
+            {
+                HideWidgetsFrom(panicWidgets, 0);
+                return;
+            }
+
+            float senseRadiusSqr = senseRadius * senseRadius;
+            Vector2 shadePos = localPlayer.transform.position;
+            float now = Time.unscaledTime;
+            float pulse = 0.62f + 0.38f * Mathf.Abs(Mathf.Sin(now * 6.5f));
+            var states = PlayerSanityState.ActiveStates;
+
+            int visibleCount = 0;
+            for (int i = 0; i < states.Count; i++)
+            {
+                PlayerSanityState st = states[i];
+                if (st == null || !st.isActiveAndEnabled || st.Sanity > breakingThreshold) continue;
+                if (st.TryGetComponent(out PlayerController pc) && pc.IsMonster) continue;
+                if (st.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) continue;
+
+                Vector2 targetPos = st.transform.position;
+                float distSqr = (targetPos - shadePos).sqrMagnitude;
+                if (distSqr > senseRadiusSqr) continue;
+
+                FaultAlertWidget widget = GetOrCreateMarkerWidget(panicWidgets, visibleCount, "PanicSense");
+                visibleCount++;
+                if (widget == null || widget.Root == null) continue;
+                widget.Root.SetActive(true);
+
+                PositionMarkerWidget(widget.Rect, cam, targetPos);
+                widget.DiamondCore.color = new Color(0.95f, 0.12f, 0.36f, pulse);
+                widget.BadgeBg.color = new Color(0.18f, 0.02f, 0.08f, 0.82f);
+
+                float distMeters = Mathf.Sqrt(distSqr);
+                string title = GameLocalization.Text("[♥] SUY SỤP", "[♥] BREAKING");
+                widget.LabelText.text = $"{title}\n{distMeters:0}m";
+                widget.LabelText.color = new Color(1f, 0.48f, 0.64f, 0.95f);
+            }
+
+            HideWidgetsFrom(panicWidgets, visibleCount);
         }
     }
 }
