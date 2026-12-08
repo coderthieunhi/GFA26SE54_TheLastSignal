@@ -298,11 +298,25 @@ namespace TheLastSignal.UI
             cRt.anchorMax = new Vector2(0.5f, 0.5f);
             cRt.pivot = new Vector2(0.5f, 0.5f);
             cRt.sizeDelta = new Vector2(680f, 0f);
+            cRt.localScale = new Vector3(1.14f, 1.14f, 1f);
             card.GetComponent<Image>().color = new Color(0.024f, 0.028f, 0.042f, 0.98f);
 
             Outline outline = card.AddComponent<Outline>();
             outline.effectColor = new Color(0.86f, 0.22f, 0.24f, 0.65f);
             outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            GameObject topBar = new GameObject("TopAccentBar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            topBar.transform.SetParent(card.transform, false);
+            topBar.GetComponent<LayoutElement>().ignoreLayout = true;
+            RectTransform tbRt = topBar.GetComponent<RectTransform>();
+            tbRt.anchorMin = new Vector2(0f, 1f);
+            tbRt.anchorMax = new Vector2(1f, 1f);
+            tbRt.pivot = new Vector2(0.5f, 1f);
+            tbRt.anchoredPosition = Vector2.zero;
+            tbRt.sizeDelta = new Vector2(0f, 3f);
+            Image tbImg = topBar.GetComponent<Image>();
+            tbImg.color = new Color(0.92f, 0.22f, 0.24f, 0.92f);
+            tbImg.raycastTarget = false;
 
             ContentSizeFitter csf = card.GetComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -365,10 +379,10 @@ namespace TheLastSignal.UI
             // Bottom Actions
             GameObject btnRow = CreateHorizontalRow(card.transform, "ActionsRow", 42f, 10f);
             Button cancelBtn = CreateActionButton(btnRow.transform, GameLocalization.Text("ĐÓNG (ESC)", "CLOSE (ESC)"), new Color(0.10f, 0.12f, 0.18f, 1f), Close);
-            cancelBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            cancelBtn.GetComponent<LayoutElement>().flexibleWidth = 1f;
 
             submitButton = CreateActionButton(btnRow.transform, GameLocalization.Text("GỬI BÁO LỖI", "SUBMIT REPORT"), new Color(0.58f, 0.09f, 0.11f, 1f), OnSubmitClicked);
-            submitButton.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1.4f;
+            submitButton.GetComponent<LayoutElement>().flexibleWidth = 1.4f;
             submitButtonText = submitButton.GetComponentInChildren<TextMeshProUGUI>();
 
             UpdateSelectionVisuals();
@@ -383,6 +397,13 @@ namespace TheLastSignal.UI
                 categoryButtons[i].bg.color = active
                     ? new Color(0.58f, 0.12f, 0.16f, 1f)
                     : new Color(0.045f, 0.055f, 0.082f, 1f);
+                Outline pillOutline = categoryButtons[i].btn.GetComponent<Outline>();
+                if (pillOutline != null)
+                {
+                    pillOutline.effectColor = active
+                        ? new Color(0.95f, 0.34f, 0.36f, 0.95f)
+                        : new Color(0.32f, 0.38f, 0.48f, 0.38f);
+                }
             }
 
             for (int i = 0; i < severityButtons.Count; i++)
@@ -397,6 +418,13 @@ namespace TheLastSignal.UI
                     _ => new Color(0.14f, 0.50f, 0.36f, 1f)
                 };
                 severityButtons[i].bg.color = active ? activeColor : new Color(0.09f, 0.13f, 0.20f, 1f);
+                Outline sevOutline = severityButtons[i].btn.GetComponent<Outline>();
+                if (sevOutline != null)
+                {
+                    sevOutline.effectColor = active
+                        ? new Color(0.96f, 0.88f, 0.88f, 0.90f)
+                        : new Color(0.32f, 0.38f, 0.48f, 0.38f);
+                }
             }
         }
 
@@ -440,6 +468,9 @@ namespace TheLastSignal.UI
             go.GetComponent<LayoutElement>().flexibleWidth = 1f;
             Image bg = go.GetComponent<Image>();
             bg.color = new Color(0.09f, 0.13f, 0.20f, 1f);
+            Outline outline = go.AddComponent<Outline>();
+            outline.effectColor = new Color(0.32f, 0.38f, 0.48f, 0.38f);
+            outline.effectDistance = new Vector2(1f, -1f);
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = bg;
             btn.onClick.AddListener(onClick);
@@ -449,15 +480,19 @@ namespace TheLastSignal.UI
             RectTransform tRt = txtGo.GetComponent<RectTransform>();
             tRt.anchorMin = Vector2.zero;
             tRt.anchorMax = Vector2.one;
-            tRt.offsetMin = new Vector2(4f, 0f);
-            tRt.offsetMax = new Vector2(-4f, 0f);
+            tRt.offsetMin = new Vector2(6f, 0f);
+            tRt.offsetMax = new Vector2(-6f, 0f);
             TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
             if (runtimeFont != null) tmp.font = runtimeFont;
             tmp.text = label;
             tmp.fontSize = 12f;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = 9.5f;
+            tmp.fontSizeMax = 12.5f;
             tmp.fontStyle = FontStyles.Bold;
             tmp.color = Color.white;
             tmp.alignment = TextAlignmentOptions.Center;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
             tmp.raycastTarget = false;
             return (btn, bg);
         }
@@ -541,6 +576,10 @@ namespace TheLastSignal.UI
             field.placeholder = phTmp;
             field.characterLimit = charLimit;
             field.lineType = multiline ? TMP_InputField.LineType.MultiLineNewline : TMP_InputField.LineType.SingleLine;
+            Color idleBorder = new Color(0.42f, 0.48f, 0.58f, 0.42f);
+            Color focusBorder = new Color(0.92f, 0.30f, 0.32f, 0.92f);
+            field.onSelect.AddListener(_ => { if (outline != null) outline.effectColor = focusBorder; });
+            field.onDeselect.AddListener(_ => { if (outline != null) outline.effectColor = idleBorder; });
             return field;
         }
 
