@@ -30,6 +30,10 @@ namespace TheLastSignal.Core.Bootstrap
         /// <summary>TLS-E03-S03 additions — see LaunchModeConfig.EmptyTimeoutSeconds/MatchTimeoutSeconds.</summary>
         private const string EmptyTimeoutArg = "-emptyTimeoutSeconds";
         private const string MatchTimeoutArg = "-matchTimeoutSeconds";
+        private const string AutoConnectHostArg = "-autoConnectHost";
+        private const string AutoConnectPortArg = "-autoConnectPort";
+        private const string JoinTokenArg = "-joinToken";
+        private const string AutoMoveBotArg = "-autoMoveBot";
 
         /// <summary>
         /// Parses <paramref name="args"/> (pass <c>Environment.GetCommandLineArgs()</c>) into a config.
@@ -111,6 +115,28 @@ namespace TheLastSignal.Core.Bootstrap
                         if (hasValue) i++;
                         break;
 
+                    case AutoConnectHostArg:
+                        config.AutoConnectHost = string.IsNullOrWhiteSpace(value) ? config.AutoConnectHost : value.Trim();
+                        if (hasValue) i++;
+                        break;
+
+                    case AutoConnectPortArg:
+                        config.AutoConnectPort = ParseUShort(value, config.AutoConnectPort, AutoConnectPortArg);
+                        if (hasValue) i++;
+                        break;
+
+                    case JoinTokenArg:
+                        config.JoinToken = value ?? config.JoinToken;
+                        if (hasValue) i++;
+                        break;
+
+                    case AutoMoveBotArg:
+                        config.AutoMoveBot = hasValue
+                            ? ParseBool(value, config.AutoMoveBot, AutoMoveBotArg)
+                            : true;
+                        if (hasValue) i++;
+                        break;
+
                     default:
                         // Unknown token (including Unity's own "-batchmode", "-nographics", the exe
                         // path, etc.) — ignore and move on. Never treat an unrecognized argument as fatal.
@@ -134,6 +160,10 @@ namespace TheLastSignal.Core.Bootstrap
                    token == StubAcceptAnyArg ||
                    token == EmptyTimeoutArg ||
                    token == MatchTimeoutArg ||
+                   token == AutoConnectHostArg ||
+                   token == AutoConnectPortArg ||
+                   token == JoinTokenArg ||
+                   token == AutoMoveBotArg ||
                    string.Equals(token, "-batchmode", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(token, "-nographics", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(token, "-logFile", StringComparison.OrdinalIgnoreCase);
@@ -227,13 +257,17 @@ namespace TheLastSignal.Core.Bootstrap
             string maskedSecret = string.IsNullOrEmpty(config.ServerSecret)
                 ? "<empty>"
                 : $"<set, {config.ServerSecret.Length} chars>";
+            string maskedJoin = string.IsNullOrEmpty(config.JoinToken)
+                ? "<empty>"
+                : $"<set, {config.JoinToken.Length} chars>";
 
             return $"Mode={config.Mode}, Port={config.Port}, MatchId=\"{config.MatchId}\", " +
                    $"BackendUrl=\"{config.BackendUrl}\", ServerSecret={maskedSecret}, " +
                    $"MaxPlayers={config.MaxPlayers}, BindAddress=\"{config.BindAddress}\", " +
                    $"TestJoinToken=\"{config.TestJoinToken}\" (StubBackendClient only), " +
                    $"StubAcceptAnyToken={config.StubAcceptAnyToken}, " +
-                   $"EmptyTimeoutSeconds={config.EmptyTimeoutSeconds}, MatchTimeoutSeconds={config.MatchTimeoutSeconds}";
+                   $"EmptyTimeoutSeconds={config.EmptyTimeoutSeconds}, MatchTimeoutSeconds={config.MatchTimeoutSeconds}, " +
+                   $"AutoConnect=\"{config.AutoConnectHost}:{config.AutoConnectPort}\", JoinToken={maskedJoin}, AutoMoveBot={config.AutoMoveBot}";
         }
     }
 }

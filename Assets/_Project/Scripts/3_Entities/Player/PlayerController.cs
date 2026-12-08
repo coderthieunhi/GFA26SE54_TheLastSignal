@@ -89,6 +89,23 @@ namespace TheLastSignal.Entities.Player
         [SerializeField] private bool isMonster = false;
         private bool hasMonsterTag = false;
         private float speedMultiplier = 1.0f;
+        private bool botInputOverrideActive = false;
+        private Vector2 botMoveDirection = Vector2.zero;
+        private bool botSprintHeld = false;
+
+        public void SetBotMovement(Vector2 direction, bool sprint)
+        {
+            botInputOverrideActive = true;
+            botMoveDirection = Vector2.ClampMagnitude(direction, 1f);
+            botSprintHeld = sprint;
+        }
+
+        public void ClearBotMovement()
+        {
+            botInputOverrideActive = false;
+            botMoveDirection = Vector2.zero;
+            botSprintHeld = false;
+        }
 
         public bool IsMonster
         {
@@ -1519,6 +1536,18 @@ namespace TheLastSignal.Entities.Player
             {
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
+                return;
+            }
+
+            if (botInputOverrideActive)
+            {
+                isSprintHeld = botSprintHeld;
+                moveInput = botMoveDirection;
+                if (moveInput.sqrMagnitude > 0.0001f)
+                {
+                    facingDirection = moveInput.normalized;
+                    facing = ResolveCardinalDirection(moveInput);
+                }
                 return;
             }
 

@@ -182,6 +182,14 @@ namespace TheLastSignal.Core.Backend
             StopPolling();
         }
 
+        public void ClearCache()
+        {
+            StopPolling();
+            Catalog = new List<SkinDto>();
+            SyncEquippedSkinCache(null);
+            OnCatalogUpdated?.Invoke(Catalog);
+        }
+
         private void StartPolling(string transactionId, string skinId)
         {
             StopPolling();

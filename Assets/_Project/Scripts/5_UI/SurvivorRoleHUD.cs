@@ -989,6 +989,7 @@ namespace TheLastSignal.UI
         private void BuildRepairProgressPanel()
         {
             if (repairProgressPanel != null) return;
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
 
             repairProgressPanel = new GameObject("Repair_Progress_HUD_Panel");
             repairProgressPanel.transform.SetParent(transform, false);
@@ -998,11 +999,10 @@ namespace TheLastSignal.UI
             repairPanelRect.anchorMax = new Vector2(0.5f, 1f);
             repairPanelRect.pivot = new Vector2(0.5f, 1f);
             repairPanelRect.anchoredPosition = new Vector2(0f, -18f);
-            repairPanelRect.sizeDelta = new Vector2(760f, 70f);
+            repairPanelRect.sizeDelta = new Vector2(740f, 74f);
 
-            Image panelBg = repairProgressPanel.AddComponent<Image>();
-            panelBg.color = new Color(0.05f, 0.08f, 0.12f, 0.86f);
-            panelBg.raycastTarget = false;
+            repairProgressPanel.AddComponent<Image>().raycastTarget = false;
+            SciFiUiTheme.ApplyChamferedCard(repairProgressPanel, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 0f);
 
             // Top accent line
             GameObject accentObj = new GameObject("Top_Accent");
@@ -1015,13 +1015,15 @@ namespace TheLastSignal.UI
             acRt.anchorMax = new Vector2(1f, 1f);
             acRt.pivot = new Vector2(0.5f, 1f);
             acRt.anchoredPosition = Vector2.zero;
-            acRt.sizeDelta = new Vector2(0f, 2f);
+            acRt.offsetMin = new Vector2(8f, -2.5f);
+            acRt.offsetMax = new Vector2(-4f, 0f);
 
             // Counter Label
             GameObject textObj = new GameObject("Repair_Counter_Text");
             textObj.transform.SetParent(repairProgressPanel.transform, false);
             repairCounterText = textObj.AddComponent<TextMeshProUGUI>();
-            repairCounterText.fontSize = 13;
+            if (monoFont != null) repairCounterText.font = monoFont;
+            repairCounterText.fontSize = 13.5f;
             repairCounterText.alignment = TextAlignmentOptions.Center;
             repairCounterText.raycastTarget = false;
             repairCounterText.text = GameLocalization.Text("<b>ĐÃ SỬA CHỮA: 0 / 6</b>", "<b>MACHINES REPAIRED: 0 / 6</b>");
@@ -1029,17 +1031,17 @@ namespace TheLastSignal.UI
             txtRt.anchorMin = new Vector2(0f, 1f);
             txtRt.anchorMax = new Vector2(1f, 1f);
             txtRt.pivot = new Vector2(0.5f, 1f);
-            txtRt.anchoredPosition = new Vector2(0f, -5f);
-            txtRt.sizeDelta = new Vector2(-20f, 18f);
+            txtRt.anchoredPosition = new Vector2(0f, -6f);
+            txtRt.sizeDelta = new Vector2(-24f, 20f);
 
             // Active Targets List
             GameObject targetsObj = new GameObject("Repair_Targets_Text");
             targetsObj.transform.SetParent(repairProgressPanel.transform, false);
             repairTargetsListText = targetsObj.AddComponent<TextMeshProUGUI>();
-            repairTargetsListText.fontSize = 12f;
+            repairTargetsListText.fontSize = 12.5f;
             repairTargetsListText.enableAutoSizing = true;
-            repairTargetsListText.fontSizeMin = 11f;
-            repairTargetsListText.fontSizeMax = 12f;
+            repairTargetsListText.fontSizeMin = 11.5f;
+            repairTargetsListText.fontSizeMax = 12.5f;
             repairTargetsListText.alignment = TextAlignmentOptions.Center;
             repairTargetsListText.raycastTarget = false;
             repairTargetsListText.text = string.Empty;
@@ -1047,15 +1049,14 @@ namespace TheLastSignal.UI
             tgRt.anchorMin = new Vector2(0f, 1f);
             tgRt.anchorMax = new Vector2(1f, 1f);
             tgRt.pivot = new Vector2(0.5f, 1f);
-            tgRt.anchoredPosition = new Vector2(0f, -25f);
-            tgRt.sizeDelta = new Vector2(-24f, 24f);
+            tgRt.anchoredPosition = new Vector2(0f, -27f);
+            tgRt.sizeDelta = new Vector2(-28f, 24f);
 
             // Progress Bar Track
             GameObject trackObj = new GameObject("Repair_Bar_Track");
             trackObj.transform.SetParent(repairProgressPanel.transform, false);
-            Image trackImg = trackObj.AddComponent<Image>();
-            trackImg.color = new Color(0.14f, 0.18f, 0.24f, 0.95f);
-            trackImg.raycastTarget = false;
+            trackObj.AddComponent<Image>().raycastTarget = false;
+            SciFiUiTheme.ApplyBeveledControl(trackObj, SciFiUiTheme.TrackBg, SciFiUiTheme.BorderSubtle);
             RectTransform trRt = trackObj.GetComponent<RectTransform>();
             trRt.anchorMin = new Vector2(0f, 0f);
             trRt.anchorMax = new Vector2(1f, 0f);
@@ -1085,6 +1086,8 @@ namespace TheLastSignal.UI
         private void BuildRolePanel()
         {
             if (rolePanel != null) return;
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
 
             rolePanel = new GameObject("Role_HUD_Panel");
             rolePanel.transform.SetParent(transform, false);
@@ -1093,12 +1096,11 @@ namespace TheLastSignal.UI
             panelRect.anchorMin = new Vector2(1f, 0f);
             panelRect.anchorMax = new Vector2(1f, 0f);
             panelRect.pivot = new Vector2(1f, 0f);
-            panelRect.anchoredPosition = new Vector2(-30f, 30f);
-            panelRect.sizeDelta = new Vector2(400f, 112f);
+            panelRect.anchoredPosition = new Vector2(-24f, 22f);
+            panelRect.sizeDelta = new Vector2(400f, 114f);
 
-            Image panelBg = rolePanel.AddComponent<Image>();
-            panelBg.color = new Color(0.06f, 0.08f, 0.11f, 0.88f);
-            panelBg.raycastTarget = false;
+            rolePanel.AddComponent<Image>().raycastTarget = false;
+            SciFiUiTheme.ApplyChamferedCard(rolePanel, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderSubtle, 0f);
 
             // Left color accent bar
             GameObject accentObj = new GameObject("Accent_Bar");
@@ -1111,13 +1113,15 @@ namespace TheLastSignal.UI
             accentRt.anchorMax = new Vector2(0f, 1f);
             accentRt.pivot = new Vector2(0f, 0.5f);
             accentRt.anchoredPosition = Vector2.zero;
-            accentRt.sizeDelta = new Vector2(5f, 0f);
+            accentRt.offsetMin = new Vector2(0f, 4f);
+            accentRt.offsetMax = new Vector2(4f, -8f);
 
             // Role header
             GameObject roleObj = new GameObject("Role_Title");
             roleObj.transform.SetParent(rolePanel.transform, false);
             roleTitleText = roleObj.AddComponent<TextMeshProUGUI>();
-            roleTitleText.fontSize = 15;
+            if (monoFont != null) roleTitleText.font = monoFont;
+            roleTitleText.fontSize = 13.5f;
             roleTitleText.fontStyle = FontStyles.Bold;
             roleTitleText.alignment = TextAlignmentOptions.Left;
             roleTitleText.raycastTarget = false;
@@ -1125,44 +1129,46 @@ namespace TheLastSignal.UI
             roleRt.anchorMin = new Vector2(0f, 1f);
             roleRt.anchorMax = new Vector2(1f, 1f);
             roleRt.pivot = new Vector2(0.5f, 1f);
-            roleRt.anchoredPosition = new Vector2(5f, -10f);
-            roleRt.sizeDelta = new Vector2(-28f, 22f);
+            roleRt.anchoredPosition = new Vector2(6f, -10f);
+            roleRt.sizeDelta = new Vector2(-28f, 20f);
 
             // Ability headline
             GameObject abilityObj = new GameObject("Ability_Title");
             abilityObj.transform.SetParent(rolePanel.transform, false);
             abilityTitleText = abilityObj.AddComponent<TextMeshProUGUI>();
-            abilityTitleText.fontSize = 19;
-            abilityTitleText.color = Color.white;
+            if (displayFont != null) abilityTitleText.font = displayFont;
+            abilityTitleText.fontSize = 18.5f;
+            abilityTitleText.color = SciFiUiTheme.TextPrimary;
             abilityTitleText.alignment = TextAlignmentOptions.Left;
             abilityTitleText.raycastTarget = false;
             RectTransform abRt = abilityObj.GetComponent<RectTransform>();
             abRt.anchorMin = new Vector2(0f, 1f);
             abRt.anchorMax = new Vector2(1f, 1f);
             abRt.pivot = new Vector2(0.5f, 1f);
-            abRt.anchoredPosition = new Vector2(5f, -35f);
+            abRt.anchoredPosition = new Vector2(6f, -34f);
             abRt.sizeDelta = new Vector2(-28f, 26f);
 
             // Status / Feedback detail
             GameObject statusObj = new GameObject("Status_Detail");
             statusObj.transform.SetParent(rolePanel.transform, false);
             statusDetailText = statusObj.AddComponent<TextMeshProUGUI>();
-            statusDetailText.fontSize = 14f;
+            if (monoFont != null) statusDetailText.font = monoFont;
+            statusDetailText.fontSize = 13f;
             statusDetailText.alignment = TextAlignmentOptions.Left;
             statusDetailText.raycastTarget = false;
             RectTransform stRt = statusObj.GetComponent<RectTransform>();
             stRt.anchorMin = new Vector2(0f, 0f);
             stRt.anchorMax = new Vector2(1f, 0f);
             stRt.pivot = new Vector2(0.5f, 0f);
-            stRt.anchoredPosition = new Vector2(5f, 21f);
-            stRt.sizeDelta = new Vector2(-28f, 22f);
+            stRt.anchoredPosition = new Vector2(6f, 22f);
+            stRt.sizeDelta = new Vector2(-28f, 20f);
 
             // Cooldown charge bar track
             GameObject trackObj = new GameObject("Cooldown_Track");
             trackObj.transform.SetParent(rolePanel.transform, false);
             cooldownBarTrack = trackObj.AddComponent<Image>();
-            cooldownBarTrack.color = new Color(0.14f, 0.17f, 0.22f, 0.95f);
             cooldownBarTrack.raycastTarget = false;
+            SciFiUiTheme.ApplyBeveledControl(trackObj, SciFiUiTheme.TrackBg, SciFiUiTheme.BorderSubtle);
             RectTransform trRt = trackObj.GetComponent<RectTransform>();
             trRt.anchorMin = new Vector2(0f, 0f);
             trRt.anchorMax = new Vector2(1f, 0f);

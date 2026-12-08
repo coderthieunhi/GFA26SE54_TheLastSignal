@@ -723,7 +723,8 @@ namespace TheLastSignal.UI
                 RectTransform rootRt = chatRoot.GetComponent<RectTransform>();
                 if (rootRt != null && rootRt.anchorMin == Vector2.zero && rootRt.anchorMax == Vector2.zero)
                 {
-                    rootRt.anchoredPosition = new Vector2(30f, isMonster ? 66f : 152f);
+                    // Place Survivor chat cleanly above Health_HUD_Panel (22 + 134 = 156, +14px margin = 170)
+                    rootRt.anchoredPosition = new Vector2(24f, isMonster ? 68f : 170f);
                 }
             }
 
@@ -1011,7 +1012,7 @@ namespace TheLastSignal.UI
 
             if (chatRoot != null && chatRoot.TryGetComponent(out RectTransform existingRootRt))
             {
-                existingRootRt.anchoredPosition = new Vector2(30f, Mathf.Max(172f, existingRootRt.anchoredPosition.y));
+                existingRootRt.anchoredPosition = new Vector2(24f, Mathf.Max(170f, existingRootRt.anchoredPosition.y));
             }
             EnsureTauntAndModeControls();
         }
@@ -1022,22 +1023,23 @@ namespace TheLastSignal.UI
             {
                 runtimeUiFont = VietnameseUiFontUtility.GetSharedFont();
             }
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
 
-            // 1. Root Container (Bottom Left)
+            // 1. Root Container (Bottom Left, clear above Health_HUD_Panel)
             chatRoot = new GameObject("ChatRoot");
             chatRoot.transform.SetParent(transform, false);
             RectTransform rootRt = chatRoot.AddComponent<RectTransform>();
             rootRt.anchorMin = new Vector2(0f, 0f);
             rootRt.anchorMax = new Vector2(0f, 0f);
             rootRt.pivot = new Vector2(0f, 0f);
-            rootRt.anchoredPosition = new Vector2(30f, 172f);
-            rootRt.sizeDelta = new Vector2(440f, 240f);
+            rootRt.anchoredPosition = new Vector2(24f, 170f);
+            rootRt.sizeDelta = new Vector2(416f, 214f);
 
             chatCanvasGroup = chatRoot.AddComponent<CanvasGroup>();
 
             // Panel Background
-            Image bg = chatRoot.AddComponent<Image>();
-            bg.color = new Color(0.04f, 0.07f, 0.11f, 0.82f); // Dark translucent sci-fi navy
+            chatRoot.AddComponent<Image>();
+            SciFiUiTheme.ApplyChamferedCard(chatRoot, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 0f);
 
             // 2. Header Bar
             GameObject headerGo = new GameObject("HeaderBar");
@@ -1050,7 +1052,7 @@ namespace TheLastSignal.UI
             headerRt.sizeDelta = new Vector2(0f, 28f);
 
             Image headerBg = headerGo.AddComponent<Image>();
-            headerBg.color = new Color(0.08f, 0.14f, 0.20f, 0.95f);
+            headerBg.color = new Color(0.055f, 0.088f, 0.135f, 0.94f);
 
             // Voice Status Text inside Header
             GameObject statusTextGo = new GameObject("VoiceStatusText");
@@ -1062,8 +1064,9 @@ namespace TheLastSignal.UI
             stRt.offsetMax = new Vector2(-106f, 0f);
 
             voiceStatusText = statusTextGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeUiFont != null) voiceStatusText.font = runtimeUiFont;
-            voiceStatusText.fontSize = 13f;
+            if (monoFont != null) voiceStatusText.font = monoFont;
+            else if (runtimeUiFont != null) voiceStatusText.font = runtimeUiFont;
+            voiceStatusText.fontSize = 12.5f;
             voiceStatusText.fontStyle = FontStyles.Bold;
             voiceStatusText.alignment = TextAlignmentOptions.MidlineLeft;
             voiceStatusText.text = TheLastSignal.Core.GameLocalization.Text(
@@ -1128,7 +1131,7 @@ namespace TheLastSignal.UI
 
             messagesLogText = contentGo.AddComponent<TextMeshProUGUI>();
             if (runtimeUiFont != null) messagesLogText.font = runtimeUiFont;
-            messagesLogText.fontSize = 13f;
+            messagesLogText.fontSize = 13.5f;
             messagesLogText.lineSpacing = 4f;
             messagesLogText.alignment = TextAlignmentOptions.TopLeft;
             messagesLogText.textWrappingMode = TextWrappingModes.Normal;
@@ -1147,8 +1150,8 @@ namespace TheLastSignal.UI
             inputRt.anchoredPosition = new Vector2(0f, 5f);
             inputRt.sizeDelta = new Vector2(-16f, 30f);
 
-            Image inputBg = inputGo.AddComponent<Image>();
-            inputBg.color = new Color(0.06f, 0.10f, 0.16f, 0.95f);
+            inputGo.AddComponent<Image>();
+            SciFiUiTheme.ApplyBeveledControl(inputGo, SciFiUiTheme.InputBg, SciFiUiTheme.BorderSubtle);
 
             // Input Text Viewport
             GameObject textArea = new GameObject("TextArea");
@@ -1204,7 +1207,7 @@ namespace TheLastSignal.UI
 
             if (chatRoot != null && chatRoot.TryGetComponent(out RectTransform existingRootRt))
             {
-                existingRootRt.anchoredPosition = new Vector2(30f, Mathf.Max(172f, existingRootRt.anchoredPosition.y));
+                existingRootRt.anchoredPosition = new Vector2(24f, Mathf.Max(170f, existingRootRt.anchoredPosition.y));
             }
             EnsureTauntAndModeControls();
         }
@@ -1229,7 +1232,7 @@ namespace TheLastSignal.UI
                 modeRt.sizeDelta = new Vector2(84f, 30f);
 
                 Image modeBg = modeBtnGo.AddComponent<Image>();
-                modeBg.color = new Color(0.08f, 0.24f, 0.34f, 0.95f);
+                SciFiUiTheme.ApplyBeveledControl(modeBtnGo, new Color(0.08f, 0.24f, 0.34f, 0.95f), SciFiUiTheme.BorderCyan);
 
                 channelModeButton = modeBtnGo.AddComponent<Button>();
                 channelModeButton.targetGraphic = modeBg;

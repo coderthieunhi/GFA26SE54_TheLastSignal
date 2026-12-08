@@ -22,6 +22,8 @@ namespace TheLastSignal.UI
     {
         public static BugReportUI Instance { get; private set; }
         public bool IsOpen => modalRoot != null && modalRoot.activeSelf;
+        public static bool IsAnyOpen => Instance != null && Instance.IsOpen;
+        public static int LastCloseFrame { get; private set; } = -10;
 
         private static readonly string[] CategoryCodes = { "GAMEPLAY", "NETWORK", "CHEATING", "UI_AUDIO", "OTHER" };
         private static readonly string[] SeverityCodes = { "LOW", "MEDIUM", "HIGH", "CRITICAL" };
@@ -67,7 +69,7 @@ namespace TheLastSignal.UI
             GameObject go = new GameObject("BugReportCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             Canvas canvas = go.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 195;
+            canvas.sortingOrder = 250;
 
             CanvasScaler scaler = go.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -91,6 +93,10 @@ namespace TheLastSignal.UI
                 return;
             }
             Instance = this;
+            if (TryGetComponent(out Canvas existingCanvas) && existingCanvas.sortingOrder < 250)
+            {
+                existingCanvas.sortingOrder = 250;
+            }
             BuildUi();
         }
 
@@ -171,6 +177,7 @@ namespace TheLastSignal.UI
 
             if (modalRoot != null && modalRoot.activeSelf)
             {
+                LastCloseFrame = Time.frameCount;
                 modalRoot.SetActive(false);
             }
 
@@ -267,6 +274,8 @@ namespace TheLastSignal.UI
         {
             builtLanguage = GameLocalization.CurrentLanguage;
             runtimeFont = VietnameseUiFontUtility.GetSharedFont();
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
             categoryButtons.Clear();
             severityButtons.Clear();
 
@@ -277,7 +286,6 @@ namespace TheLastSignal.UI
             rootRt.anchorMax = Vector2.one;
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
-            // Match dark horror / crimson terminal theme
             Image scrim = modalRoot.GetComponent<Image>();
             scrim.color = new Color(0.008f, 0.012f, 0.022f, 0.88f);
             scrim.raycastTarget = true;
@@ -288,45 +296,29 @@ namespace TheLastSignal.UI
             cRt.anchorMin = new Vector2(0.5f, 0.5f);
             cRt.anchorMax = new Vector2(0.5f, 0.5f);
             cRt.pivot = new Vector2(0.5f, 0.5f);
-            cRt.sizeDelta = new Vector2(680f, 0f);
-            cRt.localScale = new Vector3(1.14f, 1.14f, 1f);
-            card.GetComponent<Image>().color = new Color(0.024f, 0.028f, 0.042f, 0.98f);
-
-            Outline outline = card.AddComponent<Outline>();
-            outline.effectColor = new Color(0.86f, 0.22f, 0.24f, 0.65f);
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
-
-            GameObject topBar = new GameObject("TopAccentBar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            topBar.transform.SetParent(card.transform, false);
-            topBar.GetComponent<LayoutElement>().ignoreLayout = true;
-            RectTransform tbRt = topBar.GetComponent<RectTransform>();
-            tbRt.anchorMin = new Vector2(0f, 1f);
-            tbRt.anchorMax = new Vector2(1f, 1f);
-            tbRt.pivot = new Vector2(0.5f, 1f);
-            tbRt.anchoredPosition = Vector2.zero;
-            tbRt.sizeDelta = new Vector2(0f, 3f);
-            Image tbImg = topBar.GetComponent<Image>();
-            tbImg.color = new Color(0.92f, 0.22f, 0.24f, 0.92f);
-            tbImg.raycastTarget = false;
+            cRt.sizeDelta = new Vector2(760f, 0f);
+            cRt.localScale = Vector3.one;
+            SciFiUiTheme.ApplyChamferedCard(card, SciFiUiTheme.PanelBgDark, SciFiUiTheme.BorderCrimson, 3f, SciFiUiTheme.AccentCrimson);
 
             ContentSizeFitter csf = card.GetComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             VerticalLayoutGroup layout = card.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(28, 28, 22, 22);
-            layout.spacing = 10f;
+            layout.padding = new RectOffset(32, 32, 26, 26);
+            layout.spacing = 12f;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            CreateText(card.transform, GameLocalization.Text("TRẠM HỖ TRỢ • BÁO CÁO SỰ CỐ", "SUPPORT TERMINAL • INCIDENT REPORT"), new Color(0.92f, 0.30f, 0.32f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
-            CreateText(card.transform, GameLocalization.Text("BÁO LỖI & PHẢN HỒI HỆ THỐNG", "REPORT BUG / ISSUE"), new Color(0.95f, 0.97f, 0.99f, 1f), 22f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+            TextMeshProUGUI eyebrow = CreateText(card.transform, GameLocalization.Text("TRẠM HỖ TRỢ  //  BÁO CÁO SỰ CỐ", "SUPPORT TERMINAL  //  INCIDENT REPORT"), SciFiUiTheme.AccentCrimson, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f, monoFont);
+            eyebrow.characterSpacing = 1.4f;
+            CreateText(card.transform, GameLocalization.Text("BÁO LỖI & PHẢN HỒI HỆ THỐNG", "REPORT BUG / ISSUE"), SciFiUiTheme.TextPrimary, 24f, FontStyles.Bold, TextAlignmentOptions.Center, 34f, displayFont);
 
             // Category Pills
-            CreateText(card.transform, GameLocalization.Text("Danh mục sự cố:", "Issue Category:"), new Color(0.75f, 0.84f, 0.94f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            GameObject catRow = CreateHorizontalRow(card.transform, "CategoryRow", 32f, 6f);
+            CreateText(card.transform, GameLocalization.Text("Danh mục sự cố:", "Issue Category:"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            GameObject catRow = CreateHorizontalRow(card.transform, "CategoryRow", 36f, 8f);
             for (int i = 0; i < CategoryCodes.Length; i++)
             {
                 string code = CategoryCodes[i];
@@ -339,8 +331,8 @@ namespace TheLastSignal.UI
             }
 
             // Severity Pills
-            CreateText(card.transform, GameLocalization.Text("Mức độ nghiêm trọng:", "Severity Level:"), new Color(0.75f, 0.84f, 0.94f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            GameObject sevRow = CreateHorizontalRow(card.transform, "SeverityRow", 32f, 6f);
+            CreateText(card.transform, GameLocalization.Text("Mức độ nghiêm trọng:", "Severity Level:"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            GameObject sevRow = CreateHorizontalRow(card.transform, "SeverityRow", 36f, 8f);
             for (int i = 0; i < SeverityCodes.Length; i++)
             {
                 string code = SeverityCodes[i];
@@ -353,23 +345,23 @@ namespace TheLastSignal.UI
             }
 
             // Title Input
-            CreateText(card.transform, GameLocalization.Text("Tiêu đề ngắn gọn:", "Short Title:"), new Color(0.75f, 0.84f, 0.94f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            titleField = CreateInputField(card.transform, GameLocalization.Text("VD: Kẹt cửa Airlock khi kích hoạt...", "e.g., Stuck at Airlock door during evacuation..."), 180, 38f, false);
+            CreateText(card.transform, GameLocalization.Text("Tiêu đề ngắn gọn:", "Short Title:"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            titleField = CreateInputField(card.transform, GameLocalization.Text("VD: Kẹt cửa Airlock khi kích hoạt...", "e.g., Stuck at Airlock door during evacuation..."), 180, 42f, false);
 
             // Description Input
-            CreateText(card.transform, GameLocalization.Text("Mô tả chi tiết & các bước tái hiện:", "Description & Reproduction Steps:"), new Color(0.75f, 0.84f, 0.94f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
-            descriptionField = CreateInputField(card.transform, GameLocalization.Text("Mô tả điều gì đã xảy ra, thời điểm, vai trò của bạn...", "Describe what happened, when it occurred, your role..."), 800, 108f, true);
+            CreateText(card.transform, GameLocalization.Text("Mô tả chi tiết & các bước tái hiện:", "Description & Reproduction Steps:"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            descriptionField = CreateInputField(card.transform, GameLocalization.Text("Mô tả điều gì đã xảy ra, thời điểm, vai trò của bạn...", "Describe what happened, when it occurred, your role..."), 800, 118f, true);
 
             // Status message
-            statusText = CreateText(card.transform, string.Empty, Color.white, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 22f);
+            statusText = CreateText(card.transform, string.Empty, Color.white, 13.5f, FontStyles.Bold, TextAlignmentOptions.Center, 24f);
             statusText.gameObject.SetActive(false);
 
             // Bottom Actions
-            GameObject btnRow = CreateHorizontalRow(card.transform, "ActionsRow", 42f, 10f);
-            Button cancelBtn = CreateActionButton(btnRow.transform, GameLocalization.Text("ĐÓNG (ESC)", "CLOSE (ESC)"), new Color(0.10f, 0.12f, 0.18f, 1f), Close);
+            GameObject btnRow = CreateHorizontalRow(card.transform, "ActionsRow", 46f, 12f);
+            Button cancelBtn = CreateActionButton(btnRow.transform, GameLocalization.Text("ĐÓNG (ESC)", "CLOSE (ESC)"), SciFiUiTheme.ButtonNeutral, SciFiUiTheme.BorderSubtle, Close, displayFont);
             cancelBtn.GetComponent<LayoutElement>().flexibleWidth = 1f;
 
-            submitButton = CreateActionButton(btnRow.transform, GameLocalization.Text("GỬI BÁO LỖI", "SUBMIT REPORT"), new Color(0.58f, 0.09f, 0.11f, 1f), OnSubmitClicked);
+            submitButton = CreateActionButton(btnRow.transform, GameLocalization.Text("GỬI BÁO LỖI", "SUBMIT REPORT"), SciFiUiTheme.ButtonCrimson, SciFiUiTheme.BorderCrimson, OnSubmitClicked, displayFont);
             submitButton.GetComponent<LayoutElement>().flexibleWidth = 1.4f;
             submitButtonText = submitButton.GetComponentInChildren<TextMeshProUGUI>();
 
@@ -383,15 +375,11 @@ namespace TheLastSignal.UI
             {
                 bool active = categoryButtons[i].code == selectedCategory;
                 categoryButtons[i].bg.color = active
-                    ? new Color(0.58f, 0.12f, 0.16f, 1f)
-                    : new Color(0.045f, 0.055f, 0.082f, 1f);
-                Outline pillOutline = categoryButtons[i].btn.GetComponent<Outline>();
-                if (pillOutline != null)
-                {
-                    pillOutline.effectColor = active
-                        ? new Color(0.95f, 0.34f, 0.36f, 0.95f)
-                        : new Color(0.32f, 0.38f, 0.48f, 0.38f);
-                }
+                    ? new Color(0.56f, 0.12f, 0.16f, 1f)
+                    : SciFiUiTheme.SubCardBgDark;
+                SciFiUiTheme.UpdateBorderColor(
+                    categoryButtons[i].btn.gameObject,
+                    active ? new Color(0.95f, 0.34f, 0.36f, 0.95f) : SciFiUiTheme.BorderSubtle);
             }
 
             for (int i = 0; i < severityButtons.Count; i++)
@@ -400,19 +388,15 @@ namespace TheLastSignal.UI
                 bool active = code == selectedSeverity;
                 Color activeColor = code switch
                 {
-                    "CRITICAL" => new Color(0.76f, 0.16f, 0.20f, 1f),
-                    "HIGH" => new Color(0.78f, 0.40f, 0.12f, 1f),
-                    "MEDIUM" => new Color(0.16f, 0.52f, 0.72f, 1f),
-                    _ => new Color(0.14f, 0.50f, 0.36f, 1f)
+                    "CRITICAL" => new Color(0.70f, 0.14f, 0.18f, 1f),
+                    "HIGH" => new Color(0.72f, 0.36f, 0.12f, 1f),
+                    "MEDIUM" => new Color(0.14f, 0.46f, 0.64f, 1f),
+                    _ => new Color(0.12f, 0.44f, 0.34f, 1f)
                 };
-                severityButtons[i].bg.color = active ? activeColor : new Color(0.09f, 0.13f, 0.20f, 1f);
-                Outline sevOutline = severityButtons[i].btn.GetComponent<Outline>();
-                if (sevOutline != null)
-                {
-                    sevOutline.effectColor = active
-                        ? new Color(0.96f, 0.88f, 0.88f, 0.90f)
-                        : new Color(0.32f, 0.38f, 0.48f, 0.38f);
-                }
+                severityButtons[i].bg.color = active ? activeColor : SciFiUiTheme.SubCardBgDark;
+                SciFiUiTheme.UpdateBorderColor(
+                    severityButtons[i].btn.gameObject,
+                    active ? new Color(0.96f, 0.90f, 0.90f, 0.88f) : SciFiUiTheme.BorderSubtle);
             }
         }
 
@@ -421,7 +405,7 @@ namespace TheLastSignal.UI
             "GAMEPLAY" => GameLocalization.Text("Lối chơi", "Gameplay"),
             "NETWORK" => GameLocalization.Text("Mạng / Đồng bộ", "Network"),
             "CHEATING" => GameLocalization.Text("Gian lận", "Exploit / Cheat"),
-            "UI_AUDIO" => GameLocalization.Text("Giao diện / Âm thanh", "UI / Audio"),
+            "UI_AUDIO" => GameLocalization.Text("UI / Âm thanh", "UI / Audio"),
             _ => GameLocalization.Text("Khác", "Other")
         };
 
@@ -454,11 +438,8 @@ namespace TheLastSignal.UI
             GameObject go = new GameObject($"Pill_{label}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             go.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            SciFiUiTheme.ApplyBeveledControl(go, SciFiUiTheme.SubCardBgDark, SciFiUiTheme.BorderSubtle);
             Image bg = go.GetComponent<Image>();
-            bg.color = new Color(0.09f, 0.13f, 0.20f, 1f);
-            Outline outline = go.AddComponent<Outline>();
-            outline.effectColor = new Color(0.32f, 0.38f, 0.48f, 0.38f);
-            outline.effectDistance = new Vector2(1f, -1f);
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = bg;
             btn.onClick.AddListener(onClick);
@@ -468,24 +449,26 @@ namespace TheLastSignal.UI
             RectTransform tRt = txtGo.GetComponent<RectTransform>();
             tRt.anchorMin = Vector2.zero;
             tRt.anchorMax = Vector2.one;
-            tRt.offsetMin = new Vector2(6f, 0f);
-            tRt.offsetMax = new Vector2(-6f, 0f);
+            tRt.offsetMin = new Vector2(8f, 0f);
+            tRt.offsetMax = new Vector2(-8f, 0f);
             TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeFont != null) tmp.font = runtimeFont;
+            TMP_FontAsset fontToUse = VietnameseUiFontUtility.GetDisplayFont();
+            if (fontToUse != null) tmp.font = fontToUse;
+            else if (runtimeFont != null) tmp.font = runtimeFont;
             tmp.text = label;
-            tmp.fontSize = 12f;
+            tmp.fontSize = 13f;
             tmp.enableAutoSizing = true;
-            tmp.fontSizeMin = 9.5f;
-            tmp.fontSizeMax = 12.5f;
+            tmp.fontSizeMin = 11f;
+            tmp.fontSizeMax = 13f;
             tmp.fontStyle = FontStyles.Bold;
-            tmp.color = Color.white;
+            tmp.color = SciFiUiTheme.TextPrimary;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
             tmp.raycastTarget = false;
             return (btn, bg);
         }
 
-        private TextMeshProUGUI CreateText(Transform parent, string text, Color color, float size, FontStyles style, TextAlignmentOptions align, float height)
+        private TextMeshProUGUI CreateText(Transform parent, string text, Color color, float size, FontStyles style, TextAlignmentOptions align, float height, TMP_FontAsset fontOverride = null)
         {
             GameObject go = new GameObject("Text", typeof(RectTransform), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
@@ -496,7 +479,8 @@ namespace TheLastSignal.UI
                 le.preferredHeight = height;
             }
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            if (runtimeFont != null) tmp.font = runtimeFont;
+            TMP_FontAsset resolvedFont = fontOverride != null ? fontOverride : runtimeFont;
+            if (resolvedFont != null) tmp.font = resolvedFont;
             tmp.text = text;
             tmp.fontSize = size;
             tmp.fontStyle = style;
@@ -515,19 +499,15 @@ namespace TheLastSignal.UI
             le.minHeight = height;
             le.preferredHeight = height;
 
-            Image bg = go.GetComponent<Image>();
-            bg.color = new Color(0.018f, 0.022f, 0.034f, 1f);
-            Outline outline = go.AddComponent<Outline>();
-            outline.effectColor = new Color(0.42f, 0.48f, 0.58f, 0.42f);
-            outline.effectDistance = new Vector2(1f, -1f);
+            SciFiUiTheme.ApplyBeveledControl(go, SciFiUiTheme.InputBg, SciFiUiTheme.BorderSubtle);
 
             GameObject viewport = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D));
             viewport.transform.SetParent(go.transform, false);
             RectTransform vpRt = viewport.GetComponent<RectTransform>();
             vpRt.anchorMin = Vector2.zero;
             vpRt.anchorMax = Vector2.one;
-            vpRt.offsetMin = new Vector2(10f, 6f);
-            vpRt.offsetMax = new Vector2(-10f, -6f);
+            vpRt.offsetMin = new Vector2(12f, 8f);
+            vpRt.offsetMax = new Vector2(-12f, -8f);
 
             GameObject phGo = new GameObject("Placeholder", typeof(RectTransform), typeof(TextMeshProUGUI));
             phGo.transform.SetParent(viewport.transform, false);
@@ -539,8 +519,8 @@ namespace TheLastSignal.UI
             TextMeshProUGUI phTmp = phGo.GetComponent<TextMeshProUGUI>();
             if (runtimeFont != null) phTmp.font = runtimeFont;
             phTmp.text = placeholderText;
-            phTmp.fontSize = 13f;
-            phTmp.color = new Color(0.45f, 0.56f, 0.68f, 0.75f);
+            phTmp.fontSize = 14f;
+            phTmp.color = new Color(0.45f, 0.56f, 0.68f, 0.78f);
             phTmp.alignment = multiline ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
             phTmp.textWrappingMode = TextWrappingModes.Normal;
 
@@ -553,8 +533,8 @@ namespace TheLastSignal.UI
             tRt.offsetMax = Vector2.zero;
             TextMeshProUGUI txtTmp = txtGo.GetComponent<TextMeshProUGUI>();
             if (runtimeFont != null) txtTmp.font = runtimeFont;
-            txtTmp.fontSize = 13.5f;
-            txtTmp.color = Color.white;
+            txtTmp.fontSize = 14.5f;
+            txtTmp.color = SciFiUiTheme.TextPrimary;
             txtTmp.alignment = multiline ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
             txtTmp.textWrappingMode = TextWrappingModes.Normal;
 
@@ -564,28 +544,28 @@ namespace TheLastSignal.UI
             field.placeholder = phTmp;
             field.characterLimit = charLimit;
             field.lineType = multiline ? TMP_InputField.LineType.MultiLineNewline : TMP_InputField.LineType.SingleLine;
-            Color idleBorder = new Color(0.42f, 0.48f, 0.58f, 0.42f);
+            Color idleBorder = SciFiUiTheme.BorderSubtle;
             Color focusBorder = new Color(0.92f, 0.30f, 0.32f, 0.92f);
-            field.onSelect.AddListener(_ => { if (outline != null) outline.effectColor = focusBorder; });
-            field.onDeselect.AddListener(_ => { if (outline != null) outline.effectColor = idleBorder; });
+            field.onSelect.AddListener(_ => SciFiUiTheme.UpdateBorderColor(go, focusBorder));
+            field.onDeselect.AddListener(_ => SciFiUiTheme.UpdateBorderColor(go, idleBorder));
             return field;
         }
 
-        private Button CreateActionButton(Transform parent, string label, Color bgColor, UnityEngine.Events.UnityAction onClick)
+        private Button CreateActionButton(Transform parent, string label, Color bgColor, Color borderColor, UnityEngine.Events.UnityAction onClick, TMP_FontAsset displayFont = null)
         {
             GameObject go = new GameObject($"Btn_{label}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             LayoutElement le = go.GetComponent<LayoutElement>();
-            le.minHeight = 42f;
-            le.preferredHeight = 42f;
+            le.minHeight = 46f;
+            le.preferredHeight = 46f;
 
+            SciFiUiTheme.ApplyBeveledControl(go, bgColor, borderColor, preserveImageColorWhite: true);
             Image img = go.GetComponent<Image>();
-            img.color = Color.white;
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
             ColorBlock cb = btn.colors;
             cb.normalColor = bgColor;
-            cb.highlightedColor = Color.Lerp(bgColor, new Color(0.92f, 0.30f, 0.32f, 1f), 0.28f);
+            cb.highlightedColor = Color.Lerp(bgColor, SciFiUiTheme.AccentCrimson, 0.28f);
             cb.pressedColor = new Color(bgColor.r * 0.75f, bgColor.g * 0.75f, bgColor.b * 0.75f, 1f);
             cb.selectedColor = cb.highlightedColor;
             btn.colors = cb;
@@ -599,12 +579,13 @@ namespace TheLastSignal.UI
             tRt.offsetMin = Vector2.zero;
             tRt.offsetMax = Vector2.zero;
             TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeFont != null) tmp.font = runtimeFont;
+            TMP_FontAsset fontToUse = displayFont != null ? displayFont : runtimeFont;
+            if (fontToUse != null) tmp.font = fontToUse;
             tmp.text = label;
-            tmp.fontSize = 14.5f;
+            tmp.fontSize = 15f;
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = Color.white;
+            tmp.color = SciFiUiTheme.TextPrimary;
             tmp.raycastTarget = false;
             return btn;
         }

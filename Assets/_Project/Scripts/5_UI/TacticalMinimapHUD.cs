@@ -54,19 +54,19 @@ namespace TheLastSignal.UI
         private static readonly MapLabelNode[] RoomLabels =
         {
             new MapLabelNode { ViLabel = "THỦY THỦ", EnLabel = "CREW", WorldPos = new Vector2(0f, 43.0f) },
-            new MapLabelNode { ViLabel = "Y TẾ", EnLabel = "MEDBAY", WorldPos = new Vector2(-15.0f, 25.5f) },
-            new MapLabelNode { ViLabel = "NODE A", EnLabel = "NODE A", WorldPos = new Vector2(0f, 28.0f) },
-            new MapLabelNode { ViLabel = "ALPHA", EnLabel = "ALPHA", WorldPos = new Vector2(14.5f, 28.0f) },
-            new MapLabelNode { ViLabel = "LỐI THOÁT", EnLabel = "EXIT", WorldPos = new Vector2(-16.25f, 13.0f) },
-            new MapLabelNode { ViLabel = "KHÍ ÁP", EnLabel = "AIRLOCK", WorldPos = new Vector2(0f, 13.0f) },
-            new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-15.0f, -4.5f) },
-            new MapLabelNode { ViLabel = "NODE B", EnLabel = "NODE B", WorldPos = new Vector2(0f, -3.0f) },
-            new MapLabelNode { ViLabel = "ỐNG GIÓ", EnLabel = "VENT", WorldPos = new Vector2(12.5f, -4.0f) },
+            new MapLabelNode { ViLabel = "Y TẾ", EnLabel = "MEDBAY", WorldPos = new Vector2(-15.5f, 25.5f) },
+            new MapLabelNode { ViLabel = "NODE A", EnLabel = "NODE A", WorldPos = new Vector2(-1.0f, 28.0f) },
+            new MapLabelNode { ViLabel = "ALPHA", EnLabel = "ALPHA", WorldPos = new Vector2(16.0f, 28.0f) },
+            new MapLabelNode { ViLabel = "LỐI RA", EnLabel = "EXIT", WorldPos = new Vector2(-17.0f, 13.0f) },
+            new MapLabelNode { ViLabel = "KHÍ ÁP", EnLabel = "AIRLOCK", WorldPos = new Vector2(0.5f, 13.0f) },
+            new MapLabelNode { ViLabel = "NHÀ ĂN", EnLabel = "MESS", WorldPos = new Vector2(-16.0f, -4.5f) },
+            new MapLabelNode { ViLabel = "NODE B", EnLabel = "NODE B", WorldPos = new Vector2(0f, -2.5f) },
+            new MapLabelNode { ViLabel = "ỐNG GIÓ", EnLabel = "VENT", WorldPos = new Vector2(15.5f, -4.5f) },
             new MapLabelNode { ViLabel = "KHO HÀNG", EnLabel = "CARGO", WorldPos = new Vector2(0f, -18.5f) },
             new MapLabelNode { ViLabel = "NODE C", EnLabel = "NODE C", WorldPos = new Vector2(0f, -34.5f) },
-            new MapLabelNode { ViLabel = "KHO SÂU", EnLabel = "LAB", WorldPos = new Vector2(-13.5f, -46.5f) },
-            new MapLabelNode { ViLabel = "TRẠM PHỤ", EnLabel = "RELAY", WorldPos = new Vector2(13.0f, -48.5f) },
-            new MapLabelNode { ViLabel = "LÒ LÕI", EnLabel = "REACTOR", WorldPos = new Vector2(13.0f, -63.0f) }
+            new MapLabelNode { ViLabel = "KHO SÂU", EnLabel = "LAB", WorldPos = new Vector2(-14.0f, -46.5f) },
+            new MapLabelNode { ViLabel = "TRẠM PHỤ", EnLabel = "RELAY", WorldPos = new Vector2(14.5f, -48.5f) },
+            new MapLabelNode { ViLabel = "LÒ LÕI", EnLabel = "REACTOR", WorldPos = new Vector2(14.0f, -63.0f) }
         };
 
         private float worldMinX = DefaultMinX;
@@ -488,6 +488,7 @@ namespace TheLastSignal.UI
         {
             if (cardPanel != null) return;
             TMP_FontAsset sharedFont = HUDManager.GetSharedVietnameseFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
 
             cardPanel = new GameObject("TacticalMinimapCard", typeof(RectTransform), typeof(Canvas), typeof(Image));
             cardPanel.transform.SetParent(transform, false);
@@ -498,12 +499,9 @@ namespace TheLastSignal.UI
             cRt.anchorMin = new Vector2(1f, 1f);
             cRt.anchorMax = new Vector2(1f, 1f);
             cRt.pivot = new Vector2(1f, 1f);
-            cRt.anchoredPosition = new Vector2(-20f, -18f);
+            cRt.anchoredPosition = new Vector2(-24f, -18f);
             cRt.sizeDelta = new Vector2(PlotWidth + 20f, PlotHeight + 62f);
-            cardPanel.GetComponent<Image>().color = new Color(0.038f, 0.062f, 0.105f, 0.90f);
-            Outline outline = cardPanel.AddComponent<Outline>();
-            outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.50f);
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            SciFiUiTheme.ApplyChamferedCard(cardPanel, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 2f, SciFiUiTheme.AccentCyan);
 
             // Header
             GameObject hdrGo = new GameObject("Header", typeof(RectTransform));
@@ -512,13 +510,14 @@ namespace TheLastSignal.UI
             hRt.anchorMin = new Vector2(0f, 1f);
             hRt.anchorMax = new Vector2(1f, 1f);
             hRt.pivot = new Vector2(0.5f, 1f);
-            hRt.anchoredPosition = new Vector2(0f, -6f);
+            hRt.anchoredPosition = new Vector2(0f, -7f);
             hRt.sizeDelta = new Vector2(-14f, 20f);
             headerText = hdrGo.AddComponent<TextMeshProUGUI>();
-            if (sharedFont != null) headerText.font = sharedFont;
-            headerText.fontSize = 12.5f;
+            if (monoFont != null) headerText.font = monoFont;
+            else if (sharedFont != null) headerText.font = sharedFont;
+            headerText.fontSize = 13f;
             headerText.fontStyle = FontStyles.Bold;
-            headerText.color = new Color(0.22f, 0.74f, 0.97f, 1f);
+            headerText.color = SciFiUiTheme.AccentCyan;
             headerText.alignment = TextAlignmentOptions.Center;
 
             // Baked 1:1 Tilemap Plot
@@ -544,13 +543,14 @@ namespace TheLastSignal.UI
                 lblGo.transform.SetParent(plotRect, false);
                 RectTransform lRt = lblGo.GetComponent<RectTransform>();
                 lRt.anchoredPosition = WorldToPlotPos(node.WorldPos);
-                lRt.sizeDelta = new Vector2(66f, 14f);
+                lRt.sizeDelta = new Vector2(68f, 14f);
 
                 TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
-                if (sharedFont != null) tmp.font = sharedFont;
-                tmp.fontSize = 8.5f;
+                if (monoFont != null) tmp.font = monoFont;
+                else if (sharedFont != null) tmp.font = sharedFont;
+                tmp.fontSize = 8.6f;
                 tmp.fontStyle = FontStyles.Bold;
-                tmp.color = new Color(0.82f, 0.91f, 0.98f, 0.72f);
+                tmp.color = new Color(0.86f, 0.94f, 1.0f, 0.86f);
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.raycastTarget = false;
                 roomLabelTexts.Add((tmp, node));

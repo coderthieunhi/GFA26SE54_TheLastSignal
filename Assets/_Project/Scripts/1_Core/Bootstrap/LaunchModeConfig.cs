@@ -59,5 +59,20 @@ namespace TheLastSignal.Core.Bootstrap
         /// balanced value; tune once real match pacing exists.
         /// </summary>
         public float MatchTimeoutSeconds = 1800f;
+
+        /// <summary>Optional headless/automated Client UDP target host (set via "-autoConnectHost").</summary>
+        public string AutoConnectHost = string.Empty;
+
+        /// <summary>Optional headless/automated Client UDP target port (set via "-autoConnectPort").</summary>
+        public ushort AutoConnectPort = 7777;
+
+        /// <summary>Optional per-player join token (set via "-joinToken") for automated ConnectDirect.</summary>
+        public string JoinToken = string.Empty;
+
+        /// <summary>When true ("-autoMoveBot true"), drives the spawned local PlayerController automatically.</summary>
+        public bool AutoMoveBot = false;
+
+        public bool HasAutoConnect =>
+            !string.IsNullOrWhiteSpace(AutoConnectHost) && !string.IsNullOrWhiteSpace(JoinToken);
     }
 }

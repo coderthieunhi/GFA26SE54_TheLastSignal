@@ -456,11 +456,10 @@ namespace TheLastSignal.UI
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(440f, 300f);
+            rt.sizeDelta = new Vector2(460f, 308f);
 
-            Image bg = controlsSheetPanel.GetComponent<Image>();
-            bg.color = new Color(0.04f, 0.06f, 0.10f, 0.94f);
-            bg.raycastTarget = false;
+            controlsSheetPanel.GetComponent<Image>().raycastTarget = false;
+            SciFiUiTheme.ApplyChamferedCard(controlsSheetPanel, SciFiUiTheme.PanelBgDark, SciFiUiTheme.BorderCyan, 2.5f, SciFiUiTheme.AccentCyan);
 
             GameObject titleGo = new GameObject("Title", typeof(RectTransform), typeof(TextMeshProUGUI));
             titleGo.transform.SetParent(controlsSheetPanel.transform, false);
@@ -468,10 +467,12 @@ namespace TheLastSignal.UI
             trt.anchorMin = new Vector2(0f, 1f);
             trt.anchorMax = new Vector2(1f, 1f);
             trt.pivot = new Vector2(0.5f, 1f);
-            trt.anchoredPosition = new Vector2(0f, -14f);
+            trt.anchoredPosition = new Vector2(0f, -16f);
             trt.sizeDelta = new Vector2(-32f, 28f);
             controlsSheetTitleText = titleGo.GetComponent<TextMeshProUGUI>();
-            controlsSheetTitleText.fontSize = 16f;
+            TMP_FontAsset monoSheetFont = VietnameseUiFontUtility.GetMonoFont();
+            if (monoSheetFont != null) controlsSheetTitleText.font = monoSheetFont;
+            controlsSheetTitleText.fontSize = 15.5f;
             controlsSheetTitleText.fontStyle = FontStyles.Bold;
             controlsSheetTitleText.alignment = TextAlignmentOptions.Left;
             controlsSheetTitleText.raycastTarget = false;
@@ -481,11 +482,11 @@ namespace TheLastSignal.UI
             RectTransform brt = bodyGo.GetComponent<RectTransform>();
             brt.anchorMin = new Vector2(0f, 0f);
             brt.anchorMax = new Vector2(1f, 1f);
-            brt.offsetMin = new Vector2(16f, 14f);
-            brt.offsetMax = new Vector2(-16f, -48f);
+            brt.offsetMin = new Vector2(18f, 16f);
+            brt.offsetMax = new Vector2(-18f, -50f);
             controlsSheetBodyText = bodyGo.GetComponent<TextMeshProUGUI>();
-            controlsSheetBodyText.fontSize = 13.5f;
-            controlsSheetBodyText.lineSpacing = 5f;
+            controlsSheetBodyText.fontSize = 14f;
+            controlsSheetBodyText.lineSpacing = 5.5f;
             controlsSheetBodyText.alignment = TextAlignmentOptions.TopLeft;
             controlsSheetBodyText.raycastTarget = false;
 
@@ -650,6 +651,8 @@ namespace TheLastSignal.UI
         {
             if (objectiveCard != null) return;
             if (runtimeEndUiFont == null) runtimeEndUiFont = GetSharedVietnameseFont();
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
 
             objectiveCard = new GameObject("ObjectiveTrackerCard", typeof(RectTransform), typeof(Image), typeof(ContentSizeFitter));
             objectiveCard.transform.SetParent(transform, false);
@@ -657,36 +660,34 @@ namespace TheLastSignal.UI
             rt.anchorMin = new Vector2(0f, 1f);
             rt.anchorMax = new Vector2(0f, 1f);
             rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(24f, -20f);
-            rt.sizeDelta = new Vector2(430f, 0f);
+            rt.anchoredPosition = new Vector2(24f, -18f);
+            rt.sizeDelta = new Vector2(416f, 0f);
 
-            objectiveCard.GetComponent<Image>().color = new Color(0.045f, 0.075f, 0.125f, 0.88f);
-            Outline outline = objectiveCard.AddComponent<Outline>();
-            outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.50f);
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            objectiveCard.GetComponent<Image>().raycastTarget = false;
+            SciFiUiTheme.ApplyChamferedCard(objectiveCard, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 2f, SciFiUiTheme.AccentCyan);
 
             ContentSizeFitter csf = objectiveCard.GetComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             VerticalLayoutGroup vlg = objectiveCard.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(14, 14, 10, 10);
+            vlg.padding = new RectOffset(14, 14, 12, 11);
             vlg.spacing = 4f;
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/3", "OBJECTIVE  //  PHASE 1/3"), new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, 16f);
-            objectiveDescLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("Xuống Tầng Dưới & Kích hoạt Lò Phản Ứng", "Reach Lower Deck & Activate Reactor Core"), new Color(0.95f, 0.98f, 1f, 1f), 14.5f, FontStyles.Bold, 0f);
-            objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, new Color(1f, 0.36f, 0.32f, 1f), 16f, FontStyles.Bold, 22f);
+            objectivePhaseLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("MỤC TIÊU  //  GIAI ĐOẠN 1/3", "OBJECTIVE  //  PHASE 1/3"), SciFiUiTheme.AccentCyan, 12.5f, FontStyles.Bold, 17f, monoFont);
+            objectiveDescLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("Xuống Tầng Dưới & Kích hoạt Lò Phản Ứng", "Reach Lower Deck & Activate Reactor Core"), SciFiUiTheme.TextPrimary, 15f, FontStyles.Bold, 0f, displayFont);
+            objectiveTimerLabel = CreateCardLabel(objectiveCard.transform, string.Empty, SciFiUiTheme.AccentCrimson, 17f, FontStyles.Bold, 24f, monoFont);
             objectiveTimerLabel.gameObject.SetActive(false);
 
             objectiveHintLabel = CreateCardLabel(objectiveCard.transform, GameLocalization.Text("[Esc] Tạm dừng  •  [M] Bản đồ  •  [F] Đèn pin  •  [H] Phím tắt", "[Esc] Pause  •  [M] Map  •  [F] Flashlight  •  [H] Controls"),
-                new Color(0.58f, 0.69f, 0.80f, 0.92f), 11.5f, FontStyles.Normal, 16f);
+                SciFiUiTheme.TextMuted, 12.5f, FontStyles.Normal, 17f);
         }
 
-        private TextMeshProUGUI CreateCardLabel(Transform parent, string text, Color color, float fontSize, FontStyles style, float fixedHeight)
+        private TextMeshProUGUI CreateCardLabel(Transform parent, string text, Color color, float fontSize, FontStyles style, float fixedHeight, TMP_FontAsset fontOverride = null)
         {
             GameObject go = new GameObject("Label", typeof(RectTransform), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
@@ -703,7 +704,8 @@ namespace TheLastSignal.UI
             }
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            if (runtimeEndUiFont != null) tmp.font = runtimeEndUiFont;
+            TMP_FontAsset resolved = fontOverride != null ? fontOverride : runtimeEndUiFont;
+            if (resolved != null) tmp.font = resolved;
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.fontStyle = style;
@@ -1226,7 +1228,7 @@ namespace TheLastSignal.UI
             if (endMatchAccentBar != null) endMatchAccentBar.color = accent;
             if (endMatchStatusDiamond != null) endMatchStatusDiamond.color = accent;
             if (endMatchCardOutline != null) endMatchCardOutline.effectColor = new Color(accent.r, accent.g, accent.b, 0.58f);
-            if (endMatchAtmosphericGlow != null) endMatchAtmosphericGlow.color = new Color(accent.r, accent.g, accent.b, 0.08f);
+            if (endMatchAtmosphericGlow != null) endMatchAtmosphericGlow.color = new Color(accent.r, accent.g, accent.b, 0.036f);
             if (endMatchBadgeBg != null) endMatchBadgeBg.color = new Color(accent.r * 0.18f, accent.g * 0.18f, accent.b * 0.18f, 0.92f);
             if (endMatchBadgeOutline != null) endMatchBadgeOutline.effectColor = new Color(accent.r, accent.g, accent.b, 0.55f);
 
@@ -1728,7 +1730,7 @@ namespace TheLastSignal.UI
             overlayRt.anchorMax = Vector2.one;
             overlayRt.offsetMin = Vector2.zero;
             overlayRt.offsetMax = Vector2.zero;
-            endMatchOverlay.GetComponent<Image>().color = new Color(0.012f, 0.018f, 0.032f, 0.86f);
+            endMatchOverlay.GetComponent<Image>().color = new Color(0.010f, 0.014f, 0.024f, 0.89f);
 
             // Subtle atmospheric glow overlay
             GameObject glowGo = new GameObject("AtmosphericGlow", typeof(RectTransform), typeof(Image));
@@ -1739,7 +1741,7 @@ namespace TheLastSignal.UI
             glowRt.offsetMin = Vector2.zero;
             glowRt.offsetMax = Vector2.zero;
             endMatchAtmosphericGlow = glowGo.GetComponent<Image>();
-            endMatchAtmosphericGlow.color = new Color(0.20f, 0.85f, 0.56f, 0.06f);
+            endMatchAtmosphericGlow.color = new Color(0.20f, 0.85f, 0.56f, 0.036f);
             endMatchAtmosphericGlow.raycastTarget = false;
 
             // Procedural CRT scanlines across overlay
@@ -1750,7 +1752,7 @@ namespace TheLastSignal.UI
                 endMatchScanlineTexture.wrapMode = TextureWrapMode.Repeat;
                 for (int y = 0; y < 4; y++)
                 {
-                    Color sc = y == 0 ? new Color(0.60f, 0.88f, 1.0f, 0.032f) : Color.clear;
+                    Color sc = y == 0 ? new Color(0.60f, 0.88f, 1.0f, 0.018f) : Color.clear;
                     endMatchScanlineTexture.SetPixel(0, y, sc);
                     endMatchScanlineTexture.SetPixel(1, y, sc);
                 }
@@ -1972,8 +1974,10 @@ namespace TheLastSignal.UI
             codeGo.transform.SetParent(leftGroup.transform, false);
             codeGo.GetComponent<RectTransform>().sizeDelta = new Vector2(320f, 24f);
             endMatchTerminalCodeText = codeGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeEndUiFont != null) endMatchTerminalCodeText.font = runtimeEndUiFont;
-            endMatchTerminalCodeText.fontSize = 11.5f;
+            TMP_FontAsset endMonoFont = VietnameseUiFontUtility.GetMonoFont();
+            if (endMonoFont != null) endMatchTerminalCodeText.font = endMonoFont;
+            else if (runtimeEndUiFont != null) endMatchTerminalCodeText.font = runtimeEndUiFont;
+            endMatchTerminalCodeText.fontSize = 12.5f;
             endMatchTerminalCodeText.fontStyle = FontStyles.Bold;
             endMatchTerminalCodeText.color = new Color(0.68f, 0.80f, 0.94f, 0.92f);
             endMatchTerminalCodeText.alignment = TextAlignmentOptions.MidlineLeft;
@@ -1988,8 +1992,9 @@ namespace TheLastSignal.UI
             mRt.offsetMin = new Vector2(0f, 0f);
             mRt.offsetMax = new Vector2(-24f, -2f);
             endMatchModePillText = modeGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeEndUiFont != null) endMatchModePillText.font = runtimeEndUiFont;
-            endMatchModePillText.fontSize = 11f;
+            if (endMonoFont != null) endMatchModePillText.font = endMonoFont;
+            else if (runtimeEndUiFont != null) endMatchModePillText.font = runtimeEndUiFont;
+            endMatchModePillText.fontSize = 12f;
             endMatchModePillText.fontStyle = FontStyles.Bold;
             endMatchModePillText.color = new Color(0.58f, 0.72f, 0.88f, 0.90f);
             endMatchModePillText.alignment = TextAlignmentOptions.MidlineRight;
@@ -2132,13 +2137,15 @@ namespace TheLastSignal.UI
                 lblGo.transform.SetParent(tile.transform, false);
                 lblGo.GetComponent<LayoutElement>().preferredHeight = 16f;
                 TextMeshProUGUI lbl = lblGo.AddComponent<TextMeshProUGUI>();
-                if (runtimeEndUiFont != null) lbl.font = runtimeEndUiFont;
-                lbl.fontSize = 10.5f;
+                TMP_FontAsset statMono = VietnameseUiFontUtility.GetMonoFont();
+                if (statMono != null) lbl.font = statMono;
+                else if (runtimeEndUiFont != null) lbl.font = runtimeEndUiFont;
+                lbl.fontSize = 12f;
                 lbl.enableAutoSizing = true;
-                lbl.fontSizeMin = 9f;
-                lbl.fontSizeMax = 10.5f;
+                lbl.fontSizeMin = 10.5f;
+                lbl.fontSizeMax = 12f;
                 lbl.fontStyle = FontStyles.Bold;
-                lbl.color = new Color(0.56f, 0.68f, 0.82f, 1f);
+                lbl.color = new Color(0.58f, 0.70f, 0.84f, 1f);
                 lbl.alignment = TextAlignmentOptions.Center;
                 lbl.textWrappingMode = TextWrappingModes.NoWrap;
                 lbl.raycastTarget = false;
@@ -2147,11 +2154,13 @@ namespace TheLastSignal.UI
                 valGo.transform.SetParent(tile.transform, false);
                 valGo.GetComponent<LayoutElement>().preferredHeight = 26f;
                 TextMeshProUGUI val = valGo.AddComponent<TextMeshProUGUI>();
-                if (runtimeEndUiFont != null) val.font = runtimeEndUiFont;
-                val.fontSize = 17f;
+                TMP_FontAsset valDisp = VietnameseUiFontUtility.GetDisplayFont();
+                if (valDisp != null) val.font = valDisp;
+                else if (runtimeEndUiFont != null) val.font = runtimeEndUiFont;
+                val.fontSize = 18f;
                 val.enableAutoSizing = true;
-                val.fontSizeMin = 12f;
-                val.fontSizeMax = 17f;
+                val.fontSizeMin = 13f;
+                val.fontSizeMax = 18f;
                 val.fontStyle = FontStyles.Bold;
                 val.color = Color.white;
                 val.alignment = TextAlignmentOptions.Center;
@@ -2501,9 +2510,10 @@ namespace TheLastSignal.UI
             toastBannerText.text = message;
             if (toastBannerBg != null)
             {
-                toastBannerBg.color = new Color(0.05f, 0.08f, 0.13f, 0.92f);
+                toastBannerBg.color = SciFiUiTheme.PanelBgDark;
             }
             toastBannerText.color = accentColor;
+            SciFiUiTheme.UpdateBorderColor(toastBanner, new Color(accentColor.r, accentColor.g, accentColor.b, 0.65f));
             toastBanner.SetActive(true);
             toastBanner.transform.SetAsLastSibling();
             if (endMatchOverlay != null && endMatchOverlay.activeSelf)
@@ -2547,8 +2557,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = new Vector2(580f, 44f);
 
             toastBannerBg = toastBanner.GetComponent<Image>();
-            toastBannerBg.color = new Color(0.05f, 0.08f, 0.13f, 0.92f);
             toastBannerBg.raycastTarget = false;
+            SciFiUiTheme.ApplyChamferedCard(toastBanner, SciFiUiTheme.PanelBgDark, SciFiUiTheme.BorderCyan, 2f, SciFiUiTheme.AccentCyan);
 
             GameObject txtGo = new GameObject("ToastText", typeof(RectTransform));
             txtGo.transform.SetParent(toastBanner.transform, false);
@@ -2559,7 +2569,9 @@ namespace TheLastSignal.UI
             trt.offsetMax = new Vector2(-16f, -4f);
 
             toastBannerText = txtGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeEndUiFont != null) toastBannerText.font = runtimeEndUiFont;
+            TMP_FontAsset dispToastFont = VietnameseUiFontUtility.GetDisplayFont();
+            if (dispToastFont != null) toastBannerText.font = dispToastFont;
+            else if (runtimeEndUiFont != null) toastBannerText.font = runtimeEndUiFont;
             toastBannerText.fontSize = 15f;
             toastBannerText.enableAutoSizing = true;
             toastBannerText.fontSizeMin = 11.5f;

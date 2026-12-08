@@ -267,6 +267,15 @@ namespace TheLastSignal.Core
             // delayed behind a network round-trip. Relay calls gate on IsSignedIn instead.
             _ = InitializeUnityServicesAsync();
 
+            if (GameBootstrap.Config.HasAutoConnect)
+            {
+                if (GetComponent<TheLastSignal.Core.Bootstrap.AutoConnectBotRunner>() == null)
+                {
+                    gameObject.AddComponent<TheLastSignal.Core.Bootstrap.AutoConnectBotRunner>();
+                }
+                return;
+            }
+
             if (startSessionOnPlay && GameBootstrap.CurrentMode != LaunchMode.Client)
             {
                 StartSession();

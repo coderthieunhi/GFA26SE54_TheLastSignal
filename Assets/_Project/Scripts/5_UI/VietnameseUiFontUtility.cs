@@ -12,7 +12,18 @@ namespace TheLastSignal.UI
     /// </summary>
     public static class VietnameseUiFontUtility
     {
+        private const string ProbeVietnameseChars =
+            "AÀÁẠĂẮẶÂẤẬĐEÈÉẸÊẾỆIÌÍỊOÒÓỌÔỐỘƠỚỢUÙÚỤƯỨỰYỲÝỴ" +
+            "aàáạăắặâấậđeèéẹêếệiìíịoòóọôốộơớợuùúụưứựyỳýỵ" +
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
+            " •←→✓●★⚠+-/:.,!?()[]{}|%°#&_'\"";
+
         private static TMP_FontAsset cachedSharedFont;
+        private static TMP_FontAsset cachedDisplayFont;
+        private static TMP_FontAsset cachedMonoFont;
+        private static Font cachedInterRegular;
+        private static Font cachedInterSemiBold;
+        private static Font cachedRobotoMono;
         private static Texture2D cachedWhiteTex;
         private static Sprite cachedWhiteSprite;
 
@@ -20,6 +31,11 @@ namespace TheLastSignal.UI
         private static void ResetStaticCache()
         {
             cachedSharedFont = null;
+            cachedDisplayFont = null;
+            cachedMonoFont = null;
+            cachedInterRegular = null;
+            cachedInterSemiBold = null;
+            cachedRobotoMono = null;
             cachedWhiteSprite = null;
             cachedWhiteTex = null;
         }
@@ -70,7 +86,8 @@ namespace TheLastSignal.UI
         {
             if (!IsValid(cachedSharedFont))
             {
-                cachedSharedFont = CreateVietnameseFont();
+                cachedSharedFont = CreateResourceFont("Fonts/Inter-Regular", ref cachedInterRegular, 56, includeSharedFallback: false)
+                    ?? CreateVietnameseOsFont();
             }
             else
             {
@@ -79,9 +96,47 @@ namespace TheLastSignal.UI
             return cachedSharedFont;
         }
 
+        public static TMP_FontAsset GetDisplayFont()
+        {
+            if (!IsValid(cachedDisplayFont))
+            {
+                TMP_FontAsset shared = GetSharedFont();
+                cachedDisplayFont = CreateResourceFont("Fonts/Inter-SemiBold", ref cachedInterSemiBold, 60, includeSharedFallback: true)
+                    ?? shared;
+            }
+            else
+            {
+                PreserveFontResources(cachedDisplayFont);
+            }
+            return cachedDisplayFont;
+        }
+
+        public static TMP_FontAsset GetMonoFont()
+        {
+            if (!IsValid(cachedMonoFont))
+            {
+                GetSharedFont();
+                cachedMonoFont = CreateResourceFont("Fonts/RobotoMono-Regular", ref cachedRobotoMono, 52, includeSharedFallback: true)
+                    ?? cachedSharedFont;
+            }
+            else
+            {
+                PreserveFontResources(cachedMonoFont);
+            }
+            return cachedMonoFont;
+        }
+
+        public static bool IsOwnedFont(TMP_FontAsset font)
+        {
+            if (!IsValid(font)) return false;
+            return (cachedSharedFont != null && font == cachedSharedFont)
+                || (cachedDisplayFont != null && font == cachedDisplayFont)
+                || (cachedMonoFont != null && font == cachedMonoFont);
+        }
+
         /// <summary>
         /// Repairs any TMP_Text components under root whose font is missing, unloaded, or lacks glyphs
-        /// for non-ASCII / Vietnamese text currently assigned to it.
+        /// for non-ASCII / Vietnamese text currently assigned to it, while preserving intentional Display/Mono choices.
         /// </summary>
         public static void EnsureValidFonts(GameObject root)
         {
@@ -93,6 +148,8 @@ namespace TheLastSignal.UI
             {
                 TMP_Text t = texts[i];
                 if (t == null) continue;
+                if (IsOwnedFont(t.font)) continue;
+
                 bool needsShared = !IsValid(t.font) ||
                                    t.font.name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!needsShared && (preferShared || ContainsNonAscii(t.text)))
@@ -147,7 +204,38 @@ namespace TheLastSignal.UI
             }
         }
 
-        private static TMP_FontAsset CreateVietnameseFont()
+        private static TMP_FontAsset CreateResourceFont(string resourcePath, ref Font fontCache, int samplingPointSize, bool includeSharedFallback)
+        {
+            if (fontCache == null)
+            {
+                fontCache = Resources.Load<Font>(resourcePath);
+            }
+            if (fontCache == null) return null;
+
+            const HideFlags flags = HideFlags.DontSave | HideFlags.DontUnloadUnusedAsset;
+            fontCache.hideFlags = flags;
+
+            TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(
+                fontCache,
+                samplingPointSize,
+                6,
+                UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA,
+                1024,
+                1024,
+                AtlasPopulationMode.Dynamic,
+                enableMultiAtlasSupport: true);
+
+            if (candidate != null)
+            {
+                candidate.TryAddCharacters(ProbeVietnameseChars, out _);
+                AttachFallbackFonts(candidate, includeSharedFallback);
+                PreserveFontResources(candidate);
+                return candidate;
+            }
+            return null;
+        }
+
+        private static TMP_FontAsset CreateVietnameseOsFont()
         {
             const string probeText = "AÀÁẠĂẮẶÂẤẬĐEÈÉẸÊẾỆIÌÍỊOÒÓỌÔỐỘƠỚỢUÙÚỤƯỨỰYỲÝỴaàáạăắặâấậđeèéẹêếệiìíịoòóọôốộơớợuùúụưứựyỳýỵ";
             string[] preferredFamilies = { "Segoe UI", "Arial", "Tahoma", "Helvetica Neue", "Helvetica", "SF Pro", "Noto Sans", "Verdana" };
@@ -158,10 +246,10 @@ namespace TheLastSignal.UI
                 string family = preferredFamilies[i];
                 if (!installed.Contains(family)) continue;
 
-                TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(family, "Regular", 44);
+                TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(family, "Regular", 52);
                 if (candidate != null && candidate.TryAddCharacters(probeText, out _))
                 {
-                    AttachFallbackFonts(candidate);
+                    AttachFallbackFonts(candidate, includeSharedFallback: false);
                     PreserveFontResources(candidate);
                     return candidate;
                 }
@@ -178,11 +266,11 @@ namespace TheLastSignal.UI
                     if (fontPath.IndexOf(pathHints[h], StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                     TMP_FontAsset candidate = TMP_FontAsset.CreateFontAsset(
-                        fontPath, 0, 44, 5,
+                        fontPath, 0, 52, 6,
                         UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
                     if (candidate != null && candidate.TryAddCharacters(probeText, out _))
                     {
-                        AttachFallbackFonts(candidate);
+                        AttachFallbackFonts(candidate, includeSharedFallback: false);
                         PreserveFontResources(candidate);
                         return candidate;
                     }
@@ -193,17 +281,22 @@ namespace TheLastSignal.UI
             return null;
         }
 
-        private static void AttachFallbackFonts(TMP_FontAsset font)
+        private static void AttachFallbackFonts(TMP_FontAsset font, bool includeSharedFallback)
         {
             if (font == null) return;
-            TMP_FontAsset defaultFont = TMP_Settings.defaultFontAsset;
-            if (defaultFont == null || defaultFont == font) return;
-
             if (font.fallbackFontAssetTable == null)
             {
                 font.fallbackFontAssetTable = new List<TMP_FontAsset>();
             }
-            if (!font.fallbackFontAssetTable.Contains(defaultFont))
+
+            if (includeSharedFallback && IsValid(cachedSharedFont) && cachedSharedFont != font &&
+                !font.fallbackFontAssetTable.Contains(cachedSharedFont))
+            {
+                font.fallbackFontAssetTable.Add(cachedSharedFont);
+            }
+
+            TMP_FontAsset defaultFont = TMP_Settings.defaultFontAsset;
+            if (defaultFont != null && defaultFont != font && !font.fallbackFontAssetTable.Contains(defaultFont))
             {
                 font.fallbackFontAssetTable.Add(defaultFont);
             }

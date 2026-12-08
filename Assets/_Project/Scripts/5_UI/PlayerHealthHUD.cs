@@ -35,14 +35,14 @@ namespace TheLastSignal.UI
         [SerializeField] private Image damageFlashOverlay;
 
         [Header("Color Tuning")]
-        [SerializeField] private Color healthyColor = new Color(0.18f, 0.80f, 0.44f, 1f);   // #2ECC71
-        [SerializeField] private Color warningColor = new Color(0.95f, 0.61f, 0.07f, 1f);   // #F39C12
-        [SerializeField] private Color criticalColor = new Color(0.91f, 0.30f, 0.24f, 1f);  // #E74C3C
+        [SerializeField] private Color healthyColor = new Color(0.11f, 0.54f, 0.38f, 1f);   // Rich Restrained Tactical Emerald-Teal
+        [SerializeField] private Color warningColor = new Color(0.86f, 0.54f, 0.10f, 1f);   // Amber
+        [SerializeField] private Color criticalColor = new Color(0.86f, 0.24f, 0.20f, 1f);  // Crimson
         [SerializeField] private Color downedColor = new Color(1.0f, 0.15f, 0.15f, 1f);
-        [SerializeField] private Color sanityNormalColor = new Color(0.22f, 0.74f, 0.97f, 1f);
-        [SerializeField] private Color sanityUneasyColor = new Color(0.55f, 0.50f, 0.96f, 1f);
-        [SerializeField] private Color sanityDistressedColor = new Color(0.96f, 0.62f, 0.04f, 1f);
-        [SerializeField] private Color sanityBreakingColor = new Color(0.92f, 0.22f, 0.45f, 1f);
+        [SerializeField] private Color sanityNormalColor = new Color(0.12f, 0.48f, 0.72f, 1f);
+        [SerializeField] private Color sanityUneasyColor = new Color(0.42f, 0.38f, 0.78f, 1f);
+        [SerializeField] private Color sanityDistressedColor = new Color(0.82f, 0.48f, 0.06f, 1f);
+        [SerializeField] private Color sanityBreakingColor = new Color(0.82f, 0.18f, 0.38f, 1f);
 
         [Header("Animation")]
         [SerializeField] private float ghostLagSpeed = 2.5f;
@@ -246,7 +246,7 @@ namespace TheLastSignal.UI
                     statusBadgeText.color = Color.white;
                     float ratio = boundPlayerHealth.HealthPercent;
                     string nextBadge = ratio > 0.5f
-                        ? (GameLocalization.IsEnglish ? "<color=#2ECC71>[NOMINAL]</color>" : "<color=#2ECC71>[KHỎE MẠNH]</color>")
+                        ? (GameLocalization.IsEnglish ? "<color=#29B885>[NOMINAL]</color>" : "<color=#29B885>[KHỎE MẠNH]</color>")
                         : (ratio > 0.25f
                             ? (GameLocalization.IsEnglish ? "<color=#F39C12>[CAUTION]</color>" : "<color=#F39C12>[CẢNH BÁO]</color>")
                             : (GameLocalization.IsEnglish ? "<color=#E74C3C>[CRITICAL]</color>" : "<color=#E74C3C>[NGUY KỊCH]</color>"));
@@ -417,7 +417,7 @@ namespace TheLastSignal.UI
                 }
                 else
                 {
-                    staminaFillImage.color = new Color(0.96f, 0.72f, 0.12f, 1f);
+                    staminaFillImage.color = new Color(0.66f, 0.44f, 0.09f, 1f);
                 }
 
                 int curStamInt = Mathf.RoundToInt(curStam);
@@ -589,7 +589,7 @@ namespace TheLastSignal.UI
             {
                 if (ratio > 0.5f)
                 {
-                    statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[KHỎE MẠNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
+                    statusBadgeText.text = GameLocalization.Text("<color=#29B885>[KHỎE MẠNH]</color>", "<color=#29B885>[NOMINAL]</color>");
                 }
                 else if (ratio > 0.25f)
                 {
@@ -615,7 +615,7 @@ namespace TheLastSignal.UI
             {
                 case PlayerLifeState.Alive:
                     float ratio = boundPlayerHealth != null ? boundPlayerHealth.HealthPercent : 1f;
-                    statusBadgeText.text = ratio > 0.5f ? GameLocalization.Text("<color=#2ECC71>[KHỎE MẠNH]</color>", "<color=#2ECC71>[NOMINAL]</color>") :
+                    statusBadgeText.text = ratio > 0.5f ? GameLocalization.Text("<color=#29B885>[KHỎE MẠNH]</color>", "<color=#29B885>[NOMINAL]</color>") :
                         (ratio > 0.25f ? GameLocalization.Text("<color=#F39C12>[CẢNH BÁO]</color>", "<color=#F39C12>[CAUTION]</color>") : GameLocalization.Text("<color=#E74C3C>[NGUY KỊCH]</color>", "<color=#E74C3C>[CRITICAL]</color>"));
                     break;
 
@@ -639,7 +639,7 @@ namespace TheLastSignal.UI
                     break;
 
                 case PlayerLifeState.Escaped:
-                    statusBadgeText.text = GameLocalization.Text("<b><color=#2ECC71>[ĐÃ THOÁT — QUAN SÁT]</color></b>", "<b><color=#2ECC71>[ESCAPED — SPECTATING]</color></b>");
+                    statusBadgeText.text = GameLocalization.Text("<b><color=#29B885>[ĐÃ THOÁT — QUAN SÁT]</color></b>", "<b><color=#29B885>[ESCAPED — SPECTATING]</color></b>");
                     if (healthFillImage != null)
                     {
                         healthFillImage.fillAmount = 1f;
@@ -719,13 +719,14 @@ namespace TheLastSignal.UI
 
             if (parentCanvas == null) return;
 
-            if (parentCanvas.renderMode == RenderMode.ScreenSpaceOverlay && (parentCanvas.sortingOrder < 90 || parentCanvas.sortingOrder == 100))
+            if (parentCanvas.renderMode == RenderMode.ScreenSpaceOverlay && (parentCanvas.sortingOrder < 96 || parentCanvas.sortingOrder == 100))
             {
-                parentCanvas.sortingOrder = 90;
+                parentCanvas.sortingOrder = 96;
             }
 
             Transform targetParent = parentCanvas.transform;
             TMP_FontAsset sharedFont = HUDManager.GetSharedVietnameseFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
             VietnameseUiFontUtility.EnsureValidFonts(parentCanvas.gameObject);
             Sprite whiteSprite = GetWhiteFillSprite();
 
@@ -756,13 +757,14 @@ namespace TheLastSignal.UI
                 panelRect.anchorMin = new Vector2(0f, 0f);
                 panelRect.anchorMax = new Vector2(0f, 0f);
                 panelRect.pivot = new Vector2(0f, 0f);
-                panelRect.anchoredPosition = new Vector2(30f, 26f);
-                panelRect.sizeDelta = new Vector2(300f, 138f);
+                panelRect.anchoredPosition = new Vector2(24f, 22f);
+                panelRect.sizeDelta = new Vector2(330f, 134f);
 
                 Image panelBg = hudPanel.AddComponent<Image>();
-                panelBg.color = new Color(0.05f, 0.08f, 0.12f, 0.90f);
+                panelBg.raycastTarget = false;
+                SciFiUiTheme.ApplyChamferedCard(hudPanel, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 2f, SciFiUiTheme.AccentCyan);
 
-                // Top Header Row: Icon + "SINH TỒN // TRẠNG THÁI" + Status Badge
+                // Top Header Row: "SINH HIỆU // CREW" + Status Badge (strict single-line!)
                 GameObject headerRow = new GameObject("Header_Row");
                 headerRow.transform.SetParent(hudPanel.transform, false);
                 RectTransform headerRect = headerRow.AddComponent<RectTransform>();
@@ -776,38 +778,44 @@ namespace TheLastSignal.UI
                 GameObject titleObj = new GameObject("Title_Text");
                 titleObj.transform.SetParent(headerRow.transform, false);
                 hudHeaderTitleText = titleObj.AddComponent<TextMeshProUGUI>();
-                if (sharedFont != null) hudHeaderTitleText.font = sharedFont;
-                hudHeaderTitleText.text = GameLocalization.Text("<color=#00E5FF>PHI HÀNH ĐOÀN</color> // SINH HIỆU", "<color=#00E5FF>CREW</color> // VITALS");
-                hudHeaderTitleText.fontSize = 12.5f;
+                if (monoFont != null) hudHeaderTitleText.font = monoFont;
+                else if (sharedFont != null) hudHeaderTitleText.font = sharedFont;
+                hudHeaderTitleText.text = GameLocalization.Text("<color=#38BDF8>SINH HIỆU</color> // CREW", "<color=#38BDF8>VITALS</color> // CREW");
+                hudHeaderTitleText.fontSize = 12f;
+                hudHeaderTitleText.enableAutoSizing = true;
+                hudHeaderTitleText.fontSizeMin = 10f;
+                hudHeaderTitleText.fontSizeMax = 12f;
+                hudHeaderTitleText.textWrappingMode = TextWrappingModes.NoWrap;
                 hudHeaderTitleText.fontStyle = FontStyles.Bold;
                 hudHeaderTitleText.alignment = TextAlignmentOptions.Left;
                 RectTransform titleRect = titleObj.GetComponent<RectTransform>();
                 titleRect.anchorMin = new Vector2(0f, 0f);
-                titleRect.anchorMax = new Vector2(0.44f, 1f);
+                titleRect.anchorMax = new Vector2(0.54f, 1f);
                 titleRect.sizeDelta = Vector2.zero;
 
                 // Status Badge Text
                 GameObject badgeObj = new GameObject("Status_Badge");
                 badgeObj.transform.SetParent(headerRow.transform, false);
                 statusBadgeText = badgeObj.AddComponent<TextMeshProUGUI>();
-                if (sharedFont != null) statusBadgeText.font = sharedFont;
-                statusBadgeText.text = GameLocalization.Text("<color=#2ECC71>[KHỎE MẠNH]</color>", "<color=#2ECC71>[NOMINAL]</color>");
-                statusBadgeText.fontSize = 12f;
+                if (monoFont != null) statusBadgeText.font = monoFont;
+                else if (sharedFont != null) statusBadgeText.font = sharedFont;
+                statusBadgeText.text = GameLocalization.Text("<color=#29B885>[KHỎE MẠNH]</color>", "<color=#29B885>[NOMINAL]</color>");
+                statusBadgeText.fontSize = 12.5f;
                 statusBadgeText.fontStyle = FontStyles.Bold;
                 statusBadgeText.alignment = TextAlignmentOptions.Right;
                 statusBadgeText.enableAutoSizing = true;
-                statusBadgeText.fontSizeMin = 10.5f;
-                statusBadgeText.fontSizeMax = 12f;
+                statusBadgeText.fontSizeMin = 11f;
+                statusBadgeText.fontSizeMax = 12.5f;
                 RectTransform badgeRect = badgeObj.GetComponent<RectTransform>();
-                badgeRect.anchorMin = new Vector2(0.45f, 0f);
+                badgeRect.anchorMin = new Vector2(0.54f, 0f);
                 badgeRect.anchorMax = new Vector2(1f, 1f);
                 badgeRect.sizeDelta = Vector2.zero;
 
                 // Bar Background Track (HP)
                 GameObject barTrackObj = new GameObject("Health_Bar_Track");
                 barTrackObj.transform.SetParent(hudPanel.transform, false);
-                Image trackImage = barTrackObj.AddComponent<Image>();
-                trackImage.color = new Color(0.15f, 0.08f, 0.08f, 0.95f);
+                barTrackObj.AddComponent<Image>();
+                SciFiUiTheme.ApplyBeveledControl(barTrackObj, new Color(0.08f, 0.05f, 0.06f, 0.95f), SciFiUiTheme.BorderSubtle);
                 RectTransform trackRect = barTrackObj.GetComponent<RectTransform>();
                 trackRect.anchorMin = new Vector2(0f, 0f);
                 trackRect.anchorMax = new Vector2(1f, 0f);
@@ -849,12 +857,16 @@ namespace TheLastSignal.UI
                 GameObject hpTextObj = new GameObject("HP_Text");
                 hpTextObj.transform.SetParent(barTrackObj.transform, false);
                 hpText = hpTextObj.AddComponent<TextMeshProUGUI>();
-                if (sharedFont != null) hpText.font = sharedFont;
+                if (monoFont != null) hpText.font = monoFont;
+                else if (sharedFont != null) hpText.font = sharedFont;
                 hpText.text = "<b>100</b> / 100";
                 hpText.fontSize = 13.5f;
                 hpText.fontStyle = FontStyles.Bold;
                 hpText.alignment = TextAlignmentOptions.Center;
                 hpText.color = Color.white;
+                Shadow hpShadow = hpTextObj.AddComponent<Shadow>();
+                hpShadow.effectColor = new Color(0.01f, 0.02f, 0.05f, 0.92f);
+                hpShadow.effectDistance = new Vector2(1f, -1f);
                 RectTransform hpTextRect = hpTextObj.GetComponent<RectTransform>();
                 hpTextRect.anchorMin = Vector2.zero;
                 hpTextRect.anchorMax = Vector2.one;
@@ -870,9 +882,10 @@ namespace TheLastSignal.UI
                     pRt.anchorMin = new Vector2(0f, 0f);
                     pRt.anchorMax = new Vector2(0f, 0f);
                     pRt.pivot = new Vector2(0f, 0f);
-                    pRt.anchoredPosition = new Vector2(30f, 26f);
-                    pRt.sizeDelta = new Vector2(300f, 130f);
+                    pRt.anchoredPosition = new Vector2(24f, 22f);
+                    pRt.sizeDelta = new Vector2(330f, 134f);
                 }
+                SciFiUiTheme.ApplyChamferedCard(hudPanel, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 2f, SciFiUiTheme.AccentCyan);
 
                 Transform trackTf = hudPanel.transform.Find("Health_Bar_Track");
                 if (trackTf != null && trackTf.TryGetComponent(out RectTransform tRt))
@@ -888,12 +901,20 @@ namespace TheLastSignal.UI
                 if (titleTf != null && titleTf.TryGetComponent(out TextMeshProUGUI hdrTitle))
                 {
                     hudHeaderTitleText = hdrTitle;
-                    if (sharedFont != null) hdrTitle.font = sharedFont;
-                    hdrTitle.text = GameLocalization.Text("<color=#00E5FF>PHI HÀNH ĐOÀN</color> // SINH HIỆU", "<color=#00E5FF>CREW</color> // VITALS");
+                    if (monoFont != null) hdrTitle.font = monoFont;
+                    else if (sharedFont != null) hdrTitle.font = sharedFont;
+                    hdrTitle.text = GameLocalization.Text("<color=#38BDF8>SINH HIỆU</color> // CREW", "<color=#38BDF8>VITALS</color> // CREW");
+                    hdrTitle.textWrappingMode = TextWrappingModes.NoWrap;
                 }
 
-                if (statusBadgeText != null && sharedFont != null) statusBadgeText.font = sharedFont;
-                if (hpText != null && sharedFont != null) hpText.font = sharedFont;
+                if (statusBadgeText != null)
+                {
+                    statusBadgeText.font = monoFont ?? sharedFont;
+                }
+                if (hpText != null)
+                {
+                    hpText.font = monoFont ?? sharedFont;
+                }
 
                 Transform legacySanityText = hudPanel.transform.Find("Sanity_Text");
                 if (legacySanityText != null)
@@ -930,7 +951,7 @@ namespace TheLastSignal.UI
                         "Stamina_Text",
                         -92f,
                         new Color(0.10f, 0.09f, 0.06f, 0.95f),
-                        new Color(0.96f, 0.72f, 0.12f, 1f),
+                        new Color(0.66f, 0.44f, 0.09f, 1f),
                         GameLocalization.Text("THỂ LỰC <b>100</b> / 100", "STAMINA <b>100</b> / 100"),
                         whiteSprite,
                         sharedFont);
@@ -999,8 +1020,8 @@ namespace TheLastSignal.UI
             GameObject trackObj = new GameObject(trackName);
             trackObj.transform.SetParent(panelTransform, false);
             Image trackBg = trackObj.AddComponent<Image>();
-            trackBg.color = trackColor;
             trackBg.raycastTarget = false;
+            SciFiUiTheme.ApplyBeveledControl(trackObj, trackColor, SciFiUiTheme.BorderSubtle);
             AlignVitalsTrack(trackObj.transform, topOffsetY);
 
             GameObject fillObj = new GameObject(fillName);
@@ -1021,14 +1042,19 @@ namespace TheLastSignal.UI
             GameObject txtObj = new GameObject(textName);
             txtObj.transform.SetParent(trackObj.transform, false);
             TextMeshProUGUI labelTmp = txtObj.AddComponent<TextMeshProUGUI>();
-            if (sharedFont != null) labelTmp.font = sharedFont;
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
+            if (monoFont != null) labelTmp.font = monoFont;
+            else if (sharedFont != null) labelTmp.font = sharedFont;
             labelTmp.text = defaultLabel;
-            labelTmp.fontSize = 11.5f;
+            labelTmp.fontSize = 12.5f;
             labelTmp.fontStyle = FontStyles.Bold;
             labelTmp.alignment = TextAlignmentOptions.Center;
             labelTmp.textWrappingMode = TextWrappingModes.NoWrap;
-            labelTmp.color = Color.white;
+            labelTmp.color = SciFiUiTheme.TextPrimary;
             labelTmp.raycastTarget = false;
+            Shadow lblShadow = txtObj.AddComponent<Shadow>();
+            lblShadow.effectColor = new Color(0.01f, 0.02f, 0.05f, 0.92f);
+            lblShadow.effectDistance = new Vector2(1f, -1f);
             RectTransform txtRt = txtObj.GetComponent<RectTransform>();
             txtRt.anchorMin = Vector2.zero;
             txtRt.anchorMax = Vector2.one;

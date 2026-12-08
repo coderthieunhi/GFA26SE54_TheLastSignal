@@ -565,10 +565,12 @@ namespace TheLastSignal.UI
             GameObject titleGo = new GameObject("HeaderTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
             titleGo.transform.SetParent(topBar.transform, false);
             headerTitleText = titleGo.GetComponent<TextMeshProUGUI>();
+            TMP_FontAsset shadeMono = VietnameseUiFontUtility.GetMonoFont();
+            if (shadeMono != null) headerTitleText.font = shadeMono;
             headerTitleText.text = TheLastSignal.Core.GameLocalization.Text(
                 "<b><color=#FF2233>THE SHADE</color></b>  <color=#888888>[KẺ SĂN MỒI]</color>",
                 "<b><color=#FF2233>THE SHADE</color></b>  <color=#888888>[APEX PREDATOR]</color>");
-            headerTitleText.fontSize = 15;
+            headerTitleText.fontSize = 15.5f;
             headerTitleText.alignment = TextAlignmentOptions.Left;
             RectTransform titleRt = titleGo.GetComponent<RectTransform>();
             titleRt.anchorMin = new Vector2(0f, 0.5f);
@@ -625,8 +627,9 @@ namespace TheLastSignal.UI
             GameObject hpTextGo = new GameObject("HP_Text", typeof(RectTransform), typeof(TextMeshProUGUI));
             hpTextGo.transform.SetParent(hpBarContainer.transform, false);
             shadeHpText = hpTextGo.GetComponent<TextMeshProUGUI>();
+            if (shadeMono != null) shadeHpText.font = shadeMono;
             shadeHpText.text = "<b>100 / 100 HP</b>";
-            shadeHpText.fontSize = 12;
+            shadeHpText.fontSize = 13f;
             shadeHpText.fontStyle = FontStyles.Bold;
             shadeHpText.alignment = TextAlignmentOptions.Center;
             shadeHpText.color = Color.white;
@@ -1060,7 +1063,9 @@ namespace TheLastSignal.UI
                 txtRt.offsetMin = new Vector2(6f, 2f);
                 txtRt.offsetMax = new Vector2(-6f, -2f);
                 TextMeshProUGUI lbl = txtGo.GetComponent<TextMeshProUGUI>();
-                lbl.fontSize = 11.5f;
+                TMP_FontAsset alertMono = VietnameseUiFontUtility.GetMonoFont();
+                if (alertMono != null) lbl.font = alertMono;
+                lbl.fontSize = 12.5f;
                 lbl.fontStyle = FontStyles.Bold;
                 lbl.alignment = TextAlignmentOptions.Center;
                 lbl.color = new Color(1f, 0.35f, 0.35f, 1f);

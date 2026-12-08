@@ -99,11 +99,12 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI storeStatusText;
         private TextMeshProUGUI storeEmptyStateText;
         private readonly List<GameObject> spawnedSkinRows = new List<GameObject>();
-        private readonly List<(SkinDto skin, Image bg, Outline outline)> spawnedSkinCards = new List<(SkinDto, Image, Outline)>();
+        private readonly List<(SkinDto skin, Image bg)> spawnedSkinCards = new List<(SkinDto, Image)>();
         private string selectedStoreRoleFilter = "ALL";
         private string selectedStoreSkinCode;
         private readonly List<(string roleKey, Button btn, Image bg)> storeFilterButtons = new List<(string, Button, Image)>();
         private Image storePreviewAuraImage;
+        private Image storePreviewPedestalImage;
         private Image storePreviewSpriteImage;
         private TextMeshProUGUI storePreviewNameText;
         private TextMeshProUGUI storePreviewRoleText;
@@ -222,7 +223,7 @@ namespace TheLastSignal.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoEnsureInScene()
         {
-            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer || GameBootstrap.Config.HasAutoConnect) return;
 
 #if UNITY_EDITOR
             // ARCHITECTURE_RULES.md Rule 7 (preserve legacy mode): lets a solo Play session skip the
@@ -249,7 +250,7 @@ namespace TheLastSignal.UI
 
         private static void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer || GameBootstrap.Config.HasAutoConnect) return;
 #if UNITY_EDITOR
             if (UnityEditor.SessionState.GetBool(EditorSkipLobbyKey, false)) return;
 #endif
@@ -638,7 +639,7 @@ namespace TheLastSignal.UI
                 }
             }
 
-            if (BugReportUI.Instance != null && BugReportUI.Instance.IsOpen) return;
+            if (BugReportUI.IsAnyOpen || Time.frameCount == BugReportUI.LastCloseFrame) return;
             if (isBusy) return;
 
             Keyboard kb = Keyboard.current;
@@ -1062,6 +1063,8 @@ namespace TheLastSignal.UI
         {
             if (isBusy || authBusy) return;
             AuthSession.Clear();
+            storeManager?.ClearCache();
+            selectedStoreSkinCode = null;
             lastRoomRenderSignature = null;
             ClearSpawnedPlayerRows();
             if (authPasswordField != null) authPasswordField.text = string.Empty;
@@ -2234,6 +2237,26 @@ namespace TheLastSignal.UI
 
             if (cacheKey == "SHADE")
             {
+                Sprite[] monsterSlices = Resources.LoadAll<Sprite>("Monster/Shade_Idle_8Dir");
+                if (monsterSlices != null && monsterSlices.Length > 0)
+                {
+                    Sprite shadeResolved = null;
+                    for (int i = 0; i < monsterSlices.Length; i++)
+                    {
+                        if (monsterSlices[i] != null && monsterSlices[i].name.EndsWith("_South", StringComparison.OrdinalIgnoreCase))
+                        {
+                            shadeResolved = monsterSlices[i];
+                            break;
+                        }
+                    }
+                    if (shadeResolved == null) shadeResolved = monsterSlices[0];
+                    if (shadeResolved != null)
+                    {
+                        rolePreviewSpriteCache[cacheKey] = shadeResolved;
+                        return shadeResolved;
+                    }
+                }
+
                 if (fallbackShadePreviewSprite == null)
                 {
                     const int size = 64;
@@ -2370,13 +2393,12 @@ namespace TheLastSignal.UI
             card.transform.SetParent(skinListContainer, false);
 
             Image bgImg = card.GetComponent<Image>();
-            bgImg.color = skin.equipped
-                ? new Color(0.06f, 0.18f, 0.12f, 0.96f)
-                : new Color(0.032f, 0.040f, 0.058f, 0.92f);
+            Color cardFill = skin.equipped
+                ? new Color(0.055f, 0.16f, 0.12f, 0.96f)
+                : new Color(0.032f, 0.042f, 0.062f, 0.93f);
             bool isSelected = string.Equals(skin.code, selectedStoreSkinCode, StringComparison.OrdinalIgnoreCase);
-            AddOutline(card, GetSkinCardOutlineColor(skin.owned, skin.equipped, isSelected),
-                isSelected ? 2f : (skin.equipped ? 1.5f : 1f));
-            Outline outline = card.GetComponent<Outline>();
+            Color cardBorder = GetSkinCardOutlineColor(skin.owned, skin.equipped, isSelected);
+            SciFiUiTheme.ApplyBeveledControl(card, cardFill, cardBorder);
 
             Button cardBtn = card.GetComponent<Button>();
             cardBtn.targetGraphic = bgImg;
@@ -2390,7 +2412,8 @@ namespace TheLastSignal.UI
             tbRt.anchorMin = new Vector2(0f, 1f);
             tbRt.anchorMax = new Vector2(1f, 1f);
             tbRt.pivot = new Vector2(0.5f, 1f);
-            tbRt.sizeDelta = new Vector2(0f, 3f);
+            tbRt.offsetMin = new Vector2(5f, -3f);
+            tbRt.offsetMax = new Vector2(-5f, 0f);
             Image tbImg = topBar.GetComponent<Image>();
             tbImg.color = GetRoleBadgeColor(skin.characterRole);
             tbImg.raycastTarget = false;
@@ -2406,16 +2429,27 @@ namespace TheLastSignal.UI
 
             GetSkinVisualStyle(skin.code, skin.characterRole, out Color bodyTint, out Color auraColor, out _);
 
-            // Framed sprite preview thumbnail
+            // Framed sprite preview thumbnail with subtle skin-specific aura backdrop
             GameObject thumbBox = new GameObject("ThumbFrame", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             thumbBox.transform.SetParent(card.transform, false);
             LayoutElement tbLe = thumbBox.GetComponent<LayoutElement>();
-            tbLe.minWidth = 60f;
-            tbLe.preferredWidth = 60f;
-            tbLe.minHeight = 68f;
-            tbLe.preferredHeight = 68f;
-            thumbBox.GetComponent<Image>().color = new Color(0.020f, 0.025f, 0.038f, 0.96f);
-            AddOutline(thumbBox, new Color(auraColor.r, auraColor.g, auraColor.b, 0.45f), 1f);
+            tbLe.minWidth = 64f;
+            tbLe.preferredWidth = 64f;
+            tbLe.minHeight = 72f;
+            tbLe.preferredHeight = 72f;
+            SciFiUiTheme.ApplyBeveledControl(thumbBox, new Color(0.018f, 0.024f, 0.038f, 0.98f), new Color(auraColor.r, auraColor.g, auraColor.b, 0.55f));
+
+            GameObject thumbGlow = new GameObject("ThumbAura", typeof(RectTransform), typeof(Image));
+            thumbGlow.transform.SetParent(thumbBox.transform, false);
+            RectTransform tgRt = thumbGlow.GetComponent<RectTransform>();
+            tgRt.anchorMin = new Vector2(0.06f, 0.06f);
+            tgRt.anchorMax = new Vector2(0.94f, 0.94f);
+            tgRt.offsetMin = Vector2.zero;
+            tgRt.offsetMax = Vector2.zero;
+            Image tgImg = thumbGlow.GetComponent<Image>();
+            tgImg.sprite = CreateCorridorGlowSprite();
+            tgImg.color = new Color(auraColor.r, auraColor.g, auraColor.b, Mathf.Max(0.45f, auraColor.a));
+            tgImg.raycastTarget = false;
 
             GameObject spriteGo = new GameObject("ThumbSprite", typeof(RectTransform), typeof(Image));
             spriteGo.transform.SetParent(thumbBox.transform, false);
@@ -2430,19 +2464,22 @@ namespace TheLastSignal.UI
             spImg.preserveAspect = true;
             spImg.raycastTarget = false;
 
-            // Info stack (Name, Role, Price/Status pill)
-            GameObject infoCol = CreateVerticalBlock("CardInfo", card.transform, 3f);
+            // Info stack (Name, Role + Tier code, Price/Status pill)
+            GameObject infoCol = CreateVerticalBlock("CardInfo", card.transform, 4f);
             SetFlexibleWidth(infoCol, 1f);
 
             TextMeshProUGUI nameLbl = CreateLabel(infoCol.transform, skin.name, 0f,
-                Color.white, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+                SciFiUiTheme.TextPrimary, 14.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f, VietnameseUiFontUtility.GetDisplayFont());
             nameLbl.textWrappingMode = TextWrappingModes.NoWrap;
             nameLbl.overflowMode = TextOverflowModes.Ellipsis;
 
             string roleLabel = GameLocalization.LocalizeRoleKey(skin.characterRole);
-            TextMeshProUGUI roleLbl = CreateLabel(infoCol.transform, roleLabel.ToUpperInvariant(), 0f,
-                GetRoleBadgeColor(skin.characterRole), 10.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 16f);
+            string codeTag = string.IsNullOrEmpty(skin.code) ? string.Empty : skin.code.Replace("SKIN_", string.Empty).Replace("_", " ");
+            string roleDisplay = string.IsNullOrEmpty(codeTag) ? roleLabel.ToUpperInvariant() : $"{roleLabel.ToUpperInvariant()} • {codeTag}";
+            TextMeshProUGUI roleLbl = CreateLabel(infoCol.transform, roleDisplay, 0f,
+                GetRoleBadgeColor(skin.characterRole), 11.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 17f, VietnameseUiFontUtility.GetMonoFont());
             roleLbl.textWrappingMode = TextWrappingModes.NoWrap;
+            roleLbl.overflowMode = TextOverflowModes.Ellipsis;
 
             string statusText;
             Color statusCol;
@@ -2463,9 +2500,9 @@ namespace TheLastSignal.UI
             }
 
             CreateLabel(infoCol.transform, statusText, 0f, statusCol,
-                12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+                13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f, VietnameseUiFontUtility.GetMonoFont());
 
-            spawnedSkinCards.Add((skin, bgImg, outline));
+            spawnedSkinCards.Add((skin, bgImg));
             return card;
         }
 
@@ -2485,17 +2522,12 @@ namespace TheLastSignal.UI
             {
                 var entry = spawnedSkinCards[i];
                 bool isSel = string.Equals(entry.skin.code, selectedStoreSkinCode, StringComparison.OrdinalIgnoreCase);
-                if (entry.outline != null)
-                {
-                    entry.outline.effectColor = GetSkinCardOutlineColor(entry.skin.owned, entry.skin.equipped, isSel);
-                    float thickness = isSel ? 2f : (entry.skin.equipped ? 1.5f : 1f);
-                    entry.outline.effectDistance = new Vector2(thickness, thickness);
-                }
                 if (entry.bg != null)
                 {
+                    SciFiUiTheme.UpdateBorderColor(entry.bg.gameObject, GetSkinCardOutlineColor(entry.skin.owned, entry.skin.equipped, isSel));
                     entry.bg.color = entry.skin.equipped
-                        ? new Color(0.06f, 0.18f, 0.12f, 0.96f)
-                        : (isSel ? new Color(0.055f, 0.065f, 0.095f, 0.96f) : new Color(0.032f, 0.040f, 0.058f, 0.92f));
+                        ? new Color(0.055f, 0.16f, 0.12f, 0.96f)
+                        : (isSel ? new Color(0.055f, 0.068f, 0.100f, 0.96f) : new Color(0.032f, 0.042f, 0.062f, 0.93f));
                 }
             }
             RefreshStorePreviewStage(skin);
@@ -2513,6 +2545,7 @@ namespace TheLastSignal.UI
                 if (storePreviewPriceText != null) storePreviewPriceText.text = string.Empty;
                 if (storePreviewSpriteImage != null) storePreviewSpriteImage.enabled = false;
                 if (storePreviewAuraImage != null) storePreviewAuraImage.enabled = false;
+                if (storePreviewPedestalImage != null) storePreviewPedestalImage.enabled = false;
                 if (storePreviewActionBtn != null) storePreviewActionBtn.gameObject.SetActive(false);
                 return;
             }
@@ -2528,6 +2561,11 @@ namespace TheLastSignal.UI
             {
                 storePreviewAuraImage.enabled = true;
                 storePreviewAuraImage.color = auraColor;
+            }
+            if (storePreviewPedestalImage != null)
+            {
+                storePreviewPedestalImage.enabled = true;
+                storePreviewPedestalImage.color = new Color(auraColor.r, auraColor.g, auraColor.b, 0.36f);
             }
 
             Color roleCol = GetRoleBadgeColor(skin.characterRole);
@@ -3700,7 +3738,7 @@ namespace TheLastSignal.UI
 
             GameObject authHdr = CreateVerticalBlock("AuthHeader", authPanel.transform, 3f);
             CreateLabel(authHdr.transform, L("USS AETHELWULF  •  XÁC THỰC PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW AUTHENTICATION"), 0f,
-                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+                accentHeader, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 17f, VietnameseUiFontUtility.GetMonoFont());
             CreateLabel(authHdr.transform, "THE LAST SIGNAL", 0f,
                 textPrimary, 25f, FontStyles.Bold, TextAlignmentOptions.Center, 32f);
 
@@ -3792,7 +3830,7 @@ namespace TheLastSignal.UI
 
             CreateLabel(authPanel.transform,
                 L("Không cần đăng ký • Tạo tài khoản tạm tự động để vào game ngay", "No sign-up needed • Auto-creates temporary session to play instantly"),
-                0f, textMuted, 11.5f, FontStyles.Italic, TextAlignmentOptions.Center, 18f);
+                0f, textMuted, 12.5f, FontStyles.Italic, TextAlignmentOptions.Center, 18f);
 
             offlineSoloButton = CreateStyledButton(authPanel.transform, L("CHƠI ĐƠN NGOẠI TUYẾN →", "PLAY SOLO OFFLINE →"),
                 new Color(0.08f, 0.10f, 0.15f, 1f), 0f, 36f, 13f, MainMenuBackdropAudio.MenuSfxKind.Standard);
@@ -3820,21 +3858,25 @@ namespace TheLastSignal.UI
         /// <summary>WF-01 F-04: skin catalog - dark horror 2-column armory with live preview stage.</summary>
         private void BuildStorePanel(Color cardSurface, Color subCardSurface, Color borderAlert, Color borderSubtle, Color accentHeader, Color textPrimary, Color textMuted)
         {
-            storePanel = CreateModalCard("StorePanel", transform, 960f, cardSurface, borderAlert);
-            ConfigureVerticalGroup(storePanel, new RectOffset(24, 24, 20, 18), 10f);
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
+
+            storePanel = CreateModalCard("StorePanel", transform, 980f, cardSurface, borderAlert);
+            ConfigureVerticalGroup(storePanel, new RectOffset(26, 26, 22, 20), 10f);
 
             GameObject storeHdr = CreateVerticalBlock("StoreHeader", storePanel.transform, 3f);
-            CreateLabel(storeHdr.transform, L("USS AETHELWULF  •  KHO TRANG BỊ PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW ARMORY"), 0f,
-                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            TextMeshProUGUI storeEyebrow = CreateLabel(storeHdr.transform, L("USS AETHELWULF  •  KHO TRANG BỊ PHI HÀNH ĐOÀN", "USS AETHELWULF  •  CREW ARMORY"), 0f,
+                accentHeader, 12f, FontStyles.Bold, TextAlignmentOptions.Center, 17f, monoFont);
+            storeEyebrow.characterSpacing = 1.2f;
             CreateLabel(storeHdr.transform, L("KHO TRANG PHỤC", "OUTFIT STORE"), 0f,
-                textPrimary, 24f, FontStyles.Bold, TextAlignmentOptions.Center, 30f);
+                textPrimary, 25f, FontStyles.Bold, TextAlignmentOptions.Center, 32f, displayFont);
 
             // Filter theo vai trò
             GameObject filterRow = new GameObject("StoreFilterRow", typeof(RectTransform), typeof(LayoutElement));
             filterRow.transform.SetParent(storePanel.transform, false);
             LayoutElement fLe = filterRow.GetComponent<LayoutElement>();
-            fLe.minHeight = 32f;
-            fLe.preferredHeight = 32f;
+            fLe.minHeight = 34f;
+            fLe.preferredHeight = 34f;
             HorizontalLayoutGroup fLayout = filterRow.AddComponent<HorizontalLayoutGroup>();
             fLayout.spacing = 6f;
             fLayout.childControlWidth = true;
@@ -3854,13 +3896,13 @@ namespace TheLastSignal.UI
             {
                 string key = filters[i].key;
                 Button fBtn = CreateStyledButton(filterRow.transform, L(filters[i].vi, filters[i].en),
-                    new Color(0.06f, 0.08f, 0.13f, 1f), 0f, 32f, 12f);
+                    new Color(0.06f, 0.08f, 0.13f, 1f), 0f, 34f, 13f);
                 TextMeshProUGUI fTxt = fBtn.GetComponentInChildren<TextMeshProUGUI>();
                 if (fTxt != null)
                 {
                     fTxt.enableAutoSizing = true;
-                    fTxt.fontSizeMin = 9.5f;
-                    fTxt.fontSizeMax = 12f;
+                    fTxt.fontSizeMin = 11f;
+                    fTxt.fontSizeMax = 13f;
                     fTxt.textWrappingMode = TextWrappingModes.NoWrap;
                 }
                 Image fBg = fBtn.GetComponent<Image>();
@@ -3870,7 +3912,7 @@ namespace TheLastSignal.UI
             RefreshStoreFilterTabVisuals();
 
             storeStatusText = CreateLabel(storePanel.transform, string.Empty, 0f,
-                new Color(1f, 0.82f, 0.32f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 0f);
+                new Color(1f, 0.82f, 0.32f, 1f), 13f, FontStyles.Bold, TextAlignmentOptions.Center, 0f);
             storeStatusText.textWrappingMode = TextWrappingModes.Normal;
             storeStatusText.gameObject.SetActive(false);
 
@@ -3878,8 +3920,8 @@ namespace TheLastSignal.UI
             GameObject storeBody = new GameObject("StoreBody", typeof(RectTransform), typeof(LayoutElement));
             storeBody.transform.SetParent(storePanel.transform, false);
             LayoutElement bodyLe = storeBody.GetComponent<LayoutElement>();
-            bodyLe.minHeight = 400f;
-            bodyLe.preferredHeight = 400f;
+            bodyLe.minHeight = 416f;
+            bodyLe.preferredHeight = 416f;
             HorizontalLayoutGroup bodyLayout = storeBody.AddComponent<HorizontalLayoutGroup>();
             bodyLayout.spacing = 14f;
             bodyLayout.childControlWidth = true;
@@ -3889,9 +3931,11 @@ namespace TheLastSignal.UI
 
             GameObject scrollGo = new GameObject("SkinScrollView", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
             scrollGo.transform.SetParent(storeBody.transform, false);
-            scrollGo.GetComponent<Image>().color = subCardSurface;
-            AddOutline(scrollGo, borderSubtle, 1f);
-            SetFlexibleWidth(scrollGo, 1f);
+            SciFiUiTheme.ApplyChamferedCard(scrollGo, subCardSurface, borderSubtle, 0f);
+            LayoutElement scrollLe = scrollGo.GetComponent<LayoutElement>();
+            scrollLe.minWidth = 574f;
+            scrollLe.preferredWidth = 574f;
+            scrollLe.flexibleWidth = 1f;
 
             GameObject viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
             viewportGo.transform.SetParent(scrollGo.transform, false);
@@ -3913,7 +3957,7 @@ namespace TheLastSignal.UI
             GridLayoutGroup contentGrid = contentGo.GetComponent<GridLayoutGroup>();
             contentGrid.padding = new RectOffset(10, 10, 10, 10);
             contentGrid.spacing = new Vector2(10f, 10f);
-            contentGrid.cellSize = new Vector2(262f, 108f);
+            contentGrid.cellSize = new Vector2(266f, 114f);
             contentGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             contentGrid.constraintCount = 2;
             contentGrid.startCorner = GridLayoutGroup.Corner.UpperLeft;
@@ -3947,19 +3991,19 @@ namespace TheLastSignal.UI
             GameObject previewCard = CreateSubCard("StorePreviewStage", storeBody.transform,
                 subCardSurface, new Color(0.86f, 0.26f, 0.28f, 0.45f), new RectOffset(16, 16, 14, 14), 8f);
             LayoutElement prevLe = previewCard.GetComponent<LayoutElement>() ?? previewCard.AddComponent<LayoutElement>();
-            prevLe.minWidth = 330f;
-            prevLe.preferredWidth = 330f;
+            prevLe.minWidth = 340f;
+            prevLe.preferredWidth = 340f;
+            prevLe.flexibleWidth = 0f;
 
             CreateLabel(previewCard.transform, L("XEM TRƯỚC TRANG BỊ", "OUTFIT SPOTLIGHT"), 0f,
-                accentHeader, 11f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+                accentHeader, 12f, FontStyles.Bold, TextAlignmentOptions.Center, 17f, monoFont);
 
             GameObject stageBox = new GameObject("SpotlightStageBox", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             stageBox.transform.SetParent(previewCard.transform, false);
             LayoutElement sbLe = stageBox.GetComponent<LayoutElement>();
-            sbLe.minHeight = 172f;
-            sbLe.preferredHeight = 172f;
-            stageBox.GetComponent<Image>().color = new Color(0.016f, 0.020f, 0.032f, 0.98f);
-            AddOutline(stageBox, borderSubtle, 1f);
+            sbLe.minHeight = 186f;
+            sbLe.preferredHeight = 186f;
+            SciFiUiTheme.ApplyBeveledControl(stageBox, new Color(0.015f, 0.020f, 0.032f, 0.98f), borderSubtle);
 
             GameObject auraGo = new GameObject("PreviewAura", typeof(RectTransform), typeof(Image));
             auraGo.transform.SetParent(stageBox.transform, false);
@@ -3976,13 +4020,14 @@ namespace TheLastSignal.UI
             GameObject pedGo = new GameObject("SpotlightPedestal", typeof(RectTransform), typeof(Image));
             pedGo.transform.SetParent(stageBox.transform, false);
             RectTransform pedRt = pedGo.GetComponent<RectTransform>();
-            pedRt.anchorMin = new Vector2(0.22f, 0.08f);
-            pedRt.anchorMax = new Vector2(0.78f, 0.14f);
+            pedRt.anchorMin = new Vector2(0.18f, 0.04f);
+            pedRt.anchorMax = new Vector2(0.82f, 0.22f);
             pedRt.offsetMin = Vector2.zero;
             pedRt.offsetMax = Vector2.zero;
-            Image pedImg = pedGo.GetComponent<Image>();
-            pedImg.color = new Color(0.38f, 0.70f, 0.88f, 0.28f);
-            pedImg.raycastTarget = false;
+            storePreviewPedestalImage = pedGo.GetComponent<Image>();
+            storePreviewPedestalImage.sprite = CreateCorridorGlowSprite();
+            storePreviewPedestalImage.color = new Color(0.38f, 0.70f, 0.88f, 0.34f);
+            storePreviewPedestalImage.raycastTarget = false;
 
             GameObject charGo = new GameObject("PreviewCharacterSprite", typeof(RectTransform), typeof(Image));
             charGo.transform.SetParent(stageBox.transform, false);
@@ -3990,24 +4035,24 @@ namespace TheLastSignal.UI
             chRt.anchorMin = new Vector2(0.5f, 0.52f);
             chRt.anchorMax = new Vector2(0.5f, 0.52f);
             chRt.pivot = new Vector2(0.5f, 0.5f);
-            chRt.sizeDelta = new Vector2(128f, 128f);
+            chRt.sizeDelta = new Vector2(140f, 140f);
             storePreviewSpriteImage = charGo.GetComponent<Image>();
             storePreviewSpriteImage.preserveAspect = true;
             storePreviewSpriteImage.raycastTarget = false;
 
             storePreviewRoleText = CreateLabel(previewCard.transform, string.Empty, 0f,
-                accentHeader, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+                accentHeader, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f, monoFont);
             storePreviewNameText = CreateLabel(previewCard.transform, L("CHỌN TRANG PHỤC", "SELECT OUTFIT"), 0f,
-                textPrimary, 17.5f, FontStyles.Bold, TextAlignmentOptions.Center, 24f);
+                textPrimary, 18f, FontStyles.Bold, TextAlignmentOptions.Center, 26f, displayFont);
             storePreviewNameText.textWrappingMode = TextWrappingModes.NoWrap;
             storePreviewNameText.overflowMode = TextOverflowModes.Ellipsis;
 
             storePreviewDescText = CreateLabel(previewCard.transform, string.Empty, 0f,
-                textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.Center, 42f);
+                textMuted, 13f, FontStyles.Normal, TextAlignmentOptions.Center, 44f);
             storePreviewDescText.textWrappingMode = TextWrappingModes.Normal;
 
             storePreviewPriceText = CreateLabel(previewCard.transform, string.Empty, 0f,
-                new Color(0.98f, 0.78f, 0.28f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.Center, 20f);
+                new Color(0.98f, 0.78f, 0.28f, 1f), 14f, FontStyles.Bold, TextAlignmentOptions.Center, 22f, monoFont);
 
             storePreviewActionBtn = CreateStyledButton(previewCard.transform, L("CHỌN TRANG PHỤC", "SELECT OUTFIT"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 40f, 13.5f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
@@ -4049,13 +4094,13 @@ namespace TheLastSignal.UI
             colRt.anchorMin = new Vector2(0f, 0.5f);
             colRt.anchorMax = new Vector2(0f, 0.5f);
             colRt.pivot = new Vector2(0f, 0.5f);
-            colRt.anchoredPosition = new Vector2(106f, 0f);
+            colRt.anchoredPosition = new Vector2(106f, 24f);
             colRt.sizeDelta = new Vector2(690f, 0f);
 
             ContentSizeFitter fitter = column.AddComponent<ContentSizeFitter>();
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            ConfigureVerticalGroup(column, new RectOffset(0, 0, 0, 0), 13f);
+            ConfigureVerticalGroup(column, new RectOffset(0, 0, 0, 0), 10f);
 
             // Beacon distress header row
             GameObject beaconRow = new GameObject("BeaconRow", typeof(RectTransform), typeof(LayoutElement));
@@ -4085,7 +4130,7 @@ namespace TheLastSignal.UI
             signalPulseDot.raycastTarget = false;
 
             TextMeshProUGUI beaconLbl = CreateLabel(beaconRow.transform, L("USS AETHELWULF  •  TÍN HIỆU KHẨN 142.8 MHz", "USS AETHELWULF  •  DISTRESS SIGNAL 142.8 MHz"), 0f,
-                new Color(0.88f, 0.34f, 0.36f, 0.92f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+                new Color(0.88f, 0.34f, 0.36f, 0.92f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f, VietnameseUiFontUtility.GetMonoFont());
             beaconLbl.characterSpacing = 1.4f;
             SetFlexibleWidth(beaconLbl.gameObject, 1f);
 
@@ -4099,9 +4144,11 @@ namespace TheLastSignal.UI
 
             mainTitleAfterimage = CreateStretchedTitleLabel(titleStack.transform, "TitleAfterimage", "THE LAST SIGNAL",
                 new Color(0.88f, 0.16f, 0.20f, 0.20f), 62f, new Vector2(-1.5f, 1.0f));
+            mainTitleAfterimage.font = VietnameseUiFontUtility.GetDisplayFont();
             mainTitleAfterimage.characterSpacing = 1.8f;
             TextMeshProUGUI titleMain = CreateStretchedTitleLabel(titleStack.transform, "TitleMain", "THE LAST SIGNAL",
                 boneWhite, 62f, Vector2.zero);
+            titleMain.font = VietnameseUiFontUtility.GetDisplayFont();
             titleMain.characterSpacing = 1.8f;
 
             CreateLabel(titleBlock.transform, L("Kích hoạt lò phản ứng. Giữ vững lý trí. Sống sót trở về.", "Restart the reactor. Hold your sanity. Survive and escape."), 0f,
@@ -4304,8 +4351,8 @@ namespace TheLastSignal.UI
             GameObject bottomSystemRow = new GameObject("BottomSystemRow", typeof(RectTransform), typeof(LayoutElement));
             bottomSystemRow.transform.SetParent(secondaryStack.transform, false);
             LayoutElement bsrLe = bottomSystemRow.GetComponent<LayoutElement>();
-            bsrLe.minHeight = 50f;
-            bsrLe.preferredHeight = 50f;
+            bsrLe.minHeight = 64f;
+            bsrLe.preferredHeight = 64f;
             HorizontalLayoutGroup bsrLayout = bottomSystemRow.AddComponent<HorizontalLayoutGroup>();
             bsrLayout.spacing = 10f;
             bsrLayout.childControlWidth = true;
@@ -5021,7 +5068,7 @@ namespace TheLastSignal.UI
             MainMenuBackdropAudio.MenuSfxKind clickKind,
             out TextMeshProUGUI subtitleOut)
         {
-            float rowHeight = secondaryRow ? 72f : 118f;
+            float rowHeight = secondaryRow ? 64f : 102f;
             GameObject go = new GameObject($"MainBtn_{title}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
 
@@ -5112,7 +5159,9 @@ namespace TheLastSignal.UI
                 idxRt.anchoredPosition = Vector2.zero;
                 idxRt.sizeDelta = new Vector2(40f, 0f);
                 idxTmp = idxGo.GetComponent<TextMeshProUGUI>();
-                if (runtimeUiFont != null) idxTmp.font = runtimeUiFont;
+                TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
+                if (monoFont != null) idxTmp.font = monoFont;
+                else if (runtimeUiFont != null) idxTmp.font = runtimeUiFont;
                 idxTmp.text = $"{indexCode} •";
                 idxTmp.fontSize = secondaryRow ? 13f : 14f;
                 idxTmp.fontStyle = FontStyles.Bold;
@@ -5148,7 +5197,9 @@ namespace TheLastSignal.UI
             tRt.offsetMin = new Vector2(textStartX, 0f);
             tRt.offsetMax = new Vector2(titleRightReserved, 0f);
             TextMeshProUGUI titleTmp = titleGo.GetComponent<TextMeshProUGUI>();
-            if (runtimeUiFont != null) titleTmp.font = runtimeUiFont;
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            if (displayFont != null) titleTmp.font = displayFont;
+            else if (runtimeUiFont != null) titleTmp.font = runtimeUiFont;
             titleTmp.text = title;
             titleTmp.fontSize = secondaryRow ? 21.5f : 25f;
             titleTmp.fontStyle = FontStyles.Bold;
@@ -5189,11 +5240,13 @@ namespace TheLastSignal.UI
                 rRt.anchorMax = new Vector2(1f, 1f);
                 rRt.pivot = new Vector2(1f, 0.5f);
                 rRt.anchoredPosition = new Vector2(-2f, 0f);
-                rRt.sizeDelta = new Vector2(130f, 0f);
+                rRt.sizeDelta = new Vector2(150f, 0f);
                 rightTmp = rGo.GetComponent<TextMeshProUGUI>();
-                if (runtimeUiFont != null) rightTmp.font = runtimeUiFont;
+                TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
+                if (monoFont != null) rightTmp.font = monoFont;
+                else if (runtimeUiFont != null) rightTmp.font = runtimeUiFont;
                 rightTmp.text = rightTag;
-                rightTmp.fontSize = 15f;
+                rightTmp.fontSize = 14f;
                 rightTmp.fontStyle = FontStyles.Bold;
                 rightTmp.color = new Color(subIdle.r, subIdle.g, subIdle.b, 0.86f);
                 rightTmp.alignment = TextAlignmentOptions.MidlineRight;
@@ -5476,12 +5529,14 @@ namespace TheLastSignal.UI
             fsl.spacing = 10f;
             fsl.childControlWidth = true;
             fsl.childControlHeight = true;
+            fsl.childForceExpandWidth = false;
             fsl.childAlignment = TextAnchor.MiddleLeft;
             TextMeshProUGUI fsLbl = CreateLabel(fsRow.transform, L("Chế độ hiển thị màn hình:", "Display Mode:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
             SetFlexibleWidth(fsLbl.gameObject, 1f);
 
             fullscreenToggleButton = CreateStyledButton(fsRow.transform, L("TOÀN MÀN HÌNH", "FULLSCREEN"),
-                new Color(0.10f, 0.13f, 0.19f, 1f), 175f, 34f, 13f);
+                new Color(0.10f, 0.13f, 0.19f, 1f), 210f, 34f, 13f);
+            SetFlexibleWidth(fullscreenToggleButton.gameObject, 0f);
             fullscreenToggleText = fullscreenToggleButton.GetComponentInChildren<TextMeshProUGUI>();
             fullscreenToggleButton.onClick.AddListener(() =>
             {
@@ -5499,12 +5554,14 @@ namespace TheLastSignal.UI
             lgl.spacing = 10f;
             lgl.childControlWidth = true;
             lgl.childControlHeight = true;
+            lgl.childForceExpandWidth = false;
             lgl.childAlignment = TextAnchor.MiddleLeft;
             TextMeshProUGUI langLbl = CreateLabel(langRow.transform, L("Ngôn ngữ:", "Language:"), 0f, textPrimary, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
             SetFlexibleWidth(langLbl.gameObject, 1f);
 
             languageToggleButton = CreateStyledButton(langRow.transform, GameLocalization.IsEnglish ? "ENGLISH" : "TIẾNG VIỆT",
-                new Color(0.12f, 0.22f, 0.30f, 1f), 175f, 34f, 13f);
+                new Color(0.12f, 0.22f, 0.30f, 1f), 210f, 34f, 13f);
+            SetFlexibleWidth(languageToggleButton.gameObject, 0f);
             languageToggleText = languageToggleButton.GetComponentInChildren<TextMeshProUGUI>();
             languageToggleButton.onClick.AddListener(() =>
             {
@@ -5611,6 +5668,7 @@ namespace TheLastSignal.UI
             slider.fillRect = fillRt;
             slider.handleRect = hRt;
             slider.targetGraphic = handle.GetComponent<Image>();
+            SciFiUiTheme.StyleSlider(slider, SciFiUiTheme.TrackBg, SciFiUiTheme.AccentCrimson, SciFiUiTheme.AccentCrimson);
             return slider;
         }
 
@@ -5878,7 +5936,7 @@ namespace TheLastSignal.UI
             confirmQuitBtn.onClick.AddListener(OnQuitGameClicked);
         }
 
-        private const float ModalPanelScale = 1.16f;
+        private const float ModalPanelScale = 1.06f;
 
         private static GameObject CreateModalCard(string name, Transform parent, float width, Color bgColor, Color borderColor)
         {
@@ -5892,31 +5950,7 @@ namespace TheLastSignal.UI
             rect.sizeDelta = new Vector2(width, 0f);
             rect.localScale = new Vector3(ModalPanelScale, ModalPanelScale, 1f);
 
-            go.GetComponent<Image>().color = bgColor;
-            AddOutline(go, borderColor, 1.5f);
-
-            // Top tactical accent strip & corner brackets matching Main Menu language
-            GameObject topBar = new GameObject("TopAccentBar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            topBar.transform.SetParent(go.transform, false);
-            topBar.GetComponent<LayoutElement>().ignoreLayout = true;
-            RectTransform tbRt = topBar.GetComponent<RectTransform>();
-            tbRt.anchorMin = new Vector2(0f, 1f);
-            tbRt.anchorMax = new Vector2(1f, 1f);
-            tbRt.pivot = new Vector2(0.5f, 1f);
-            tbRt.anchoredPosition = Vector2.zero;
-            tbRt.sizeDelta = new Vector2(0f, 3f);
-            Image tbImg = topBar.GetComponent<Image>();
-            tbImg.color = borderColor;
-            tbImg.raycastTarget = false;
-
-            Image[] cardBrackets = CreateCornerBrackets(go.transform, new Color(borderColor.r, borderColor.g, borderColor.b, 0.72f), omitLeftVerticalLegs: false);
-            for (int i = 0; i < cardBrackets.Length; i++)
-            {
-                if (cardBrackets[i] != null)
-                {
-                    cardBrackets[i].gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-                }
-            }
+            SciFiUiTheme.ApplyChamferedCard(go, bgColor, borderColor, 3f, borderColor);
 
             ContentSizeFitter fitter = go.GetComponent<ContentSizeFitter>();
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -5929,8 +5963,7 @@ namespace TheLastSignal.UI
         {
             GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            go.GetComponent<Image>().color = bgColor;
-            AddOutline(go, borderColor, 1f);
+            SciFiUiTheme.ApplyChamferedCard(go, bgColor, borderColor, 0f);
             ConfigureVerticalGroup(go, padding, spacing);
             return go;
         }
@@ -6003,7 +6036,7 @@ namespace TheLastSignal.UI
             layout.childAlignment = TextAnchor.MiddleCenter;
 
             CreateLineImage(row.transform);
-            TextMeshProUGUI lbl = CreateLabel(row.transform, labelText, 0f, textColor, 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
+            TextMeshProUGUI lbl = CreateLabel(row.transform, labelText, 0f, textColor, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f, VietnameseUiFontUtility.GetMonoFont());
             LayoutElement lblLe = lbl.GetComponent<LayoutElement>();
             lblLe.preferredWidth = -1f;
             lblLe.minWidth = 10f;
@@ -6021,7 +6054,7 @@ namespace TheLastSignal.UI
             le.preferredHeight = 1f;
         }
 
-        private TextMeshProUGUI CreateLabel(Transform parent, string text, float width, Color color, float size = 16f, FontStyles style = FontStyles.Normal, TextAlignmentOptions align = TextAlignmentOptions.MidlineLeft, float height = 22f)
+        private TextMeshProUGUI CreateLabel(Transform parent, string text, float width, Color color, float size = 16f, FontStyles style = FontStyles.Normal, TextAlignmentOptions align = TextAlignmentOptions.MidlineLeft, float height = 22f, TMP_FontAsset fontOverride = null)
         {
             GameObject go = new GameObject("Label", typeof(RectTransform), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
@@ -6044,7 +6077,10 @@ namespace TheLastSignal.UI
             }
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            if (runtimeUiFont != null) tmp.font = runtimeUiFont;
+            TMP_FontAsset resolvedFont = fontOverride != null
+                ? fontOverride
+                : (size >= 19f && (style & FontStyles.Bold) != 0 ? VietnameseUiFontUtility.GetDisplayFont() : runtimeUiFont);
+            if (resolvedFont != null) tmp.font = resolvedFont;
             tmp.text = text;
             tmp.fontSize = size;
             tmp.fontStyle = style;
@@ -6063,19 +6099,17 @@ namespace TheLastSignal.UI
             le.minHeight = height;
             le.preferredHeight = height;
 
-            go.GetComponent<Image>().color = new Color(0.018f, 0.022f, 0.032f, 1f);
-            Color idleOutline = new Color(0.45f, 0.52f, 0.62f, 0.52f);
+            Color idleOutline = new Color(0.42f, 0.50f, 0.62f, 0.48f);
             Color focusOutline = new Color(0.92f, 0.30f, 0.32f, 0.94f);
-            AddOutline(go, idleOutline, 1f);
-            Outline inputOutline = go.GetComponent<Outline>();
+            SciFiUiTheme.ApplyBeveledControl(go, SciFiUiTheme.InputBg, idleOutline);
 
             TMP_InputField input = go.AddComponent<TMP_InputField>();
             input.characterLimit = charLimit;
             input.selectionColor = new Color(0.92f, 0.24f, 0.26f, 0.35f);
             input.customCaretColor = true;
             input.caretColor = new Color(0.94f, 0.30f, 0.32f, 1f);
-            input.onSelect.AddListener(_ => { if (inputOutline != null) inputOutline.effectColor = focusOutline; });
-            input.onDeselect.AddListener(_ => { if (inputOutline != null) inputOutline.effectColor = idleOutline; });
+            input.onSelect.AddListener(_ => SciFiUiTheme.UpdateBorderColor(go, focusOutline));
+            input.onDeselect.AddListener(_ => SciFiUiTheme.UpdateBorderColor(go, idleOutline));
             if (isPassword)
             {
                 input.contentType = TMP_InputField.ContentType.Password;
@@ -6149,6 +6183,7 @@ namespace TheLastSignal.UI
                 le.preferredWidth = width;
             }
 
+            SciFiUiTheme.ApplyBeveledControl(go, bgColor, new Color(0.85f, 0.92f, 1.0f, 0.16f), preserveImageColorWhite: true);
             Image img = go.GetComponent<Image>();
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
@@ -6164,7 +6199,9 @@ namespace TheLastSignal.UI
             tRect.offsetMax = new Vector2(-8f, -2f);
 
             TextMeshProUGUI tmp = textGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeUiFont != null) tmp.font = runtimeUiFont;
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            if (displayFont != null) tmp.font = displayFont;
+            else if (runtimeUiFont != null) tmp.font = runtimeUiFont;
             tmp.text = label;
             tmp.fontSize = fontSize;
             tmp.fontStyle = FontStyles.Bold;

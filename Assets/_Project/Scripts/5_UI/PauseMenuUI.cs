@@ -111,6 +111,12 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            if (BugReportUI.IsAnyOpen || Time.frameCount - BugReportUI.LastCloseFrame <= 1)
+            {
+                lastBlockedFrame = Time.frameCount;
+                return;
+            }
+
             Keyboard kb = Keyboard.current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame)
             {
@@ -249,6 +255,10 @@ namespace TheLastSignal.UI
             builtLanguage = GameLocalization.CurrentLanguage;
             builtForMonster = PlayerController.Local != null && PlayerController.Local.IsMonster;
             runtimeFont = VietnameseUiFontUtility.GetSharedFont();
+            TMP_FontAsset displayFont = VietnameseUiFontUtility.GetDisplayFont();
+            TMP_FontAsset monoFont = VietnameseUiFontUtility.GetMonoFont();
+            Color accentColor = builtForMonster ? SciFiUiTheme.AccentCrimson : SciFiUiTheme.AccentCyan;
+            Color cardBorder = builtForMonster ? SciFiUiTheme.BorderCrimson : SciFiUiTheme.BorderCyan;
 
             pauseOverlay = new GameObject("PauseOverlay", typeof(RectTransform), typeof(Image));
             pauseOverlay.transform.SetParent(transform, false);
@@ -258,7 +268,7 @@ namespace TheLastSignal.UI
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
             Image scrim = pauseOverlay.GetComponent<Image>();
-            scrim.color = new Color(0.015f, 0.025f, 0.055f, 0.78f);
+            scrim.color = new Color(0.008f, 0.012f, 0.022f, 0.86f);
             scrim.raycastTarget = true;
 
             GameObject card = new GameObject("PauseCard", typeof(RectTransform), typeof(Image), typeof(ContentSizeFitter));
@@ -267,54 +277,52 @@ namespace TheLastSignal.UI
             cRt.anchorMin = new Vector2(0.5f, 0.5f);
             cRt.anchorMax = new Vector2(0.5f, 0.5f);
             cRt.pivot = new Vector2(0.5f, 0.5f);
-            cRt.sizeDelta = new Vector2(540f, 0f);
-            card.GetComponent<Image>().color = new Color(0.045f, 0.075f, 0.125f, 0.98f);
-            Outline cardOutline = card.AddComponent<Outline>();
-            cardOutline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.65f);
-            cardOutline.effectDistance = new Vector2(2f, -2f);
+            cRt.sizeDelta = new Vector2(560f, 0f);
+            SciFiUiTheme.ApplyChamferedCard(card, SciFiUiTheme.PanelBgDark, cardBorder, 3f, accentColor);
 
             ContentSizeFitter csf = card.GetComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             VerticalLayoutGroup layout = card.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(28, 28, 24, 24);
+            layout.padding = new RectOffset(30, 30, 26, 26);
             layout.spacing = 12f;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            CreateText(card.transform, "USS AETHELWULF  //  SECTOR 04", new Color(0.22f, 0.74f, 0.97f, 1f), 11.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f);
-            CreateText(card.transform, GameLocalization.Text("TẠM DỪNG", "PAUSED"), new Color(0.95f, 0.98f, 1f, 1f), 26f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
-            modeBadgeText = CreateText(card.transform, string.Empty, new Color(0.62f, 0.74f, 0.86f, 1f), 12f, FontStyles.Normal, TextAlignmentOptions.Center, 20f);
+            TextMeshProUGUI eyebrow = CreateText(card.transform, "USS AETHELWULF  //  SECTOR 04", accentColor, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 18f, monoFont);
+            eyebrow.characterSpacing = 1.4f;
+            CreateText(card.transform, GameLocalization.Text("TẠM DỪNG", "PAUSED"), SciFiUiTheme.TextPrimary, 28f, FontStyles.Bold, TextAlignmentOptions.Center, 36f, displayFont);
+            modeBadgeText = CreateText(card.transform, string.Empty, SciFiUiTheme.TextMuted, 13f, FontStyles.Normal, TextAlignmentOptions.Center, 20f, monoFont);
 
             // Volume Control Card
             GameObject volBox = new GameObject("VolumeBox", typeof(RectTransform), typeof(Image));
             volBox.transform.SetParent(card.transform, false);
-            volBox.GetComponent<Image>().color = new Color(0.07f, 0.11f, 0.18f, 0.95f);
+            SciFiUiTheme.ApplyChamferedCard(volBox, SciFiUiTheme.SubCardBgDark, SciFiUiTheme.BorderSubtle, 0f);
             VerticalLayoutGroup vLayout = volBox.AddComponent<VerticalLayoutGroup>();
-            vLayout.padding = new RectOffset(14, 14, 10, 12);
-            vLayout.spacing = 6f;
+            vLayout.padding = new RectOffset(16, 16, 12, 14);
+            vLayout.spacing = 8f;
             vLayout.childControlWidth = true;
             vLayout.childControlHeight = true;
             vLayout.childForceExpandWidth = true;
 
             GameObject volRow = new GameObject("VolRow", typeof(RectTransform), typeof(LayoutElement));
             volRow.transform.SetParent(volBox.transform, false);
-            volRow.GetComponent<LayoutElement>().minHeight = 20f;
-            volRow.GetComponent<LayoutElement>().preferredHeight = 20f;
+            volRow.GetComponent<LayoutElement>().minHeight = 22f;
+            volRow.GetComponent<LayoutElement>().preferredHeight = 22f;
             HorizontalLayoutGroup vrLayout = volRow.AddComponent<HorizontalLayoutGroup>();
             vrLayout.childControlWidth = true;
             vrLayout.childControlHeight = true;
-            TextMeshProUGUI vLbl = CreateText(volRow.transform, GameLocalization.Text("Âm lượng tổng:", "Master Volume:"), Color.white, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
+            TextMeshProUGUI vLbl = CreateText(volRow.transform, GameLocalization.Text("Âm lượng tổng", "Master Volume"), SciFiUiTheme.TextPrimary, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
             vLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            volumeValueText = CreateText(volRow.transform, "85%", new Color(0.22f, 0.74f, 0.97f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 20f);
+            volumeValueText = CreateText(volRow.transform, "85%", accentColor, 14.5f, FontStyles.Bold, TextAlignmentOptions.MidlineRight, 22f, monoFont);
             LayoutElement vvLe = volumeValueText.gameObject.AddComponent<LayoutElement>();
-            vvLe.minWidth = 60f;
-            vvLe.preferredWidth = 60f;
+            vvLe.minWidth = 64f;
+            vvLe.preferredWidth = 64f;
 
-            volumeSlider = CreateSlider(volBox.transform);
+            volumeSlider = CreateSlider(volBox.transform, accentColor);
             volumeSlider.onValueChanged.AddListener(v =>
             {
                 float clamped = Mathf.Clamp01(v);
@@ -330,37 +338,42 @@ namespace TheLastSignal.UI
             // Quick Controls Box
             GameObject hintBox = new GameObject("ControlsSummary", typeof(RectTransform), typeof(Image));
             hintBox.transform.SetParent(card.transform, false);
-            hintBox.GetComponent<Image>().color = new Color(0.06f, 0.095f, 0.15f, 0.92f);
+            SciFiUiTheme.ApplyChamferedCard(hintBox, SciFiUiTheme.SubCardBgDark, SciFiUiTheme.BorderSubtle, 0f);
             VerticalLayoutGroup hLayout = hintBox.AddComponent<VerticalLayoutGroup>();
-            hLayout.padding = new RectOffset(14, 14, 10, 10);
-            hLayout.spacing = 4f;
+            hLayout.padding = new RectOffset(16, 16, 12, 12);
+            hLayout.spacing = 6f;
             hLayout.childControlWidth = true;
             hLayout.childControlHeight = true;
             hLayout.childForceExpandWidth = true;
 
-            CreateText(hintBox.transform, GameLocalization.Text("PHÍM TẮT NHANH", "QUICK CONTROLS"), new Color(0.22f, 0.74f, 0.97f, 1f), 12f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+            TextMeshProUGUI ctrlHdr = CreateText(hintBox.transform, GameLocalization.Text("PHÍM TẮT NHANH", "QUICK CONTROLS"), accentColor, 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f, monoFont);
+            ctrlHdr.characterSpacing = 1.0f;
             if (builtForMonster)
             {
-                CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  Chuột: Ngắm tấn công  |  Chuột Trái / F: Chém", "WASD: Move  |  Mouse: Aim  |  LMB / F: Claw Slash"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
-                CreateText(hintBox.transform, GameLocalization.Text("Chuột Phải / Space: Lướt Bóng  |  Q: Cắt Điện  |  E: Phá trạm / Cửa  |  Enter: Khiêu khích", "RMB / Space: Shadow Dash  |  Q: Blackout  |  E: Sabotage / Break Door  |  Enter: Taunt"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                TextMeshProUGUI l1 = CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  •  Chuột: Ngắm  •  Chuột Trái / F: Chém", "WASD: Move  •  Mouse: Aim  •  LMB / F: Claw Slash"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                l1.lineSpacing = 4f;
+                TextMeshProUGUI l2 = CreateText(hintBox.transform, GameLocalization.Text("Chuột Phải / Space: Lướt Bóng  •  Q: Cắt Điện  •  E: Phá hoại", "RMB / Space: Shadow Dash  •  Q: Blackout  •  E: Sabotage"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                l2.lineSpacing = 4f;
             }
             else
             {
-                CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  |  Shift: Chạy  |  E: Tương tác  |  F: Đèn pin  |  M: Bản đồ", "WASD: Move  |  Shift: Sprint  |  E: Interact  |  F: Flashlight  |  M: Map"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
-                CreateText(hintBox.transform, GameLocalization.Text("Q: Xung EMP (Hậu Cần)  |  G: Đánh dấu  |  Enter: Nhắn đội  |  V: Bộ đàm", "Q: EMP Pulse (Logistics)  |  G: Ping  |  Enter: Team Chat  |  V: Radio"), new Color(0.84f, 0.90f, 0.96f, 1f), 12.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                TextMeshProUGUI l1 = CreateText(hintBox.transform, GameLocalization.Text("WASD: Di chuyển  •  Shift: Chạy  •  E: Tương tác  •  F: Đèn pin", "WASD: Move  •  Shift: Sprint  •  E: Interact  •  F: Flashlight"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                l1.lineSpacing = 4f;
+                TextMeshProUGUI l2 = CreateText(hintBox.transform, GameLocalization.Text("Q: Kỹ năng  •  M: Bản đồ  •  G: Đánh dấu  •  Enter: Chat  •  V: Radio", "Q: Ability  •  M: Map  •  G: Ping  •  Enter: Chat  •  V: Radio"), SciFiUiTheme.TextSecondary, 13.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, -1f);
+                l2.lineSpacing = 4f;
             }
 
-            // Buttons
-            CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT", "LANGUAGE: ENGLISH"), new Color(0.11f, 0.22f, 0.36f, 1f), OnLanguageToggleClicked);
-            CreateActionButton(card.transform, GameLocalization.Text("TIẾP TỤC (ESC)", "RESUME (ESC)"), new Color(0.06f, 0.56f, 0.50f, 1f), OnResumeClicked);
-            restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI", "RESTART MATCH"), new Color(0.16f, 0.44f, 0.86f, 1f), OnRestartClicked);
-            CreateActionButton(card.transform, GameLocalization.Text("BÁO LỖI / PHẢN HỒI", "REPORT BUG"), new Color(0.40f, 0.24f, 0.10f, 1f), OnReportBugClicked);
-            CreateActionButton(card.transform, GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"), new Color(0.28f, 0.14f, 0.17f, 1f), OnMainMenuClicked);
+            // Unified Dark Sci-Fi Action Buttons
+            CreateActionButton(card.transform, GameLocalization.Text("TIẾP TỤC (ESC)", "RESUME (ESC)"), SciFiUiTheme.ButtonTeal, cardBorder, OnResumeClicked, displayFont);
+            CreateActionButton(card.transform, GameLocalization.Text("NGÔN NGỮ: TIẾNG VIỆT", "LANGUAGE: ENGLISH"), SciFiUiTheme.ButtonNeutral, SciFiUiTheme.BorderSubtle, OnLanguageToggleClicked, displayFont);
+            restartButton = CreateActionButton(card.transform, GameLocalization.Text("CHƠI LẠI", "RESTART MATCH"), SciFiUiTheme.ButtonSteel, SciFiUiTheme.BorderSubtle, OnRestartClicked, displayFont);
+            CreateActionButton(card.transform, GameLocalization.Text("BÁO LỖI / PHẢN HỒI", "REPORT BUG"), SciFiUiTheme.ButtonAmber, new Color(0.90f, 0.58f, 0.16f, 0.45f), OnReportBugClicked, displayFont);
+            CreateActionButton(card.transform, GameLocalization.Text("VỀ MENU CHÍNH", "MAIN MENU"), SciFiUiTheme.ButtonCrimson, SciFiUiTheme.BorderCrimson, OnMainMenuClicked, displayFont);
 
             pauseOverlay.SetActive(false);
         }
 
-        private TextMeshProUGUI CreateText(Transform parent, string text, Color color, float size, FontStyles style, TextAlignmentOptions align, float height)
+        private TextMeshProUGUI CreateText(Transform parent, string text, Color color, float size, FontStyles style, TextAlignmentOptions align, float height, TMP_FontAsset fontOverride = null)
         {
             GameObject go = new GameObject("Text", typeof(RectTransform), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
@@ -372,11 +385,12 @@ namespace TheLastSignal.UI
             }
             else
             {
-                le.minHeight = 18f;
+                le.minHeight = 20f;
             }
 
             TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            if (runtimeFont != null) tmp.font = runtimeFont;
+            TMP_FontAsset resolvedFont = fontOverride != null ? fontOverride : runtimeFont;
+            if (resolvedFont != null) tmp.font = resolvedFont;
             tmp.text = text;
             tmp.fontSize = size;
             tmp.fontStyle = style;
@@ -387,7 +401,7 @@ namespace TheLastSignal.UI
             return tmp;
         }
 
-        private Button CreateActionButton(Transform parent, string label, Color bgColor, UnityEngine.Events.UnityAction onClick)
+        private Button CreateActionButton(Transform parent, string label, Color bgColor, Color borderColor, UnityEngine.Events.UnityAction onClick, TMP_FontAsset displayFont = null)
         {
             GameObject go = new GameObject($"Btn_{label}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
@@ -395,13 +409,13 @@ namespace TheLastSignal.UI
             le.minHeight = 44f;
             le.preferredHeight = 44f;
 
+            SciFiUiTheme.ApplyBeveledControl(go, bgColor, borderColor, preserveImageColorWhite: true);
             Image img = go.GetComponent<Image>();
-            img.color = Color.white;
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
             ColorBlock cb = btn.colors;
             cb.normalColor = bgColor;
-            cb.highlightedColor = Color.Lerp(bgColor, new Color(0.22f, 0.74f, 0.97f, 1f), 0.28f);
+            cb.highlightedColor = Color.Lerp(bgColor, builtForMonster ? SciFiUiTheme.AccentCrimson : SciFiUiTheme.AccentCyan, 0.24f);
             cb.pressedColor = new Color(bgColor.r * 0.75f, bgColor.g * 0.75f, bgColor.b * 0.75f, 1f);
             cb.selectedColor = cb.highlightedColor;
             btn.colors = cb;
@@ -412,49 +426,50 @@ namespace TheLastSignal.UI
             RectTransform tRt = txtGo.GetComponent<RectTransform>();
             tRt.anchorMin = Vector2.zero;
             tRt.anchorMax = Vector2.one;
-            tRt.offsetMin = Vector2.zero;
-            tRt.offsetMax = Vector2.zero;
+            tRt.offsetMin = new Vector2(12f, 0f);
+            tRt.offsetMax = new Vector2(-12f, 0f);
 
             TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
-            if (runtimeFont != null) tmp.font = runtimeFont;
+            TMP_FontAsset fontToUse = displayFont != null ? displayFont : runtimeFont;
+            if (fontToUse != null) tmp.font = fontToUse;
             tmp.text = label;
-            tmp.fontSize = 15f;
+            tmp.fontSize = 15.5f;
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = Color.white;
+            tmp.color = SciFiUiTheme.TextPrimary;
             tmp.raycastTarget = false;
 
             return btn;
         }
 
-        private static Slider CreateSlider(Transform parent)
+        private static Slider CreateSlider(Transform parent, Color accentColor)
         {
             GameObject go = new GameObject("PauseVolumeSlider", typeof(RectTransform), typeof(Slider), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             LayoutElement le = go.GetComponent<LayoutElement>();
-            le.minHeight = 22f;
-            le.preferredHeight = 22f;
+            le.minHeight = 24f;
+            le.preferredHeight = 24f;
 
             GameObject bg = new GameObject("Background", typeof(RectTransform), typeof(Image));
             bg.transform.SetParent(go.transform, false);
             RectTransform bgRt = bg.GetComponent<RectTransform>();
-            bgRt.anchorMin = new Vector2(0f, 0.25f);
-            bgRt.anchorMax = new Vector2(1f, 0.75f);
+            bgRt.anchorMin = new Vector2(0f, 0.28f);
+            bgRt.anchorMax = new Vector2(1f, 0.72f);
             bgRt.offsetMin = Vector2.zero;
             bgRt.offsetMax = Vector2.zero;
-            bg.GetComponent<Image>().color = new Color(0.02f, 0.04f, 0.08f, 1f);
+            bg.GetComponent<Image>().color = SciFiUiTheme.TrackBg;
 
             GameObject fillArea = new GameObject("Fill Area", typeof(RectTransform));
             fillArea.transform.SetParent(go.transform, false);
             RectTransform faRt = fillArea.GetComponent<RectTransform>();
-            faRt.anchorMin = new Vector2(0f, 0.25f);
-            faRt.anchorMax = new Vector2(1f, 0.75f);
+            faRt.anchorMin = new Vector2(0f, 0.28f);
+            faRt.anchorMax = new Vector2(1f, 0.72f);
             faRt.offsetMin = Vector2.zero;
             faRt.offsetMax = Vector2.zero;
 
             GameObject fill = new GameObject("Fill", typeof(RectTransform), typeof(Image));
             fill.transform.SetParent(fillArea.transform, false);
-            fill.GetComponent<Image>().color = new Color(0.22f, 0.74f, 0.97f, 1f);
+            fill.GetComponent<Image>().color = accentColor;
             RectTransform fRt = fill.GetComponent<RectTransform>();
             fRt.offsetMin = Vector2.zero;
             fRt.offsetMax = Vector2.zero;
@@ -464,12 +479,12 @@ namespace TheLastSignal.UI
             RectTransform haRt = handleArea.GetComponent<RectTransform>();
             haRt.anchorMin = Vector2.zero;
             haRt.anchorMax = Vector2.one;
-            haRt.offsetMin = new Vector2(8f, 0f);
-            haRt.offsetMax = new Vector2(-8f, 0f);
+            haRt.offsetMin = new Vector2(7f, 0f);
+            haRt.offsetMax = new Vector2(-7f, 0f);
 
             GameObject handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
             handle.transform.SetParent(handleArea.transform, false);
-            handle.GetComponent<RectTransform>().sizeDelta = new Vector2(16f, 22f);
+            handle.GetComponent<RectTransform>().sizeDelta = new Vector2(14f, 22f);
             handle.GetComponent<Image>().color = Color.white;
 
             Slider slider = go.GetComponent<Slider>();
@@ -478,6 +493,7 @@ namespace TheLastSignal.UI
             slider.fillRect = fRt;
             slider.handleRect = handle.GetComponent<RectTransform>();
             slider.targetGraphic = handle.GetComponent<Image>();
+            SciFiUiTheme.StyleSlider(slider, SciFiUiTheme.TrackBg, accentColor, accentColor);
             return slider;
         }
     }
