@@ -1259,6 +1259,7 @@ namespace TheLastSignal.UI
             SetBusy(true, L("Đang tìm trận...", "Searching for match..."));
             ShowQueueView();
 
+            await roomManager.LeaveStaleRoomIfAnyAsync();
             bool success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
             SetBusy(false);
             if (!success && currentView == MenuScreenView.Queue)

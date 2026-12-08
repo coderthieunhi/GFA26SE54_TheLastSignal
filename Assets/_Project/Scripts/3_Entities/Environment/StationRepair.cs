@@ -289,31 +289,24 @@ namespace TheLastSignal.Entities.Environment
 
         /// <summary>
         /// Computes the target number of minigame steps required for this survivor role.
-        /// - Engineer: Normally 3 steps (4 while low-Sanity Distressed/Breaking).
-        /// - Drone Operator / Logistics: 5 steps (6 while low-Sanity Distressed/Breaking).
+        /// - Engineer: 2 steps (or 1 final step if teammates already reached >= 2 steps).
+        /// - Drone Operator / Logistics: 4 steps (fixed, no Sanity step inflation to 5/6).
         /// </summary>
         public int GetTargetStepsForPlayer(PlayerController player)
         {
-            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
-            int engBase = cfg != null ? cfg.engineerStationSubtasks : 3;
-            int logBase = cfg != null ? cfg.logisticsStationSubtasks : 5;
-            int droneBase = cfg != null ? cfg.droneOperatorStationSubtasks : 5;
-            int nonEngBase = (player != null && player.TryGetComponent(out PlayerRole prRole) && prRole.Role == SurvivorRole.Logistics)
-                ? logBase
-                : droneBase;
-            int extraStepAmount = cfg != null ? Mathf.Max(0, cfg.sanityDistressedExtraSubtasks) : 1;
-            int sanityExtraStep = HasSevereSanityPenalty(player) ? extraStepAmount : 0;
+            const int engBase = 2;
+            const int nonEngBase = 4;
 
             if (player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true))
             {
                 int current = CompletedSteps;
-                if (current >= engBase && current < nonEngBase + sanityExtraStep)
+                if (current >= engBase && current < nonEngBase)
                 {
                     return current + 1;
                 }
-                return engBase + sanityExtraStep;
+                return engBase;
             }
-            return nonEngBase + sanityExtraStep;
+            return nonEngBase;
         }
 
         public bool CanMonsterSabotage(out float cooldownLeft)
@@ -458,7 +451,8 @@ namespace TheLastSignal.Entities.Environment
             else
             {
                 offlineCompletedSteps = next;
-                offlineProgress = predictedFinished ? 1f : Mathf.Clamp01(next / 5f);
+                int denom = Mathf.Max(1, GetTargetStepsForPlayer(player));
+                offlineProgress = predictedFinished ? 1f : Mathf.Clamp01((float)next / denom);
                 if (predictedFinished)
                 {
                     offlineCompleted = true;
@@ -560,27 +554,20 @@ namespace TheLastSignal.Entities.Environment
 
         private static bool EvaluateFinishedForPlayer(PlayerController player, int nextStepCount, int sessionStartSteps)
         {
-            var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
-            int engBase = cfg != null ? cfg.engineerStationSubtasks : 3;
-            int logBase = cfg != null ? cfg.logisticsStationSubtasks : 5;
-            int droneBase = cfg != null ? cfg.droneOperatorStationSubtasks : 5;
-            int nonEngBase = (player != null && player.TryGetComponent(out PlayerRole prRole) && prRole.Role == SurvivorRole.Logistics)
-                ? logBase
-                : droneBase;
-            int extraStepAmount = cfg != null ? Mathf.Max(0, cfg.sanityDistressedExtraSubtasks) : 1;
-            int sanityExtraStep = HasSevereSanityPenalty(player) ? extraStepAmount : 0;
+            const int engBase = 2;
+            const int nonEngBase = 4;
 
             bool isEngineer = player != null && player.TryGetComponent(out PlayerRole r) && RoleAbilityValidator.HasEngineerBonus(r.Role, allowSoloAllRoles: true);
             if (isEngineer)
             {
-                if (sessionStartSteps >= engBase && sessionStartSteps < nonEngBase + sanityExtraStep)
+                if (sessionStartSteps >= engBase && sessionStartSteps < nonEngBase)
                 {
                     return nextStepCount > sessionStartSteps;
                 }
-                return nextStepCount >= engBase + sanityExtraStep;
+                return nextStepCount >= engBase;
             }
 
-            return nextStepCount >= nonEngBase + sanityExtraStep;
+            return nextStepCount >= nonEngBase;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]

@@ -154,6 +154,7 @@ namespace TheLastSignal.Core.Backend
                 CurrentRoom = room;
                 LocalPlayerId = AuthSession.PlayerId;
                 isStartingMatch = false;
+                SaveLastRoomCode(CurrentRoomCode);
 
                 Debug.Log($"[RoomManager] Tạo phòng thành công! Mã phòng: {CurrentRoomCode}, HostPlayerId: {LocalPlayerId}");
                 OnRoomJoined?.Invoke(CurrentRoom);
@@ -205,6 +206,7 @@ namespace TheLastSignal.Core.Backend
                 LocalPlayerId = AuthSession.PlayerId;
 
                 isStartingMatch = false;
+                SaveLastRoomCode(CurrentRoomCode);
                 Debug.Log($"[RoomManager] Tham gia phòng {cleanCode} thành công! PlayerId: {LocalPlayerId}");
                 OnRoomJoined?.Invoke(CurrentRoom);
 
@@ -248,6 +250,7 @@ namespace TheLastSignal.Core.Backend
                     ? matchedSelf.displayName.Trim()
                     : (!string.IsNullOrWhiteSpace(AuthSession.Username) ? AuthSession.Username : LocalDisplayName);
                 isStartingMatch = false;
+                SaveLastRoomCode(CurrentRoomCode);
 
                 Debug.Log($"[RoomManager] Đã vào phòng ghép trận {roomCode} thành công!");
                 OnRoomJoined?.Invoke(CurrentRoom);
@@ -302,18 +305,72 @@ namespace TheLastSignal.Core.Backend
             }
         }
 
+        private const string LastRoomCodePrefKey = "TLS_LastRoomCode";
+
+        private static void SaveLastRoomCode(string roomCode)
+        {
+            if (string.IsNullOrWhiteSpace(roomCode)) return;
+            PlayerPrefs.SetString(LastRoomCodePrefKey, roomCode.Trim().ToUpperInvariant());
+            PlayerPrefs.Save();
+        }
+
+        private static void ClearLastRoomCode()
+        {
+            if (PlayerPrefs.HasKey(LastRoomCodePrefKey))
+            {
+                PlayerPrefs.DeleteKey(LastRoomCodePrefKey);
+                PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>
+        /// Rời phòng hiện tại (hoặc phòng cũ còn sót trong PlayerPrefs trước khi xếp hàng Quick Match).
+        /// </summary>
+        public async Task<bool> LeaveStaleRoomIfAnyAsync()
+        {
+            if (IsInRoom)
+            {
+                return await LeaveRoomAsync();
+            }
+
+            string staleCode = PlayerPrefs.GetString(LastRoomCodePrefKey, string.Empty);
+            if (string.IsNullOrWhiteSpace(staleCode))
+            {
+                return true;
+            }
+
+            ClearLastRoomCode();
+            if (!AuthSession.IsLoggedIn) return true;
+
+            try
+            {
+                if (apiClient == null) apiClient = new RoomApiClient(backendUrl, requestTimeoutSeconds);
+                await apiClient.LeaveRoomAsync(staleCode);
+            }
+            catch (Exception ex)
+            {
+                Debug.Log($"[RoomManager] Bỏ qua lỗi dọn phòng cũ {staleCode}: {ex.Message}");
+            }
+            return true;
+        }
+
         /// <summary>
         /// Rời phòng hiện tại.
         /// </summary>
         public async Task<bool> LeaveRoomAsync()
         {
-            if (!IsInRoom) return true;
+            if (!IsInRoom)
+            {
+                ClearLastRoomCode();
+                return true;
+            }
 
             StopPolling();
             string codeToLeave = CurrentRoomCode;
 
             CurrentRoom = null;
             LocalPlayerId = null;
+            ClearLastRoomCode();
             OnRoomLeft?.Invoke();
 
             try

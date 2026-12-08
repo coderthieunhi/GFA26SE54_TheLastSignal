@@ -810,8 +810,10 @@ namespace TheLastSignal.UI
             SetTmpTextIfChanged(roleTitleText, ref cachedRoleTitleText,
                 GameLocalization.IsEnglish ? "<color=#38BDF8>ENGINEER</color>" : "<color=#38BDF8>KỸ SƯ</color>");
 
-            float maxStamina = localStamina != null ? localStamina.MaxStamina : (data != null ? data.staminaCapacity : 140f);
-            float curStamina = localStamina != null ? localStamina.CurrentStamina : maxStamina;
+            float maxStamina = localStamina != null && localStamina.MaxStamina > 1f
+                ? localStamina.MaxStamina
+                : (data != null && data.staminaCapacity > 1f ? data.staminaCapacity : 140f);
+            float curStamina = localStamina != null ? Mathf.Clamp(localStamina.CurrentStamina, 0f, maxStamina) : maxStamina;
             float repairMult = data != null ? data.repairSpeedMultiplier : 1.4f;
             int bonusPct = Mathf.RoundToInt((repairMult - 1f) * 100f);
 

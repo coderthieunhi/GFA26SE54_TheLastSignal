@@ -64,6 +64,8 @@ namespace TheLastSignal.UI
 
         private Coroutine flashCoroutine;
         private float lastKnownHealth = 100f;
+        private float displayedSanityRatio = 1f;
+        private bool hasDisplayedSanity = false;
 
         private void OnEnable()
         {
@@ -173,13 +175,23 @@ namespace TheLastSignal.UI
                 {
                     float alpha = 0.55f + 0.45f * Mathf.Sin(Time.time * 6f);
                     statusBadgeText.color = new Color(downedColor.r, downedColor.g, downedColor.b, alpha);
+                    bool shadeCamping = boundPlayerHealth.IsShadeNearbyForBleedoutProtection();
                     string nextBadge;
                     if (boundPlayerHealth.IsBleedoutEnabled)
                     {
                         int bleedSec = Mathf.CeilToInt(Mathf.Max(0f, boundPlayerHealth.BleedoutRemaining));
-                        nextBadge = GameLocalization.IsEnglish
-                            ? $"<b><color=#FF2222>[DOWNED • {bleedSec}s]</color></b>"
-                            : $"<b><color=#FF2222>[GỤC NGÃ • {bleedSec}s]</color></b>";
+                        if (shadeCamping)
+                        {
+                            nextBadge = GameLocalization.IsEnglish
+                                ? $"<b><color=#00E5FF>[DOWNED • PROTECTED {bleedSec}s]</color></b>"
+                                : $"<b><color=#00E5FF>[GỤC NGÃ • BẢO HIỂM {bleedSec}s]</color></b>";
+                        }
+                        else
+                        {
+                            nextBadge = GameLocalization.IsEnglish
+                                ? $"<b><color=#FF2222>[DOWNED • {bleedSec}s]</color></b>"
+                                : $"<b><color=#FF2222>[GỤC NGÃ • {bleedSec}s]</color></b>";
+                        }
                     }
                     else
                     {
@@ -194,7 +206,33 @@ namespace TheLastSignal.UI
                     }
                     if (hpText != null)
                     {
-                        string nextHint = GameLocalization.IsEnglish ? "WAIT FOR TEAMMATE [E] TO REVIVE" : "CHỜ ĐỒNG ĐỘI GIỮ [E] CỨU";
+                        string nextHint = shadeCamping
+                            ? (GameLocalization.IsEnglish ? "SHADE NEARBY — BLEEDOUT PAUSED" : "SHADE Ở GẦN — TẠM DỪNG ĐẾM NGƯỢC")
+                            : (GameLocalization.IsEnglish ? "WAIT FOR TEAMMATE [E] TO REVIVE" : "CHỜ ĐỒNG ĐỘI GIỮ [E] CỨU");
+                        if (!string.Equals(cachedHpDownedHint, nextHint, System.StringComparison.Ordinal))
+                        {
+                            cachedHpDownedHint = nextHint;
+                            hpText.text = nextHint;
+                        }
+                    }
+                }
+                else if (boundPlayerHealth.IsDead)
+                {
+                    statusBadgeText.color = Color.white;
+                    string targetName = PlayerController.CurrentSpectateTargetName;
+                    string nextBadge = string.IsNullOrEmpty(targetName)
+                        ? GameLocalization.Text("<b><color=#95A5A6>[ĐÃ HY SINH]</color></b>", "<b><color=#95A5A6>[ELIMINATED]</color></b>")
+                        : GameLocalization.Text($"<b><color=#00E5FF>[QUAN SÁT: {targetName}]</color></b>", $"<b><color=#00E5FF>[SPECTATING: {targetName}]</color></b>");
+                    if (!string.Equals(cachedStatusBadgeText, nextBadge, System.StringComparison.Ordinal))
+                    {
+                        cachedStatusBadgeText = nextBadge;
+                        statusBadgeText.text = nextBadge;
+                    }
+                    if (hpText != null)
+                    {
+                        string nextHint = string.IsNullOrEmpty(targetName)
+                            ? GameLocalization.Text("KHÔNG CÒN ĐỒNG ĐỘI", "NO SURVIVORS REMAINING")
+                            : GameLocalization.Text("[SPACE / TAB / CLICK] ĐỔI GÓC NHÌN", "[SPACE / TAB / CLICK] SWITCH VIEW");
                         if (!string.Equals(cachedHpDownedHint, nextHint, System.StringComparison.Ordinal))
                         {
                             cachedHpDownedHint = nextHint;
@@ -306,6 +344,7 @@ namespace TheLastSignal.UI
             boundPlayerStamina = boundPlayerHealth.GetComponent<PlayerStamina>();
 
             lastKnownHealth = boundPlayerHealth.CurrentHealth;
+            hasDisplayedSanity = false;
 
             EnsureUIElements();
             bool shouldShow = ShouldShowHealthHud();
@@ -357,8 +396,12 @@ namespace TheLastSignal.UI
 
             if (staminaFillImage != null && staminaText != null)
             {
-                float maxStam = boundPlayerStamina != null ? Mathf.Max(1f, boundPlayerStamina.MaxStamina) : 100f;
-                float curStam = boundPlayerStamina != null ? Mathf.Clamp(boundPlayerStamina.CurrentStamina, 0f, maxStam) : maxStam;
+                float maxStam = boundPlayerStamina != null && boundPlayerStamina.MaxStamina > 1f
+                    ? boundPlayerStamina.MaxStamina
+                    : 100f;
+                float curStam = boundPlayerStamina != null
+                    ? Mathf.Clamp(boundPlayerStamina.CurrentStamina, 0f, maxStam)
+                    : maxStam;
                 bool exhausted = boundPlayerStamina != null && boundPlayerStamina.IsExhausted;
                 float stamPct = Mathf.Clamp01(curStam / maxStam);
                 staminaFillImage.fillAmount = stamPct;
@@ -409,6 +452,7 @@ namespace TheLastSignal.UI
                 boundPlayerHealth = null;
                 boundSanityState = null;
                 boundPlayerStamina = null;
+                hasDisplayedSanity = false;
                 ClearDamageFlash();
             }
         }
@@ -490,19 +534,17 @@ namespace TheLastSignal.UI
 
             if (sanityFillImage != null)
             {
-                sanityFillImage.fillAmount = ratio;
-                Color resolvedColor = barColor;
-                if (trend > 0 && ratio < 0.995f)
+                if (!hasDisplayedSanity)
                 {
-                    float pulse = 0.25f + 0.20f * Mathf.Sin(Time.unscaledTime * 5f);
-                    resolvedColor = Color.Lerp(barColor, new Color(0.22f, 0.92f, 0.78f, 1f), pulse);
+                    displayedSanityRatio = ratio;
+                    hasDisplayedSanity = true;
                 }
-                else if (sanityValue <= breaking || trend <= -2)
+                else
                 {
-                    float pulse = 0.20f + 0.25f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 7f));
-                    resolvedColor = Color.Lerp(barColor, new Color(1f, 0.15f, 0.22f, 1f), pulse);
+                    displayedSanityRatio = Mathf.MoveTowards(displayedSanityRatio, ratio, Time.unscaledDeltaTime * 0.9f);
                 }
-                sanityFillImage.color = resolvedColor;
+                sanityFillImage.fillAmount = displayedSanityRatio;
+                sanityFillImage.color = barColor;
             }
 
             if (sanityText != null)
@@ -984,6 +1026,7 @@ namespace TheLastSignal.UI
             labelTmp.fontSize = 11.5f;
             labelTmp.fontStyle = FontStyles.Bold;
             labelTmp.alignment = TextAlignmentOptions.Center;
+            labelTmp.textWrappingMode = TextWrappingModes.NoWrap;
             labelTmp.color = Color.white;
             labelTmp.raycastTarget = false;
             RectTransform txtRt = txtObj.GetComponent<RectTransform>();

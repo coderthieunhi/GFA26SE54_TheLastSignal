@@ -40,8 +40,47 @@ namespace TheLastSignal.Entities.Player
 
         private PlayerRole playerRole;
 
-        public float MaxStamina => IsNetworkSessionActive && IsSpawned ? maxStamina.Value : offlineMax;
-        public float CurrentStamina => IsNetworkSessionActive && IsSpawned ? currentStamina.Value : offlineCurrent;
+        private float GetRoleDefaultCapacity()
+        {
+            float baseFallback = TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.survivorBaseStamina
+                : DefaultBaseStamina;
+            if (playerRole == null) return Mathf.Max(40f, baseFallback);
+            if (playerRole.Data != null && playerRole.Data.staminaCapacity > 1f)
+            {
+                return playerRole.Data.staminaCapacity;
+            }
+            return playerRole.Role == TheLastSignal.Core.SurvivorRole.Engineer
+                ? baseFallback + EngineerBonusStamina
+                : baseFallback;
+        }
+
+        public float MaxStamina
+        {
+            get
+            {
+                if (IsNetworkSessionActive && IsSpawned)
+                {
+                    return maxStamina.Value > 1f ? maxStamina.Value : GetRoleDefaultCapacity();
+                }
+                return offlineMax > 1f ? offlineMax : GetRoleDefaultCapacity();
+            }
+        }
+
+        public float CurrentStamina
+        {
+            get
+            {
+                float maxCap = MaxStamina;
+                if (IsNetworkSessionActive && IsSpawned)
+                {
+                    float raw = maxStamina.Value > 1f ? currentStamina.Value : maxCap;
+                    return Mathf.Clamp(raw, 0f, maxCap);
+                }
+                return Mathf.Clamp(offlineCurrent, 0f, maxCap);
+            }
+        }
+
         public bool IsExhausted => IsNetworkSessionActive && IsSpawned ? isExhausted.Value : offlineExhausted;
         public bool CanSprint => CurrentStamina > 0.5f && !IsExhausted;
 

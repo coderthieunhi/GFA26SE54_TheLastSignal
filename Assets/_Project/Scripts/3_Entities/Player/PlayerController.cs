@@ -637,9 +637,12 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            if (newState == PlayerLifeState.Escaped)
+            if (newState == PlayerLifeState.Escaped || newState == PlayerLifeState.Dead)
             {
-                SetEscapedVisualsHidden(true);
+                if (newState == PlayerLifeState.Escaped)
+                {
+                    SetEscapedVisualsHidden(true);
+                }
                 moveInput = Vector2.zero;
                 currentVelocity = Vector2.zero;
                 CurrentInteractable = null;
@@ -658,6 +661,15 @@ namespace TheLastSignal.Entities.Player
             else if (newState == PlayerLifeState.Alive)
             {
                 SetEscapedVisualsHidden(false);
+                CurrentSpectateTargetName = null;
+                if (rb != null)
+                {
+                    rb.constraints = RigidbodyConstraints2D.FreezeRotation;
+                }
+                if (!IsNetworkSessionActive || IsOwner)
+                {
+                    BindLocalCamera();
+                }
             }
         }
 
@@ -689,6 +701,8 @@ namespace TheLastSignal.Entities.Player
             }
         }
 
+        public static string CurrentSpectateTargetName { get; private set; }
+
         private void UpdateSpectateCamera(bool advance)
         {
             CameraFollow cam = CameraFollow.Instance;
@@ -709,7 +723,7 @@ namespace TheLastSignal.Entities.Player
                 for (int i = 0; i < active.Count; i++)
                 {
                     PlayerHealth ph = active[i];
-                    if (ph != null && ph.gameObject != gameObject && !ph.IsEscaped)
+                    if (ph != null && ph.gameObject != gameObject && !ph.IsEscaped && !ph.IsDead)
                     {
                         candidates.Add(ph.transform);
                     }
@@ -718,6 +732,7 @@ namespace TheLastSignal.Entities.Player
 
             if (candidates.Count == 0)
             {
+                CurrentSpectateTargetName = null;
                 return;
             }
 
@@ -730,7 +745,19 @@ namespace TheLastSignal.Entities.Player
                 spectateTargetIndex = 0;
             }
 
-            cam.SetTarget(candidates[spectateTargetIndex]);
+            Transform target = candidates[spectateTargetIndex];
+            if (target.TryGetComponent(out PlayerRole pr))
+            {
+                CurrentSpectateTargetName = (pr.Data != null && !string.IsNullOrEmpty(pr.Data.displayName))
+                    ? pr.Data.displayName
+                    : pr.Role.ToString();
+            }
+            else
+            {
+                CurrentSpectateTargetName = target.name;
+            }
+
+            cam.SetTarget(target);
         }
 
         private void CancelActiveReviveChannel()
@@ -1172,6 +1199,22 @@ namespace TheLastSignal.Entities.Player
                 {
                     if (netIsMoving.Value) netIsMoving.Value = false;
                     if (netIsSprinting.Value) netIsSprinting.Value = false;
+                }
+
+                if (playerHealth != null && playerHealth.IsDead && (!IsNetworkSessionActive || IsOwner))
+                {
+                    Keyboard kb = Keyboard.current;
+                    Mouse mouse = Mouse.current;
+                    bool switchKeyPressed = (kb != null && (kb.tabKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)) ||
+                                            (mouse != null && mouse.leftButton.wasPressedThisFrame);
+                    if (switchKeyPressed &&
+                        !TheLastSignal.UI.SurvivorChatUI.IsTyping &&
+                        !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                        !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible &&
+                        !TheLastSignal.UI.HUDManager.IsEndMatchVisible)
+                    {
+                        UpdateSpectateCamera(advance: true);
+                    }
                 }
                 return;
             }

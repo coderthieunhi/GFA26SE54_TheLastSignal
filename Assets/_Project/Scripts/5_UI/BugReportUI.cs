@@ -207,9 +207,11 @@ namespace TheLastSignal.UI
 
         private void UpdateTelemetryPreview()
         {
-            if (telemetryPreviewText == null) return;
-            string prefix = GameLocalization.Text("Nhật ký đính kèm: ", "Attached diagnostics: ");
-            telemetryPreviewText.text = prefix + BuildClientDiagnosticLog();
+            if (telemetryPreviewText != null)
+            {
+                telemetryPreviewText.text = string.Empty;
+                telemetryPreviewText.gameObject.SetActive(false);
+            }
         }
 
         private async void OnSubmitClicked()
@@ -368,9 +370,6 @@ namespace TheLastSignal.UI
             // Description Input
             CreateText(card.transform, GameLocalization.Text("Mô tả chi tiết & các bước tái hiện:", "Description & Reproduction Steps:"), new Color(0.75f, 0.84f, 0.94f, 1f), 12.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
             descriptionField = CreateInputField(card.transform, GameLocalization.Text("Mô tả điều gì đã xảy ra, thời điểm, vai trò của bạn...", "Describe what happened, when it occurred, your role..."), 800, 108f, true);
-
-            // Auto-captured diagnostic info
-            telemetryPreviewText = CreateText(card.transform, string.Empty, new Color(0.55f, 0.68f, 0.80f, 1f), 10.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 34f);
 
             // Status message
             statusText = CreateText(card.transform, string.Empty, Color.white, 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 22f);

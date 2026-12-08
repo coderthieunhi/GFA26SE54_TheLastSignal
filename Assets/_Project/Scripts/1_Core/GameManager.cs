@@ -1147,11 +1147,13 @@ namespace TheLastSignal.Core
                 hadSurvivorInMatch = true;
             }
 
-            if (player.SlotIndex != 3 && player.TryGetComponent(out PlayerRole playerRole))
+            if (player.SlotIndex != 3 && !player.IsMonster && player.TryGetComponent(out PlayerRole playerRole))
             {
-                // Apply backend-specified role if valid; otherwise assign next unique Survivor role
+                // Apply backend-specified role if valid and not already assigned to another Survivor;
+                // otherwise assign next unique Survivor role so 3 Survivors don't stack 3 Engineers.
                 if (TryGetApprovedPlayerInfo(player.OwnerClientId, out _, out string roleName) &&
-                    TryMapBackendSurvivorRole(roleName, out SurvivorRole backendRole))
+                    TryMapBackendSurvivorRole(roleName, out SurvivorRole backendRole) &&
+                    !IsSurvivorRoleTaken(player, backendRole))
                 {
                     playerRole.ServerAssignRole(backendRole);
                 }
@@ -1192,6 +1194,21 @@ namespace TheLastSignal.Core
                 return true;
             }
 
+            return false;
+        }
+
+        private bool IsSurvivorRoleTaken(PlayerController target, SurvivorRole candidate)
+        {
+            PlayerController[] all = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < all.Length; i++)
+            {
+                PlayerController other = all[i];
+                if (other == null || other == target || !other.IsSpawned || other.IsMonster) continue;
+                if (other.TryGetComponent(out PlayerRole r) && r.Role == candidate)
+                {
+                    return true;
+                }
+            }
             return false;
         }
 

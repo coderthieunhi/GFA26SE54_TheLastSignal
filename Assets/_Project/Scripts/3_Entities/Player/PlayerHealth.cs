@@ -112,6 +112,44 @@ namespace TheLastSignal.Entities.Player
         public float DownedCrawlSpeedMultiplier => downedCrawlSpeedMultiplier;
         public bool IsBleedoutEnabled => enableBleedout;
         public float BleedoutRemaining => IsNetworkSessionActive && IsSpawned ? bleedoutRemaining.Value : offlineBleedout;
+
+        /// <summary>
+        /// Anti-camp protection: returns true when an active Shade AI or Monster player
+        /// is within <paramref name="radius"/> units of this Survivor, pausing bleedout.
+        /// </summary>
+        public bool IsShadeNearbyForBleedoutProtection(float radius = 8.0f)
+        {
+            float radiusSqr = radius * radius;
+            Vector2 selfPos = transform.position;
+
+            var aiShades = TheLastSignal.Entities.Monster.ShadeAIController.ActiveInstances;
+            for (int i = 0; i < aiShades.Count; i++)
+            {
+                var shade = aiShades[i];
+                if (shade == null || !shade.isActiveAndEnabled) continue;
+                Vector2 delta = (Vector2)shade.transform.position - selfPos;
+                if (delta.sqrMagnitude <= radiusSqr)
+                {
+                    return true;
+                }
+            }
+
+            for (int i = 0; i < activePlayers.Count; i++)
+            {
+                PlayerHealth ph = activePlayers[i];
+                if (ph == null || ph == this || !ph.IsAlive) continue;
+                if (ph.TryGetComponent(out PlayerController pc) && pc.IsMonster)
+                {
+                    Vector2 delta = (Vector2)ph.transform.position - selfPos;
+                    if (delta.sqrMagnitude <= radiusSqr)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
         public float ReviveProgress => IsNetworkSessionActive && IsSpawned ? reviveProgress.Value : offlineReviveProgress;
         public bool IsBeingRevived => IsDowned && ReviveProgress > 0.001f;
         public float ReviveChannelDuration => reviveChannelDuration;
@@ -135,10 +173,9 @@ namespace TheLastSignal.Entities.Player
             downedCrawlSpeedMultiplier = cfg.downedCrawlSpeedMultiplier;
             bleedoutDuration = cfg.bleedoutDurationSec;
             reviveChannelDuration = cfg.reviveChannelDurationSec;
-            if (TheLastSignal.Core.Backend.GameBalanceRuntime.IsLoadedFromBackend)
-            {
-                enableBleedout = cfg.enablePassiveBleedout;
-            }
+            // Always keep downed bleedout active when bleedoutDuration > 0 so downed players have a real countdown
+            // and can transition to spectating teammates upon bleedout, regardless of legacy baseline flag.
+            enableBleedout = bleedoutDuration > 0f;
         }
 
         public override void OnNetworkSpawn()
@@ -321,10 +358,15 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            // Bleedout countdown on server when downed
+            // Bleedout countdown on server when downed (paused if Shade is camping nearby)
             if (IsServer && enableBleedout && lifeState.Value == PlayerLifeState.Downed)
             {
-                serverBleedoutRemaining -= Time.deltaTime;
+                bool shadeCamping = IsShadeNearbyForBleedoutProtection();
+                if (!shadeCamping)
+                {
+                    serverBleedoutRemaining -= Time.deltaTime;
+                }
+
                 if (serverBleedoutRemaining <= 0f)
                 {
                     serverBleedoutRemaining = 0f;
@@ -345,7 +387,11 @@ namespace TheLastSignal.Entities.Player
             }
             else if (!IsNetworkSessionActive && enableBleedout && offlineLifeState == PlayerLifeState.Downed)
             {
-                offlineBleedout -= Time.deltaTime;
+                if (!IsShadeNearbyForBleedoutProtection())
+                {
+                    offlineBleedout -= Time.deltaTime;
+                }
+
                 if (offlineBleedout <= 0f)
                 {
                     offlineBleedout = 0f;
