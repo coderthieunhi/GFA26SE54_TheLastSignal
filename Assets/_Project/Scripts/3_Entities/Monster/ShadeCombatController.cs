@@ -678,14 +678,13 @@ namespace TheLastSignal.Entities.Monster
                     }
                     else if (targetHealth.IsDowned)
                     {
-                        targetHealth.DamageDowned(downedBleedoutDrain);
+                        // Downed players are protected from direct claw execution; only passive bleedout eliminates them.
                         hitAnySurvivor = true;
-                        Debug.Log($"<color=red>[The Shade]</color> Claw Slash EXECUTE HIT on Downed {targetHealth.name}! (Drained {downedBleedoutDrain:0}s bleedout, {targetHealth.BleedoutRemaining:0.0}s remaining)");
 
                         // Apply small jolt to downed player
                         if (targetHealth.TryGetComponent(out PlayerController targetPc))
                         {
-                            SendTargetHitImpulse(targetPc, hitDir, force: 1.5f, staggerDuration: 0.15f, slowMultiplier: 0.1f);
+                            SendTargetHitImpulse(targetPc, hitDir, force: 1.0f, staggerDuration: 0.1f, slowMultiplier: 0.2f);
                         }
                     }
                 }

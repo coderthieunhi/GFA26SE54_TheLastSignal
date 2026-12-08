@@ -23,6 +23,7 @@ namespace TheLastSignal.Entities.Player
 
         private PlayerHealth playerHealth;
         private PlayerController playerController;
+        private PlayerRole playerRole;
         private ShadeStunState stunState;
 
         private GameObject canvasObj;
@@ -45,6 +46,7 @@ namespace TheLastSignal.Entities.Player
 
             playerHealth = GetComponent<PlayerHealth>();
             playerController = GetComponent<PlayerController>();
+            playerRole = GetComponent<PlayerRole>();
             stunState = GetComponent<ShadeStunState>();
 
             BuildOverheadUI();
@@ -56,6 +58,10 @@ namespace TheLastSignal.Entities.Player
             {
                 playerHealth.OnHealthChanged += HandleHealthChanged;
                 playerHealth.OnLifeStateChanged += HandleLifeStateChanged;
+            }
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged += HandleRoleChanged;
             }
             TheLastSignal.Core.GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
             TheLastSignal.Core.GameLocalization.OnLanguageChanged += HandleLanguageChanged;
@@ -72,6 +78,23 @@ namespace TheLastSignal.Entities.Player
             {
                 playerHealth.OnHealthChanged -= HandleHealthChanged;
                 playerHealth.OnLifeStateChanged -= HandleLifeStateChanged;
+            }
+            if (playerRole != null)
+            {
+                playerRole.OnRoleChanged -= HandleRoleChanged;
+            }
+        }
+
+        private void HandleRoleChanged(TheLastSignal.Core.SurvivorRole _)
+        {
+            cachedStatusText = null;
+            if (playerHealth != null)
+            {
+                HandleLifeStateChanged(playerHealth.LifeState);
+            }
+            else if (statusLabel != null)
+            {
+                SetOverheadLabel(GetCrewDisplayLabel(), Color.white);
             }
         }
 
@@ -212,6 +235,10 @@ namespace TheLastSignal.Entities.Player
                     SetOverheadLabel(downedText, new Color(downedColor.r, downedColor.g, downedColor.b, alpha));
                     SetOverheadBar(0f, downedColor);
                 }
+            }
+            else if (playerHealth == null || playerHealth.IsAlive)
+            {
+                SetOverheadLabel(GetCrewDisplayLabel(), Color.white);
             }
         }
 

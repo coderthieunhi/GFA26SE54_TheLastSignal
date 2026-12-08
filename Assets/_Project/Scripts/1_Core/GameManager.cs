@@ -1203,7 +1203,7 @@ namespace TheLastSignal.Core
             for (int i = 0; i < all.Length; i++)
             {
                 PlayerController other = all[i];
-                if (other == null || other == target || !other.IsSpawned || other.IsMonster) continue;
+                if (other == null || other == target || !other.IsSpawned || other.SlotIndex == 3 || other.IsMonster) continue;
                 if (other.TryGetComponent(out PlayerRole r) && r.Role == candidate)
                 {
                     return true;
@@ -1222,7 +1222,7 @@ namespace TheLastSignal.Core
             for (int i = 0; i < all.Length; i++)
             {
                 PlayerController other = all[i];
-                if (other == null || other == target || !other.IsSpawned || other.IsMonster) continue;
+                if (other == null || other == target || !other.IsSpawned || other.SlotIndex == 3 || other.IsMonster) continue;
                 if (other.TryGetComponent(out PlayerRole r))
                 {
                     if (r.Role == SurvivorRole.Engineer) hasEngineer = true;
@@ -1231,10 +1231,20 @@ namespace TheLastSignal.Core
                 }
             }
 
+            // Prefer deterministic slot-based role if free so slots 0/1/2 cleanly get distinct roles.
+            int slot = target != null ? Mathf.Abs(target.SlotIndex) % 3 : 0;
+            SurvivorRole slotPreferred = slot == 0
+                ? SurvivorRole.Engineer
+                : (slot == 1 ? SurvivorRole.Logistics : SurvivorRole.DroneOperator);
+
+            if (slotPreferred == SurvivorRole.Engineer && !hasEngineer) return SurvivorRole.Engineer;
+            if (slotPreferred == SurvivorRole.Logistics && !hasLogistics) return SurvivorRole.Logistics;
+            if (slotPreferred == SurvivorRole.DroneOperator && !hasDrone) return SurvivorRole.DroneOperator;
+
             if (!hasEngineer) return SurvivorRole.Engineer;
             if (!hasLogistics) return SurvivorRole.Logistics;
             if (!hasDrone) return SurvivorRole.DroneOperator;
-            return (SurvivorRole)(Mathf.Abs(target.SlotIndex) % 3);
+            return slotPreferred;
         }
 
         private void InitializeObjective()

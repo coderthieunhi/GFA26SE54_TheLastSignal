@@ -543,45 +543,12 @@ namespace TheLastSignal.Entities.Player
         }
 
         /// <summary>
-        /// Slashes or damages a Downed player, drastically reducing bleedout timer.
-        /// If bleedout reaches 0, the player dies immediately.
+        /// Slashing a Downed player no longer drains their bleedout timer or eliminates them;
+        /// Downed players only bleed out over time when The Shade is not camping nearby.
         /// </summary>
         public void DamageDowned(float bleedoutDrain = 30f)
         {
-            if (IsNetworkSessionActive)
-            {
-                if (!IsServer) return;
-                if (lifeState.Value != PlayerLifeState.Downed) return;
-
-                serverBleedoutRemaining = Mathf.Max(0f, serverBleedoutRemaining - bleedoutDrain);
-                bleedoutNetSyncTimer = 0f;
-                bleedoutRemaining.Value = serverBleedoutRemaining;
-                Debug.Log($"<color=red>[PlayerHealth]</color> Downed player {gameObject.name} slashed! Bleedout remaining: {serverBleedoutRemaining:0.0}s");
-                if (serverBleedoutRemaining <= 0f)
-                {
-                    serverBleedoutRemaining = 0f;
-                    bleedoutRemaining.Value = 0f;
-                    lifeState.Value = PlayerLifeState.Dead;
-                    Debug.Log($"<color=red>[PlayerHealth]</color> Player {gameObject.name} bled out and DIED!");
-                    CheckAllPlayersDownedCondition();
-                }
-            }
-            else
-            {
-                if (offlineLifeState != PlayerLifeState.Downed) return;
-
-                offlineBleedout = Mathf.Max(0f, offlineBleedout - bleedoutDrain);
-                Debug.Log($"<color=red>[PlayerHealth]</color> Offline downed player slashed! Bleedout remaining: {offlineBleedout:0.0}s");
-                if (offlineBleedout <= 0f)
-                {
-                    offlineBleedout = 0f;
-                    offlineLifeState = PlayerLifeState.Dead;
-                    GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Downed, transform.position, true);
-                    OnLifeStateChanged?.Invoke(offlineLifeState);
-                    Debug.Log($"<color=red>[PlayerHealth]</color> Offline player DIED!");
-                    CheckAllPlayersDownedCondition();
-                }
-            }
+            // Intentionally do not reduce bleedout or transition Downed -> Dead from claw slashes.
         }
 
         /// <summary>
