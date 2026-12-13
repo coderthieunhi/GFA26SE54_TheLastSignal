@@ -118,9 +118,18 @@ namespace TheLastSignal.EditorTools
             new MapBlock("Loop_West_Bend_South", BlockType.Corridor, -23, -47, -19, -46)    // 5x2
         };
 
+        private static bool IsReadOnlyOrPlayMode()
+        {
+            return EditorApplication.isPlayingOrWillChangePlaymode
+                || EditorApplication.isPlaying
+                || System.Environment.CommandLine.IndexOf("-readonly", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || System.Environment.CommandLine.IndexOf("--virtual-project-clone", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         [InitializeOnLoadMethod]
         private static void OnEditorLoaded()
         {
+            if (IsReadOnlyOrPlayMode()) return;
             EnsureTileAssets();
         }
 
@@ -527,8 +536,7 @@ namespace TheLastSignal.EditorTools
             CreateObstacleInstance("Obstacle_ReactorCore_Conduit_NW", obstaclesRoot.transform, new Vector3(9.0f, -61.5f, 0f), new Vector2(1.5f, 1.0f), equipSprite);
             CreateObstacleInstance("Obstacle_ReactorCore_Conduit_NE", obstaclesRoot.transform, new Vector3(17.0f, -61.5f, 0f), new Vector2(1.5f, 1.0f), equipSprite);
 
-            // --- 9. Med_Bay & Evacuation Route Friction Obstacles ---
-            CreateObstacleInstance("Obstacle_MedBay_Crate", obstaclesRoot.transform, new Vector3(-14.5f, 27.5f, 0f), new Vector2(2.0f, 2.0f), crateSprite);
+            // --- 9. Evacuation Route Friction Obstacles (MedBay crate removed per visual redesign) ---
             CreateObstacleInstance("Obstacle_Loop_Chicane", obstaclesRoot.transform, new Vector3(12.5f, -33.5f, 0f), new Vector2(1.0f, 1.0f), crateSprite);
             CreateObstacleInstance("Obstacle_NodeC_Center", obstaclesRoot.transform, new Vector3(-2.5f, -32.5f, 0f), new Vector2(1.0f, 1.0f), crateSprite);
             CreateObstacleInstance("Obstacle_NodeB_Center", obstaclesRoot.transform, new Vector3(-3.5f, -1.5f, 0f), new Vector2(1.0f, 1.0f), crateSprite);
@@ -624,7 +632,7 @@ namespace TheLastSignal.EditorTools
             // Group 2: Dual Console rooms (ConsoleAlpha, PowerRelayBay, ReactorCore) enlarged to 2x2 physical colliders
             CreateTaskLocationInstance("TaskLoc_CrewQuarters", taskLocsRoot.transform, new Vector3(-0.5f, 42.5f, 0f), cpSprite, new Vector2(1.0f, 1.0f));
             CreateTaskLocationInstance("TaskLoc_MedBay", taskLocsRoot.transform, new Vector3(-16.5f, 27.5f, 0f), compSprite, new Vector2(1.0f, 1.0f));
-            CreateTaskLocationInstance("TaskLoc_ConsoleAlpha", taskLocsRoot.transform, new Vector3(15.5f, 27.5f, 0f), cpSprite, new Vector2(2.0f, 2.0f));
+            CreateTaskLocationInstance("TaskLoc_ConsoleAlpha", taskLocsRoot.transform, new Vector3(15.5f, 28.5f, 0f), cpSprite, new Vector2(2.0f, 2.0f));
             CreateTaskLocationInstance("TaskLoc_MessHall", taskLocsRoot.transform, new Vector3(-15.5f, -4.5f, 0f), mechSprite, new Vector2(1.0f, 1.0f));
             CreateTaskLocationInstance("TaskLoc_VentShaft", taskLocsRoot.transform, new Vector3(16.5f, -4.5f, 0f), mechSprite, new Vector2(1.0f, 1.0f));
             CreateTaskLocationInstance("TaskLoc_CargoHold", taskLocsRoot.transform, new Vector3(-0.5f, -19.5f, 0f), exitSprite, new Vector2(1.0f, 1.0f));
@@ -902,6 +910,8 @@ namespace TheLastSignal.EditorTools
 
         public static void EnsureTileAssets()
         {
+            if (IsReadOnlyOrPlayMode()) return;
+
             if (!Directory.Exists(TileDir))
             {
                 Directory.CreateDirectory(TileDir);
@@ -1037,6 +1047,8 @@ namespace TheLastSignal.EditorTools
 
         private static void EnsureObstacleSprites()
         {
+            if (IsReadOnlyOrPlayMode()) return;
+
             string[] obstaclePaths = new[]
             {
                 CratePngPath, CrateStackPngPath, TablePngPath, EquipmentPngPath, StructurePngPath,
@@ -1046,8 +1058,12 @@ namespace TheLastSignal.EditorTools
             {
                 if (File.Exists(path))
                 {
-                    AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-                    ConfigureTextureAsSprite(path);
+                    TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                    if (importer == null || importer.textureType != TextureImporterType.Sprite)
+                    {
+                        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                        ConfigureTextureAsSprite(path);
+                    }
                 }
             }
         }

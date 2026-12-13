@@ -78,9 +78,12 @@ namespace TheLastSignal.Systems.Objectives
             if (remainingTime <= 0f)
             {
                 isTimerActive = false;
-                current.Status = ObjectiveStatus.Failed;
-                Publish();
                 onTimeout?.Invoke();
+                if (current.Status == ObjectiveStatus.InProgress)
+                {
+                    current.Status = ObjectiveStatus.Failed;
+                    Publish();
+                }
             }
         }
 
@@ -147,6 +150,16 @@ namespace TheLastSignal.Systems.Objectives
             current = ObjectiveData.ActivateReactor();
             current.Status = ObjectiveStatus.NotStarted;
             Publish();
+        }
+
+        public void FailCurrentObjective()
+        {
+            isTimerActive = false;
+            if (current.Status == ObjectiveStatus.InProgress)
+            {
+                current.Status = ObjectiveStatus.Failed;
+                Publish();
+            }
         }
 
         private void Publish()

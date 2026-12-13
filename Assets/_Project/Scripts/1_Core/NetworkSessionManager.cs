@@ -1,6 +1,7 @@
 using System;
 using Unity.Netcode;
 using UnityEngine;
+using TheLastSignal.Core.Bootstrap;
 
 namespace TheLastSignal.Core
 {
@@ -27,9 +28,35 @@ namespace TheLastSignal.Core
     /// own ready flag through <see cref="SubmitReadyStateServerRpc"/> (Rule 3: input goes up, state
     /// comes down). Roster membership itself is driven by NetworkManager's connect/disconnect
     /// callbacks, not by anything a client says about itself.
+    ///
+    /// Story 3.6: <see cref="HandleClientDisconnected"/> below is this project's entire disconnect
+    /// handler for the roster — NGO's OnClientDisconnectCallback fires identically whether a client
+    /// left voluntarily or timed out/lost connection, so no separate "clean" vs "dirty" path is
+    /// needed. Removing the row here is itself what every remaining client's LobbyUI reacts to via
+    /// NetworkList's own OnListChanged replication — no second player-tracking list exists anywhere
+    /// else in the project. The player's NetworkObject (the actual in-world body) is a separate
+    /// concern NGO handles on its own: Player.prefab has DontDestroyWithOwner = false, so the
+    /// NetworkObject is despawned on every machine automatically when its owner disconnects.
     /// </summary>
     public class NetworkSessionManager : NetworkBehaviour
     {
+        [Header("Room Capacity & Testing")]
+        [SerializeField, Range(1, 4)] private int maxPlayers = 4;
+        [Tooltip("When enabled on Host, rejects incoming clients to simulate 'Room is full' (Test 5).")]
+        [SerializeField] private bool testRoomFullSimulation = false;
+
+        public bool TestRoomFullSimulation
+        {
+            get => testRoomFullSimulation;
+            set => testRoomFullSimulation = value;
+        }
+
+        public int MaxPlayers
+        {
+            get => maxPlayers;
+            set => maxPlayers = value;
+        }
+
         private readonly NetworkList<LobbyPlayerData> players = new NetworkList<LobbyPlayerData>();
 
         /// <summary>Read-only view of the shared lobby roster. Subscribe to Players.OnListChanged to react.</summary>
@@ -70,19 +97,31 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
+            {
+                maxPlayers = Mathf.Clamp(GameBootstrap.Config.MaxPlayers, 1, 4);
+            }
+            players.Clear();
+
             // In-scene NetworkObjects (this one) finish spawning before NetworkManager invokes
             // OnClientConnectedCallback for the Host's own local connection, so subscribing here is
             // enough to pick up the Host itself — no separate "add myself" call needed on the Host button.
+            NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
             NetworkManager.OnClientConnectedCallback += HandleClientConnected;
+            NetworkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
             NetworkManager.OnClientDisconnectCallback += HandleClientDisconnected;
         }
 
         public override void OnNetworkDespawn()
         {
-            if (IsServer && NetworkManager != null)
+            if (IsServer)
             {
-                NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
-                NetworkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
+                if (NetworkManager != null)
+                {
+                    NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
+                    NetworkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
+                }
+                players.Clear();
             }
 
             base.OnNetworkDespawn();
@@ -95,8 +134,19 @@ namespace TheLastSignal.Core
                 return;
             }
 
+            Debug.Log($"[NetworkSessionManager] HandleClientConnected: clientId={clientId}, LocalClientId={NetworkManager.LocalClientId}, players.Count={players.Count}, maxPlayers={maxPlayers}, testRoomFullSimulation={testRoomFullSimulation}");
+
             if (IndexOfClient(clientId) >= 0)
             {
+                return;
+            }
+
+            // Reject if room is already at capacity or test simulation is active (Host is never rejected)
+            int effectiveMax = maxPlayers > 0 ? maxPlayers : 4;
+            if (clientId != NetworkManager.LocalClientId && (testRoomFullSimulation || players.Count >= effectiveMax))
+            {
+                Debug.LogWarning($"[NetworkSessionManager] Room full rejection ({players.Count}/{effectiveMax}, testRoomFullSimulation={testRoomFullSimulation}). Disconnecting client {clientId}.");
+                NetworkManager.DisconnectClient(clientId, "Room is full (maximum 4 players).");
                 return;
             }
 

@@ -3,7 +3,8 @@
 --- !u!78 &1
 TagManager:
   serializedVersion: 3
-  tags: []
+  tags:
+  - Monster
   layers:
   - Default
   - TransparentFX
@@ -49,6 +50,9 @@ TagManager:
     locked: 0
   - name: Characters
     uniqueID: 3201948123
+    locked: 0
+  - name: OverheadUI
+    uniqueID: 3958172914
     locked: 0
   m_RenderingLayers:
   - Default

@@ -1,10 +1,11 @@
 using UnityEngine;
-using TheLastSignal.Entities.Interaction;
+using TheLastSignal.Core.Interaction;
+using TheLastSignal.Entities.Player;
 
 namespace TheLastSignal.Entities.Environment
 {
     /// <summary>
-    /// Placeholder facility door. Implements IInteractable to hook into PlayerController interaction system.
+    /// Placeholder facility door. Implements unified IInteractable to hook into PlayerController interaction system.
     /// Manages open/closed state, toggling its solid collider to block or allow player passage.
     /// </summary>
     public class Door : MonoBehaviour, IInteractable
@@ -12,6 +13,7 @@ namespace TheLastSignal.Entities.Environment
         [Header("State")]
         [SerializeField] private bool isOpen = false;
         [SerializeField] private string doorName = "Door";
+        private bool initialOpen = false;
 
         [Header("Colliders")]
         [Tooltip("Solid obstacle collider that physically blocks the player when closed.")]
@@ -27,12 +29,16 @@ namespace TheLastSignal.Entities.Environment
 
         public bool IsOpen => isOpen;
 
-        public string InteractionPrompt => isOpen ? $"Close {doorName}" : $"Open {doorName}";
+        public string InteractionPrompt => TheLastSignal.Core.GameLocalization.Text(
+            isOpen ? $"Đóng {doorName}" : $"Mở {doorName}",
+            isOpen ? $"Close {doorName}" : $"Open {doorName}");
+        public string GetInteractionPrompt() => InteractionPrompt;
 
-        public bool CanInteract => true;
+        public bool CanInteract(PlayerController player) => true;
 
         private void Awake()
         {
+            initialOpen = isOpen;
             if (spriteRenderer == null)
             {
                 spriteRenderer = GetComponentInChildren<SpriteRenderer>();
@@ -56,6 +62,16 @@ namespace TheLastSignal.Entities.Environment
             }
 
             ApplyState(isOpen);
+        }
+
+        public void ResetDoorState()
+        {
+            SetOpen(initialOpen);
+        }
+
+        public void Interact(PlayerController player)
+        {
+            SetOpen(!isOpen);
         }
 
         public void Interact(GameObject player)
