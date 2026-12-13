@@ -18,10 +18,13 @@ namespace TheLastSignal.Entities.Camera
         [SerializeField] private float smoothTime = 0.12f;
 
         [Header("Zoom & Tactical FOV")]
-        [SerializeField] private float defaultOrthoSize = 5.0f;
-        private float targetOrthoSize = 5.0f;
+        [SerializeField] private float defaultOrthoSize = 3.3f;
+        private float targetOrthoSize = 3.3f;
         private float zoomVelocity = 0f;
         [SerializeField] private float zoomSmoothTime = 0.35f;
+
+        public float DefaultOrthoSize => defaultOrthoSize;
+        public float CurrentOrthoSize => cam != null ? cam.orthographicSize : defaultOrthoSize;
 
         [Header("Lookahead Offset")]
         private Vector2 targetOffset = Vector2.zero;
@@ -67,6 +70,10 @@ namespace TheLastSignal.Entities.Camera
             cam = GetComponent<UnityEngine.Camera>();
             if (cam != null)
             {
+                if (cam.orthographicSize <= 0.1f)
+                {
+                    cam.orthographicSize = defaultOrthoSize > 0.1f ? defaultOrthoSize : 3.3f;
+                }
                 defaultOrthoSize = cam.orthographicSize;
                 targetOrthoSize = defaultOrthoSize;
             }
@@ -120,14 +127,20 @@ namespace TheLastSignal.Entities.Camera
 
         public void SetTargetOrthoSize(float newSize, float smooth = 0.35f)
         {
-            targetOrthoSize = newSize;
-            zoomSmoothTime = smooth;
+            targetOrthoSize = Mathf.Clamp(newSize, 2.2f, 8.0f);
+            zoomSmoothTime = Mathf.Max(0.05f, smooth);
+        }
+
+        public void SetZoomScale(float scale, float smooth = 0.45f)
+        {
+            float baseSize = defaultOrthoSize > 0.1f ? defaultOrthoSize : 3.3f;
+            SetTargetOrthoSize(baseSize * Mathf.Clamp(scale, 0.75f, 1.35f), smooth);
         }
 
         public void ResetOrthoSize(float smooth = 0.35f)
         {
-            targetOrthoSize = defaultOrthoSize;
-            zoomSmoothTime = smooth;
+            targetOrthoSize = defaultOrthoSize > 0.1f ? defaultOrthoSize : 3.3f;
+            zoomSmoothTime = Mathf.Max(0.05f, smooth);
         }
 
         public void SetLookaheadOffset(Vector2 offset, float smooth = 0.25f)
@@ -187,6 +200,17 @@ namespace TheLastSignal.Entities.Camera
 
         private void LateUpdate()
         {
+            if (cam != null && !Mathf.Approximately(cam.orthographicSize, targetOrthoSize))
+            {
+                cam.orthographicSize = Mathf.SmoothDamp(
+                    cam.orthographicSize,
+                    targetOrthoSize,
+                    ref zoomVelocity,
+                    Mathf.Max(0.05f, zoomSmoothTime),
+                    Mathf.Infinity,
+                    Time.unscaledDeltaTime);
+            }
+
             if (target == null)
             {
                 return;

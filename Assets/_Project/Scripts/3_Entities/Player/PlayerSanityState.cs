@@ -31,6 +31,7 @@ namespace TheLastSignal.Entities.Player
 
         private float offlineSanity = 100f;
         private sbyte offlineSanityTrend = 0;
+        private bool hasPendingReconnectSanity = false;
 
         /// <summary>Invoked on every peer whenever the replicated (or offline) sanity value changes.</summary>
         public event Action<float> OnSanityChanged;
@@ -48,7 +49,7 @@ namespace TheLastSignal.Entities.Player
             base.OnNetworkSpawn();
             sanity.OnValueChanged += HandleNetworkSanityChanged;
 
-            if (IsServer)
+            if (IsServer && !hasPendingReconnectSanity)
             {
                 sanity.Value = 100f;
                 sanityTrend.Value = 0;
@@ -59,6 +60,7 @@ namespace TheLastSignal.Entities.Player
 
         public override void OnNetworkDespawn()
         {
+            hasPendingReconnectSanity = false;
             sanity.OnValueChanged -= HandleNetworkSanityChanged;
             base.OnNetworkDespawn();
         }
@@ -150,8 +152,17 @@ namespace TheLastSignal.Entities.Player
         /// client calling this for its own locally-owned object on spawn is expected, not a misuse, so
         /// unlike ServerSetSanity it does not warn).
         /// </summary>
+        public void ServerRestoreSanity(float savedSanity)
+        {
+            if (IsNetworkSessionActive && !IsServer) return;
+            hasPendingReconnectSanity = true;
+            ServerSetSanity(Mathf.Clamp(savedSanity, 0f, 100f));
+            ServerSetSanityTrend(0);
+        }
+
         public void ResetSanity()
         {
+            hasPendingReconnectSanity = false;
             if (IsNetworkSessionActive)
             {
                 if (IsServer)

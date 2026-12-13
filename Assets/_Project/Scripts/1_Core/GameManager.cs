@@ -9,6 +9,7 @@ using Unity.Services.Core;
 using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
+using TheLastSignal.Core.Scoring;
 using TheLastSignal.Entities;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Environment;
@@ -77,6 +78,9 @@ namespace TheLastSignal.Core
         private ServerConnectionApproval serverConnectionApproval;
         private ServerHeartbeatLoop serverHeartbeatLoop;
         private ServerMatchLifecycle serverMatchLifecycle;
+        private ServerPerformanceTracker serverPerformanceTracker;
+        private ServerAfkMonitor serverAfkMonitor;
+        private bool serverShutdownHookRegistered;
         private bool matchResultReported;
         private bool shuttingDownForQuit;
         private GameSessionState lastCachedState = (GameSessionState)(-1);
@@ -98,13 +102,55 @@ namespace TheLastSignal.Core
             new Dictionary<ulong, (string, string, bool)>();
         private readonly Dictionary<ulong, int> machinesRepairedByClient = new Dictionary<ulong, int>();
         private readonly Dictionary<ulong, int> teammatesRevivedByClient = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, int> controlAssistsByClient = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, int> downedCountByClient = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, float> survivalSecondsByClient = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, int> shadeHitsByClient = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, int> shadeDownsByClient = new Dictionary<ulong, int>();
+        private readonly Dictionary<ulong, int> shadeElimsByClient = new Dictionary<ulong, int>();
+        private readonly List<MatchScoreCalculator.ScoredParticipant> latestScoredRoster =
+            new List<MatchScoreCalculator.ScoredParticipant>();
+        private struct ReconnectPlayerSnapshot
+        {
+            public string AccountId;
+            public ulong LastClientId;
+            public int SlotIndex;
+            public SurvivorRole AssignedSurvivorRole;
+            public bool IsMonster;
+            public Vector2 LastPosition;
+            public float Health;
+            public PlayerLifeState LifeState;
+            public float BleedoutRemaining;
+            public float Sanity;
+            public bool FlashlightOn;
+        }
+
+        private readonly Dictionary<string, ReconnectPlayerSnapshot> reconnectSnapshotsByAccount =
+            new Dictionary<string, ReconnectPlayerSnapshot>(StringComparer.Ordinal);
+        private ulong reactorActivatorClientId = ulong.MaxValue;
+        private bool latestScoredSurvivorsWon;
+
+        public const ulong OfflineLocalSurvivorKey = 0UL;
+        public const ulong OfflineShadeKey = ulong.MaxValue - 101UL;
         private readonly List<MatchChatLogEntry> matchChatLogs = new List<MatchChatLogEntry>();
         private string lastEndedReason = string.Empty;
         private bool hadSurvivorInMatch;
         private float matchActiveElapsedSeconds;
+        private float matchTimeLimitSeconds = 480f;
+        private float matchRemainingSeconds = 480f;
+        private int survivalEscalationTier = 0;
+        private bool stationCollapsedThisMatch;
         private bool reactorActivatedThisMatch;
 
+        public const int SurvivalEventRepairBonus = 1;
+        public const int SurvivalEventPowerFluctuation = 2;
+        public const int SurvivalEventCriticalPower = 3;
+        public const int SurvivalEventFinalMinute = 4;
+        public const int SurvivalEventStationCollapse = 5;
+
         public event Action<int, int> OnRepairProgressChanged;
+        public event Action<float, float> OnMatchCountdownChanged;
+        public event Action<int, float> OnSurvivalNotification;
 
         /// <summary>True when an NGO session is actually running (mirrors PlayerController's own gate).</summary>
         private static bool IsNetworkSessionActive =>
@@ -128,6 +174,28 @@ namespace TheLastSignal.Core
         public GameSessionState CurrentState => currentState;
         public bool IsPlaying => currentState == GameSessionState.Gameplay || currentState == GameSessionState.Evacuation;
         public float MatchActiveElapsedSeconds => matchActiveElapsedSeconds;
+        public float MatchTimeLimitSeconds => Mathf.Max(1f, matchTimeLimitSeconds);
+        public float MatchRemainingSeconds =>
+            (IsNetworkSessionActive && !IsHostAuthoritative && NetworkGameState.Instance != null)
+                ? NetworkGameState.Instance.MatchRemainingSeconds
+                : matchRemainingSeconds;
+        public int SurvivalEscalationTier
+        {
+            get
+            {
+                if (IsNetworkSessionActive && !IsHostAuthoritative)
+                {
+                    return ComputeEscalationTier(MatchRemainingSeconds, MatchTimeLimitSeconds);
+                }
+                return survivalEscalationTier;
+            }
+        }
+        public bool IsShadeFrenzyActive =>
+            IsPlaying && (currentState == GameSessionState.Evacuation || SurvivalEscalationTier >= 2);
+        public bool IsStationCollapsed =>
+            (IsNetworkSessionActive && !IsHostAuthoritative && NetworkGameState.Instance != null)
+                ? NetworkGameState.Instance.IsStationCollapsed
+                : stationCollapsedThisMatch;
         public float MatchElapsedSeconds =>
             (IsNetworkSessionActive && !IsHostAuthoritative && NetworkGameState.Instance != null && NetworkGameState.Instance.MatchDurationSeconds > 0f)
                 ? NetworkGameState.Instance.MatchDurationSeconds
@@ -165,6 +233,95 @@ namespace TheLastSignal.Core
             disconnectedPlayerStatuses[clientId] = (role, finalStatus, incapacitated);
         }
 
+        public void RecordPlayerDisconnectSnapshotForClient(ulong clientId)
+        {
+            if (!IsHostAuthoritative || !IsPlaying) return;
+            var players = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerHealth ph = players[i];
+                if (ph != null && ph.IsSpawned && ph.OwnerClientId == clientId)
+                {
+                    RecordPlayerDisconnectSnapshot(ph);
+                    break;
+                }
+            }
+        }
+
+        public void RecordPlayerDisconnectSnapshot(PlayerHealth ph)
+        {
+            if (!IsHostAuthoritative || !IsPlaying || ph == null || !ph.IsSpawned) return;
+            if (serverConnectionApproval == null || !serverConnectionApproval.TryGetApprovedPlayer(ph.OwnerClientId, out var approved))
+            {
+                return;
+            }
+            if (string.IsNullOrEmpty(approved.AccountId)) return;
+
+            PlayerController pc = ph.GetComponent<PlayerController>();
+            PlayerRole pr = ph.GetComponent<PlayerRole>();
+            PlayerSanityState ps = ph.GetComponent<PlayerSanityState>();
+            PlayerFlashlight fl = ph.GetComponent<PlayerFlashlight>();
+
+            bool isMonster = pc != null && pc.IsMonster;
+            int slot = pc != null ? pc.SlotIndex : approved.SlotIndex;
+
+            reconnectSnapshotsByAccount[approved.AccountId] = new ReconnectPlayerSnapshot
+            {
+                AccountId = approved.AccountId,
+                LastClientId = ph.OwnerClientId,
+                SlotIndex = slot,
+                AssignedSurvivorRole = pr != null ? pr.Role : SurvivorRole.Engineer,
+                IsMonster = isMonster,
+                LastPosition = ph.transform.position,
+                Health = ph.CurrentHealth,
+                LifeState = ph.LifeState,
+                BleedoutRemaining = ph.BleedoutRemainingSeconds,
+                Sanity = ps != null ? ps.Sanity : 100f,
+                FlashlightOn = fl != null && fl.IsOn
+            };
+        }
+
+        private void MigrateClientTelemetry(ulong oldClientId, ulong newClientId)
+        {
+            disconnectedPlayerStatuses.Remove(oldClientId);
+            if (oldClientId == newClientId) return;
+
+            MoveIntCounter(machinesRepairedByClient, oldClientId, newClientId);
+            MoveIntCounter(teammatesRevivedByClient, oldClientId, newClientId);
+            MoveIntCounter(controlAssistsByClient, oldClientId, newClientId);
+            MoveIntCounter(downedCountByClient, oldClientId, newClientId);
+            MoveIntCounter(shadeHitsByClient, oldClientId, newClientId);
+            MoveIntCounter(shadeDownsByClient, oldClientId, newClientId);
+            MoveIntCounter(shadeElimsByClient, oldClientId, newClientId);
+
+            if (survivalSecondsByClient.TryGetValue(oldClientId, out float savedSec))
+            {
+                survivalSecondsByClient.Remove(oldClientId);
+                if (!survivalSecondsByClient.ContainsKey(newClientId))
+                {
+                    survivalSecondsByClient[newClientId] = savedSec;
+                }
+            }
+            if (escapedSurvivorClientIds.Remove(oldClientId))
+            {
+                escapedSurvivorClientIds.Add(newClientId);
+            }
+            if (reactorActivatorClientId == oldClientId)
+            {
+                reactorActivatorClientId = newClientId;
+            }
+        }
+
+        private static void MoveIntCounter(Dictionary<ulong, int> dict, ulong oldKey, ulong newKey)
+        {
+            if (dict.TryGetValue(oldKey, out int val))
+            {
+                dict.Remove(oldKey);
+                dict.TryGetValue(newKey, out int existing);
+                dict[newKey] = existing + val;
+            }
+        }
+
         public void RecordMachineRepaired(ulong clientId)
         {
             if (clientId == ulong.MaxValue) return;
@@ -177,6 +334,131 @@ namespace TheLastSignal.Core
             if (rescuerClientId == ulong.MaxValue) return;
             teammatesRevivedByClient.TryGetValue(rescuerClientId, out int count);
             teammatesRevivedByClient[rescuerClientId] = count + 1;
+        }
+
+        public ShadeAIController ActiveSoloAiShade => soloAiShade;
+        public IReadOnlyList<MatchScoreCalculator.ScoredParticipant> LatestScoredRoster => latestScoredRoster;
+        public bool LatestScoredSurvivorsWon => latestScoredSurvivorsWon;
+
+        public static ulong GetStatKey(PlayerController pc)
+        {
+            if (pc != null && pc.IsSpawned)
+            {
+                return pc.OwnerClientId;
+            }
+
+            if (pc != null && pc.IsMonster)
+            {
+                return OfflineShadeKey;
+            }
+
+            return OfflineLocalSurvivorKey;
+        }
+
+        public void RecordUtilityControlAssist(ulong operatorClientId)
+        {
+            if (!IsHostAuthoritative) return;
+            if (operatorClientId == ulong.MaxValue) operatorClientId = OfflineLocalSurvivorKey;
+            controlAssistsByClient.TryGetValue(operatorClientId, out int count);
+            controlAssistsByClient[operatorClientId] = count + 1;
+        }
+
+        public void RecordReactorActivatedBy(ulong activatorClientId)
+        {
+            if (!IsHostAuthoritative) return;
+            if (activatorClientId == ulong.MaxValue) activatorClientId = OfflineLocalSurvivorKey;
+            if (reactorActivatorClientId == ulong.MaxValue)
+            {
+                reactorActivatorClientId = activatorClientId;
+            }
+        }
+
+        public void RecordShadeSlashHit(ulong shadeClientId)
+        {
+            if (!IsHostAuthoritative) return;
+            if (shadeClientId == ulong.MaxValue) shadeClientId = OfflineShadeKey;
+            shadeHitsByClient.TryGetValue(shadeClientId, out int count);
+            shadeHitsByClient[shadeClientId] = count + 1;
+        }
+
+        public void RecordSurvivorDowned(ulong victimClientId, ulong shadeAttackerClientId = ulong.MaxValue)
+        {
+            if (!IsHostAuthoritative) return;
+            if (victimClientId == ulong.MaxValue) victimClientId = OfflineLocalSurvivorKey;
+            downedCountByClient.TryGetValue(victimClientId, out int downs);
+            downedCountByClient[victimClientId] = downs + 1;
+
+            ulong shadeKey = ResolveActiveShadeStatKey(shadeAttackerClientId);
+            if (shadeKey != ulong.MaxValue)
+            {
+                shadeDownsByClient.TryGetValue(shadeKey, out int shadeDowns);
+                shadeDownsByClient[shadeKey] = shadeDowns + 1;
+            }
+        }
+
+        public void RecordSurvivorEliminated(ulong victimClientId)
+        {
+            if (!IsHostAuthoritative) return;
+            if (victimClientId == ulong.MaxValue) victimClientId = OfflineLocalSurvivorKey;
+            if (!survivalSecondsByClient.ContainsKey(victimClientId))
+            {
+                survivalSecondsByClient[victimClientId] = matchActiveElapsedSeconds;
+            }
+
+            ulong shadeKey = ResolveActiveShadeStatKey(ulong.MaxValue);
+            if (shadeKey != ulong.MaxValue)
+            {
+                shadeElimsByClient.TryGetValue(shadeKey, out int shadeElims);
+                shadeElimsByClient[shadeKey] = shadeElims + 1;
+            }
+        }
+
+        public void RecordSurvivalTimeSnapshot(ulong clientId)
+        {
+            if (!IsHostAuthoritative) return;
+            if (clientId == ulong.MaxValue) clientId = OfflineLocalSurvivorKey;
+            if (!survivalSecondsByClient.ContainsKey(clientId))
+            {
+                survivalSecondsByClient[clientId] = matchActiveElapsedSeconds;
+            }
+        }
+
+        private ulong ResolveActiveShadeStatKey(ulong explicitShadeKey)
+        {
+            if (explicitShadeKey != ulong.MaxValue) return explicitShadeKey;
+
+            var players = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerHealth ph = players[i];
+                if (ph != null && ph.TryGetComponent(out PlayerController pc) && pc.IsMonster)
+                {
+                    return GetStatKey(pc);
+                }
+            }
+
+            if (soloAiShade != null || (!IsNetworkSessionActive && enableSoloAIShade))
+            {
+                return OfflineShadeKey;
+            }
+
+            return ulong.MaxValue;
+        }
+
+        private void ResetMatchPerformanceTelemetry()
+        {
+            machinesRepairedByClient.Clear();
+            teammatesRevivedByClient.Clear();
+            controlAssistsByClient.Clear();
+            downedCountByClient.Clear();
+            survivalSecondsByClient.Clear();
+            shadeHitsByClient.Clear();
+            shadeDownsByClient.Clear();
+            shadeElimsByClient.Clear();
+            latestScoredRoster.Clear();
+            reconnectSnapshotsByAccount.Clear();
+            reactorActivatorClientId = ulong.MaxValue;
+            latestScoredSurvivorsWon = false;
         }
 
         public void RecordMatchChatLog(string channel, string sender, string characterRole, string message)
@@ -241,6 +523,13 @@ namespace TheLastSignal.Core
             {
                 serverMatchLifecycle.Aborted -= HandleMatchAborted;
             }
+            if (serverAfkMonitor != null)
+            {
+                serverAfkMonitor.PlayerAfkWarning -= HandlePlayerAfkWarning;
+                serverAfkMonitor.PlayerFlaggedAfk -= HandlePlayerFlaggedAfk;
+                serverAfkMonitor = null;
+            }
+            UnregisterServerShutdownHooks();
             if (Instance == this)
             {
                 Instance = null;
@@ -254,6 +543,11 @@ namespace TheLastSignal.Core
             // match itself. LegacyClientHost and Client both fall through unchanged below; Client mode
             // has no distinct behavior yet (DirectConnectUI arrives in TLS-E03-S02) so for now it behaves
             // identically to today's LegacyClientHost Client role.
+            if (GameBootstrap.IsStandbyAwaitingAssignment)
+            {
+                _ = StartStandbyLoopAsync();
+                return;
+            }
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
             {
                 StartDedicatedServer();
@@ -371,12 +665,19 @@ namespace TheLastSignal.Core
             serverHeartbeatLoop = new ServerHeartbeatLoop(currentBackendClient);
             serverHeartbeatLoop.ShutdownRequested += HandleBackendShutdownRequested;
 
+            serverPerformanceTracker = new ServerPerformanceTracker();
+            serverAfkMonitor = new ServerAfkMonitor(60f, 90f);
+            serverAfkMonitor.PlayerAfkWarning += HandlePlayerAfkWarning;
+            serverAfkMonitor.PlayerFlaggedAfk += HandlePlayerFlaggedAfk;
+            RegisterServerShutdownHooks();
+
             float emptyTimeout = GameBalanceRuntime.IsLoadedFromBackend
                 ? GameBalanceRuntime.Active.emptyServerTimeoutSec
                 : GameBootstrap.Config.EmptyTimeoutSeconds;
-            float matchTimeout = GameBalanceRuntime.IsLoadedFromBackend
-                ? GameBalanceRuntime.Active.maxMatchDurationSec
-                : GameBootstrap.Config.MatchTimeoutSeconds;
+            float survivalLimit = ResolveSurvivalTimeLimit();
+            float matchTimeout = Mathf.Max(
+                survivalLimit + 180f,
+                GameBootstrap.Config.MatchTimeoutSeconds);
             serverMatchLifecycle = new ServerMatchLifecycle(NetworkManager.Singleton, emptyTimeout, matchTimeout);
             serverMatchLifecycle.Aborted += HandleMatchAborted;
 
@@ -391,6 +692,95 @@ namespace TheLastSignal.Core
 
             Debug.Log($"[GameManager] DedicatedServer listening on {GameBootstrap.Config.BindAddress}:{GameBootstrap.Config.Port} (targetFrameRate={Application.targetFrameRate}). Starting match.");
             ServerStartMatch();
+        }
+
+        private async Task StartStandbyLoopAsync()
+        {
+            Debug.Log($"[GameManager] Standby mode started (standbyId={GameBootstrap.Config.StandbyId}, port={GameBootstrap.Config.Port}). Pre-warming systems...");
+            ApplyActiveBalanceConfig();
+            RegisterServerShutdownHooks();
+
+            while (!shuttingDownForQuit && GameBootstrap.IsStandbyAwaitingAssignment)
+            {
+                HttpBackendClient.StandbyAssignmentDto assignment = await HttpBackendClient.PollStandbyAsync(
+                    GameBootstrap.Config.BackendUrl,
+                    GameBootstrap.Config.StandbyId,
+                    GameBootstrap.Config.StandbySecret);
+
+                if (assignment != null && assignment.assigned && !string.IsNullOrWhiteSpace(assignment.matchId))
+                {
+                    GameBootstrap.PromoteStandbyToMatch(assignment.matchId, assignment.serverSecret ?? string.Empty, assignment.maxPlayers);
+                    Debug.Log($"[GameManager] Warm standby promoted to match {GameBootstrap.Config.MatchId}. Launching listener immediately.");
+                    await StartDedicatedServerAsync();
+                    return;
+                }
+
+                await Task.Delay(1500);
+            }
+        }
+
+        public void NotifyServerPlayerActivity(ulong clientId)
+        {
+            serverAfkMonitor?.MarkActivity(clientId);
+        }
+
+        private void HandlePlayerAfkWarning(ulong clientId)
+        {
+            Debug.LogWarning($"[ServerAfkMonitor] Player ClientId={clientId} has been idle for 60s (AFK warning).");
+        }
+
+        private void HandlePlayerFlaggedAfk(ulong clientId)
+        {
+            Debug.LogWarning($"[ServerAfkMonitor] Player ClientId={clientId} flagged AFK (90s idle).");
+        }
+
+        private void RegisterServerShutdownHooks()
+        {
+            if (serverShutdownHookRegistered) return;
+            serverShutdownHookRegistered = true;
+            Application.quitting += HandleContainerGracefulShutdown;
+            AppDomain.CurrentDomain.ProcessExit += HandleProcessExitShutdown;
+        }
+
+        private void UnregisterServerShutdownHooks()
+        {
+            if (!serverShutdownHookRegistered) return;
+            serverShutdownHookRegistered = false;
+            Application.quitting -= HandleContainerGracefulShutdown;
+            AppDomain.CurrentDomain.ProcessExit -= HandleProcessExitShutdown;
+        }
+
+        private void HandleProcessExitShutdown(object sender, EventArgs e)
+        {
+            HandleContainerGracefulShutdown();
+        }
+
+        private void HandleContainerGracefulShutdown()
+        {
+            if (GameBootstrap.CurrentMode != LaunchMode.DedicatedServer
+                || GameBootstrap.IsStandbyAwaitingAssignment
+                || matchResultReported
+                || shuttingDownForQuit)
+            {
+                return;
+            }
+            Debug.LogWarning("[GameManager] DedicatedServer received termination signal (SIGTERM/quitting); reporting graceful abort.");
+            lastEndedReason = "ContainerShutdown";
+            matchResultReported = true;
+            shuttingDownForQuit = true;
+            if (currentBackendClient is HttpBackendClient httpClient)
+            {
+                MatchResult result = new MatchResult
+                {
+                    Outcome = MatchOutcome.Aborted,
+                    DurationSeconds = serverMatchLifecycle != null ? serverMatchLifecycle.MatchElapsedSeconds : matchActiveElapsedSeconds,
+                    MapName = "Sector-7 Research Facility",
+                    EndedReason = lastEndedReason,
+                    Players = BuildPlayerResults(MatchOutcome.Aborted),
+                    ChatLogs = matchChatLogs.ToArray()
+                };
+                httpClient.PostResultBestEffortSync(result, 3000);
+            }
         }
 
         /// <summary>
@@ -475,14 +865,37 @@ namespace TheLastSignal.Core
 
             // TLS-E03-S03: heartbeat + empty-server/match-timeout watchdog, DedicatedServer mode only.
             int connectedCount = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClientsIds.Count : 0;
-            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer && !GameBootstrap.IsStandbyAwaitingAssignment)
             {
                 if (lastCachedState != currentState)
                 {
                     lastCachedState = currentState;
                     cachedStateName = currentState.ToString();
                 }
-                serverHeartbeatLoop?.Tick(Time.deltaTime, connectedCount, cachedStateName);
+                serverPerformanceTracker?.Sample(Time.unscaledDeltaTime);
+                if (serverAfkMonitor != null && IsPlaying && connectedCount > 0 && NetworkManager.Singleton != null)
+                {
+                    var clients = NetworkManager.Singleton.ConnectedClientsList;
+                    for (int i = 0; i < clients.Count; i++)
+                    {
+                        NetworkClient nc = clients[i];
+                        if (nc.PlayerObject == null) continue;
+                        bool exempt = false;
+                        if (nc.PlayerObject.TryGetComponent(out PlayerHealth ph) && (!ph.IsAlive || ph.IsEscaped))
+                        {
+                            exempt = true;
+                        }
+                        serverAfkMonitor.SamplePlayer(nc.ClientId, nc.PlayerObject.transform.position, exempt, Time.deltaTime);
+                    }
+                }
+                serverHeartbeatLoop?.Tick(
+                    Time.deltaTime,
+                    connectedCount,
+                    cachedStateName,
+                    serverPerformanceTracker != null ? serverPerformanceTracker.AverageFps : 0f,
+                    serverPerformanceTracker != null ? serverPerformanceTracker.AvgFrameTimeMs : 0f,
+                    serverConnectionApproval != null ? serverConnectionApproval.ReconnectCount : 0,
+                    serverAfkMonitor != null ? serverAfkMonitor.AfkCount : 0);
                 serverMatchLifecycle?.Tick(Time.deltaTime);
             }
 
@@ -510,6 +923,10 @@ namespace TheLastSignal.Core
                 if (IsPlaying && hasMatchParticipants && (IsNetworkSessionActive || !TheLastSignal.UI.PauseMenuUI.IsPaused))
                 {
                     matchActiveElapsedSeconds += Time.deltaTime;
+                    if (currentState == GameSessionState.Gameplay)
+                    {
+                        TickMatchSurvivalCountdown(Time.deltaTime);
+                    }
                     for (int i = 0; i < activeSystems.Length; i++)
                     {
                         activeSystems[i].Tick(Time.deltaTime);
@@ -536,11 +953,14 @@ namespace TheLastSignal.Core
             activeRequiredRepairs = -1;
             repairedMachinesCount = 0;
             repairedStations.Clear();
-            machinesRepairedByClient.Clear();
-            teammatesRevivedByClient.Clear();
+            ResetMatchPerformanceTelemetry();
             matchChatLogs.Clear();
             lastEndedReason = string.Empty;
             matchActiveElapsedSeconds = 0f;
+            matchTimeLimitSeconds = ResolveSurvivalTimeLimit();
+            matchRemainingSeconds = matchTimeLimitSeconds;
+            survivalEscalationTier = 0;
+            stationCollapsedThisMatch = false;
             reactorActivatedThisMatch = false;
             SetState(GameSessionState.GameStart);
             ResetTriggerZones();
@@ -785,6 +1205,19 @@ namespace TheLastSignal.Core
             OnRepairProgressChanged?.Invoke(repairedMachinesCount, targetRepairs);
             Debug.Log($"<color=green>[GameManager]</color> Machine repaired! Shared Progress: {repairedMachinesCount} / {targetRepairs}");
 
+            if (currentState == GameSessionState.Gameplay && repairedMachinesCount < targetRepairs && matchRemainingSeconds > 0f)
+            {
+                const float repairBonusSec = 25f;
+                float before = matchRemainingSeconds;
+                matchRemainingSeconds = Mathf.Min(matchTimeLimitSeconds, matchRemainingSeconds + repairBonusSec);
+                float gained = matchRemainingSeconds - before;
+                if (gained > 0.5f)
+                {
+                    SyncMatchCountdownToPeers(force: true);
+                    EmitSurvivalNotification(SurvivalEventRepairBonus, gained);
+                }
+            }
+
             if (repairedMachinesCount >= targetRepairs)
             {
                 Debug.Log($"<color=cyan>[GameManager]</color> All required machines repaired ({repairedMachinesCount}/{targetRepairs})! Pull the Reactor Core lever to unlock Emergency Exits.");
@@ -865,14 +1298,20 @@ namespace TheLastSignal.Core
             objectiveSystem?.ResetObjective();
             escapedSurvivorClientIds.Clear();
             disconnectedPlayerStatuses.Clear();
+            ResetMatchPerformanceTelemetry();
             hadSurvivorInMatch = false;
             matchActiveElapsedSeconds = 0f;
+            matchTimeLimitSeconds = ResolveSurvivalTimeLimit();
+            matchRemainingSeconds = matchTimeLimitSeconds;
+            survivalEscalationTier = 0;
+            stationCollapsedThisMatch = false;
             reactorActivatedThisMatch = false;
 
             currentState = GameSessionState.GameStart;
             onGameSessionStateChanged?.Raise(currentState);
             onObjectiveChanged?.Raise(default);
             OnRepairProgressChanged?.Invoke(0, RequiredRepairs);
+            OnMatchCountdownChanged?.Invoke(matchRemainingSeconds, matchTimeLimitSeconds);
             onEvacuationTimerTicked?.Raise(0f);
             playerSpawner?.SetControlEnabled(false);
         }
@@ -1017,14 +1456,22 @@ namespace TheLastSignal.Core
             repairedStations.Clear();
             escapedSurvivorClientIds.Clear();
             disconnectedPlayerStatuses.Clear();
+            ResetMatchPerformanceTelemetry();
             hadSurvivorInMatch = false;
             matchActiveElapsedSeconds = 0f;
+            matchTimeLimitSeconds = ResolveSurvivalTimeLimit();
+            matchRemainingSeconds = matchTimeLimitSeconds;
+            survivalEscalationTier = 0;
+            stationCollapsedThisMatch = false;
             reactorActivatedThisMatch = false;
             if (IsNetworkSessionActive)
             {
                 NetworkGameState.Instance?.ServerSetRepairProgress(0, RequiredRepairs);
+                NetworkGameState.Instance?.ServerSetStationCollapsed(false);
+                NetworkGameState.Instance?.ServerSetMatchCountdown(matchRemainingSeconds, matchTimeLimitSeconds, force: true);
             }
             OnRepairProgressChanged?.Invoke(0, RequiredRepairs);
+            OnMatchCountdownChanged?.Invoke(matchRemainingSeconds, matchTimeLimitSeconds);
 
             for (int i = 0; i < activeSystems.Length; i++)
             {
@@ -1154,6 +1601,30 @@ namespace TheLastSignal.Core
             if (player.SlotIndex != 3 && !player.IsMonster)
             {
                 hadSurvivorInMatch = true;
+            }
+
+            // If this account previously disconnected during the current active match, restore their snapshot!
+            if (serverConnectionApproval != null &&
+                serverConnectionApproval.TryGetApprovedPlayer(player.OwnerClientId, out var approved) &&
+                !string.IsNullOrEmpty(approved.AccountId) &&
+                reconnectSnapshotsByAccount.TryGetValue(approved.AccountId, out ReconnectPlayerSnapshot snap))
+            {
+                reconnectSnapshotsByAccount.Remove(approved.AccountId);
+                MigrateClientTelemetry(snap.LastClientId, player.OwnerClientId);
+
+                if (!snap.IsMonster && player.TryGetComponent(out PlayerRole restoredRole))
+                {
+                    restoredRole.ServerAssignRole(snap.AssignedSurvivorRole);
+                }
+
+                player.ServerRestoreReconnectedState(
+                    snap.LastPosition,
+                    snap.Health,
+                    snap.LifeState,
+                    snap.BleedoutRemaining,
+                    snap.Sanity,
+                    snap.FlashlightOn);
+                return;
             }
 
             if (player.SlotIndex != 3 && !player.IsMonster && player.TryGetComponent(out PlayerRole playerRole))
@@ -1327,10 +1798,11 @@ namespace TheLastSignal.Core
             lastEndedReason = "AllSurvivorsEscaped";
             SetState(GameSessionState.Win);
             playerSpawner?.SetControlEnabled(false);
+            string serializedRoster = BuildSerializedEndMatchRoster(true, false);
             if (IsNetworkSessionActive)
             {
                 NetworkGameState.Instance?.ServerSetMatchDuration(matchActiveElapsedSeconds);
-                NetworkGameState.Instance?.ServerBroadcastEndMatchRoster(BuildSerializedEndMatchRoster(true, false));
+                NetworkGameState.Instance?.ServerBroadcastEndMatchRoster(serializedRoster);
             }
             SetState(GameSessionState.GameComplete);
 
@@ -1351,16 +1823,16 @@ namespace TheLastSignal.Core
             }
             SetState(GameSessionState.Lose);
             playerSpawner?.SetControlEnabled(false);
+            string serializedRoster = BuildSerializedEndMatchRoster(false, isMeltdown);
             if (IsNetworkSessionActive)
             {
+                NetworkGameState.Instance?.ServerSetStationCollapsed(stationCollapsedThisMatch);
                 NetworkGameState.Instance?.ServerSetMatchDuration(matchActiveElapsedSeconds);
-                NetworkGameState.Instance?.ServerBroadcastEndMatchRoster(BuildSerializedEndMatchRoster(false, isMeltdown));
+                NetworkGameState.Instance?.ServerBroadcastEndMatchRoster(serializedRoster);
             }
             SetState(GameSessionState.GameOver);
 
-            // No Shade entity exists yet (no AI/human Shade implemented) — every current lose condition
-            // (hazard, reactor meltdown) is mapped onto ShadeVictory, the closest fit in the result
-            // contract's vocabulary, without inventing new gameplay (per the brief's scope limits).
+            // Map lose conditions onto ShadeVictory in backend result reporting.
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
             {
                 ReportResultAndShutdown(MatchOutcome.ShadeVictory);
@@ -1369,8 +1841,9 @@ namespace TheLastSignal.Core
 
         private string BuildSerializedEndMatchRoster(bool survivorsWon, bool isMeltdown)
         {
-            var rows = new List<(int SortOrder, ulong ClientId, string RoleCode, string StatusCode, bool IsMonster)>();
+            var inputs = new List<MatchScoreCalculator.ParticipantInput>();
             var seenClients = new HashSet<ulong>();
+            bool hasMonsterEntry = false;
 
             var active = PlayerHealth.ActivePlayers;
             for (int i = 0; i < active.Count; i++)
@@ -1381,17 +1854,17 @@ namespace TheLastSignal.Core
                 PlayerController pc = ph.GetComponent<PlayerController>();
                 PlayerRole pr = ph.GetComponent<PlayerRole>();
                 int slot = pc != null ? pc.SlotIndex : i;
-                ulong cid = (pc != null && pc.IsSpawned) ? pc.OwnerClientId : ulong.MaxValue - (ulong)i;
-                if (pc != null && pc.IsSpawned)
-                {
-                    seenClients.Add(cid);
-                }
+                ulong cid = GetStatKey(pc);
+                if (!seenClients.Add(cid)) continue;
 
                 bool isMonster = pc != null && pc.IsMonster;
+                if (isMonster) hasMonsterEntry = true;
+
                 string roleCode = isMonster
                     ? "Shade"
                     : (pr != null ? pr.Role.ToString() : "Engineer");
 
+                bool escaped = false;
                 string statusCode;
                 if (isMonster)
                 {
@@ -1399,7 +1872,7 @@ namespace TheLastSignal.Core
                 }
                 else
                 {
-                    bool escaped = ph.IsEscaped || (pc != null && pc.IsSpawned && escapedSurvivorClientIds.Contains(cid));
+                    escaped = ph.IsEscaped || escapedSurvivorClientIds.Contains(cid);
                     if (escaped) statusCode = "Escaped";
                     else if (ph.IsDead) statusCode = "Dead";
                     else if (ph.IsDowned) statusCode = "Downed";
@@ -1408,38 +1881,117 @@ namespace TheLastSignal.Core
                     else statusCode = "Dead";
                 }
 
-                rows.Add((slot, cid, roleCode, statusCode, isMonster));
+                inputs.Add(BuildParticipantInput(slot, cid, roleCode, statusCode, isMonster, escaped, survivorsWon));
             }
 
             int discOrder = 10;
             foreach (var kv in disconnectedPlayerStatuses)
             {
-                if (seenClients.Contains(kv.Key)) continue;
+                if (!seenClients.Add(kv.Key)) continue;
                 string rawRole = kv.Value.Role ?? "Engineer";
                 bool isDiscMonster = string.Equals(rawRole, "Shade", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(rawRole, "Monster", StringComparison.OrdinalIgnoreCase);
+                if (isDiscMonster) hasMonsterEntry = true;
+
                 string roleCode = isDiscMonster ? "Shade" : rawRole;
                 bool escapedDisc = string.Equals(kv.Value.FinalStatus, "Escaped", StringComparison.OrdinalIgnoreCase)
                     || escapedSurvivorClientIds.Contains(kv.Key);
                 string statusCode = escapedDisc ? "Escaped" : "Disconnected";
 
-                rows.Add((discOrder++, kv.Key, roleCode, statusCode, isDiscMonster));
+                inputs.Add(BuildParticipantInput(discOrder++, kv.Key, roleCode, statusCode, isDiscMonster, escapedDisc, survivorsWon));
             }
 
-            rows.Sort((a, b) => a.SortOrder.CompareTo(b.SortOrder));
+            if (!hasMonsterEntry && !IsNetworkSessionActive && (soloAiShade != null || enableSoloAIShade))
+            {
+                inputs.Add(BuildParticipantInput(
+                    99,
+                    OfflineShadeKey,
+                    "Shade",
+                    !survivorsWon ? "Victory" : "Defeated",
+                    true,
+                    false,
+                    survivorsWon));
+            }
+
+            List<MatchScoreCalculator.ScoredParticipant> scored = MatchScoreCalculator.ComputeAndRank(inputs, survivorsWon);
+            scored.Sort((a, b) =>
+            {
+                int mvpCmp = b.IsMvp.CompareTo(a.IsMvp);
+                if (mvpCmp != 0) return mvpCmp;
+                int scoreCmp = b.Score.CompareTo(a.Score);
+                if (scoreCmp != 0) return scoreCmp;
+                int monCmp = a.Input.IsMonster.CompareTo(b.Input.IsMonster);
+                if (monCmp != 0) return monCmp;
+                return a.Input.SlotIndex.CompareTo(b.Input.SlotIndex);
+            });
+
+            latestScoredRoster.Clear();
+            latestScoredRoster.AddRange(scored);
+            latestScoredSurvivorsWon = survivorsWon;
 
             var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < rows.Count; i++)
+            for (int i = 0; i < scored.Count; i++)
             {
                 if (i > 0) sb.Append(';');
-                var r = rows[i];
-                sb.Append(r.SortOrder).Append('|')
-                  .Append(r.ClientId).Append('|')
-                  .Append(r.RoleCode).Append('|')
-                  .Append(r.StatusCode).Append('|')
-                  .Append(r.IsMonster ? '1' : '0');
+                MatchScoreCalculator.ScoredParticipant entry = scored[i];
+                MatchScoreCalculator.ParticipantInput p = entry.Input;
+                int mA = p.IsMonster ? p.ShadeHits : p.MachinesRepaired;
+                int mB = p.IsMonster ? p.ShadeDowns : p.TeammatesRevived;
+                int mC = p.IsMonster ? p.ShadeEliminations : p.ControlAssists;
+                int flags = p.IsMonster ? 0 : ((Mathf.Max(0, p.DownedCount) << 1) | (p.ActivatedReactor ? 1 : 0));
+
+                sb.Append(p.SlotIndex).Append('|')
+                  .Append(p.ClientId).Append('|')
+                  .Append(p.RoleCode).Append('|')
+                  .Append(p.StatusCode).Append('|')
+                  .Append(p.IsMonster ? '1' : '0').Append('|')
+                  .Append(entry.Score).Append('|')
+                  .Append(entry.IsMvp ? '1' : '0').Append('|')
+                  .Append(entry.AwardCode).Append('|')
+                  .Append(mA).Append('|')
+                  .Append(mB).Append('|')
+                  .Append(mC).Append('|')
+                  .Append(flags).Append('|')
+                  .Append(entry.Grade);
             }
             return sb.ToString();
+        }
+
+        private MatchScoreCalculator.ParticipantInput BuildParticipantInput(
+            int slot, ulong cid, string roleCode, string statusCode, bool isMonster, bool escaped, bool survivorsWon)
+        {
+            machinesRepairedByClient.TryGetValue(cid, out int repairs);
+            teammatesRevivedByClient.TryGetValue(cid, out int revives);
+            controlAssistsByClient.TryGetValue(cid, out int assists);
+            downedCountByClient.TryGetValue(cid, out int downs);
+            shadeHitsByClient.TryGetValue(cid, out int hits);
+            shadeDownsByClient.TryGetValue(cid, out int sDowns);
+            shadeElimsByClient.TryGetValue(cid, out int sElims);
+
+            float survSec = survivalSecondsByClient.TryGetValue(cid, out float snap)
+                ? snap
+                : matchActiveElapsedSeconds;
+
+            return new MatchScoreCalculator.ParticipantInput
+            {
+                SlotIndex = slot,
+                ClientId = cid,
+                RoleCode = roleCode,
+                StatusCode = statusCode,
+                IsMonster = isMonster,
+                Escaped = escaped,
+                SurvivorsWon = survivorsWon,
+                SurvivalSeconds = survSec,
+                MachinesRepaired = repairs,
+                TeammatesRevived = revives,
+                ControlAssists = assists,
+                ActivatedReactor = reactorActivatedThisMatch && reactorActivatorClientId == cid,
+                DownedCount = downs,
+                ShadeHits = hits,
+                ShadeDowns = sDowns,
+                ShadeEliminations = sElims,
+                IsAfk = serverAfkMonitor != null && serverAfkMonitor.IsAfk(cid)
+            };
         }
 
         /// <summary>TLS-E03-S03: the heartbeat loop's backend-requested-shutdown directive.</summary>
@@ -1570,7 +2122,8 @@ namespace TheLastSignal.Core
                     Incapacitated = incapacitated,
                     FinalStatus = finalStatus,
                     MachinesRepaired = repairedCount,
-                    TeammatesRevived = revivedCount
+                    TeammatesRevived = revivedCount,
+                    IsAfk = serverAfkMonitor != null && serverAfkMonitor.IsAfk(player.ClientId)
                 };
             }
 
@@ -1716,9 +2269,13 @@ namespace TheLastSignal.Core
                 {
                     PlayerController.Local.ResetStateForNewMatch();
                 }
-                else if (state == GameSessionState.Gameplay)
+                else if (state == GameSessionState.Gameplay || state == GameSessionState.Evacuation)
                 {
-                    PlayerController.Local.SetControlEnabled(!TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible);
+                    bool canControl = !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible
+                        && (!PlayerController.Local.TryGetComponent(out PlayerHealth localPh)
+                            || localPh.IsAlive
+                            || localPh.IsDowned);
+                    PlayerController.Local.SetControlEnabled(canControl);
                 }
                 else if (state == GameSessionState.Win || state == GameSessionState.GameComplete ||
                          state == GameSessionState.Lose || state == GameSessionState.GameOver)
@@ -1759,6 +2316,98 @@ namespace TheLastSignal.Core
             replicatedRepairedMachines = repaired;
             replicatedRequiredRepairs = Mathf.Max(1, required);
             OnRepairProgressChanged?.Invoke(replicatedRepairedMachines, replicatedRequiredRepairs);
+        }
+
+        public float ResolveSurvivalTimeLimit()
+        {
+            float raw = GameBalanceRuntime.Active != null ? GameBalanceRuntime.Active.maxMatchDurationSec : 480f;
+            // Preserve custom Admin tuning (<= 1500s) while converting legacy 1800s watchdog default into an 8-min survival timer.
+            if (Mathf.Approximately(raw, 1800f))
+            {
+                return 480f;
+            }
+            return Mathf.Clamp(raw, 180f, 3600f);
+        }
+
+        private static int ComputeEscalationTier(float remaining, float limit)
+        {
+            if (remaining <= 60f) return 3;
+            if (remaining <= 120f) return 2;
+            if (limit > 0f && remaining <= limit * 0.50f) return 1;
+            return 0;
+        }
+
+        private void TickMatchSurvivalCountdown(float deltaTime)
+        {
+            if (matchTimeLimitSeconds <= 1f)
+            {
+                matchTimeLimitSeconds = ResolveSurvivalTimeLimit();
+            }
+
+            matchRemainingSeconds = Mathf.Max(0f, matchRemainingSeconds - deltaTime);
+
+            int nextTier = ComputeEscalationTier(matchRemainingSeconds, matchTimeLimitSeconds);
+            if (nextTier > survivalEscalationTier)
+            {
+                survivalEscalationTier = nextTier;
+                int eventKind = nextTier switch
+                {
+                    1 => SurvivalEventPowerFluctuation,
+                    2 => SurvivalEventCriticalPower,
+                    _ => SurvivalEventFinalMinute
+                };
+                EmitSurvivalNotification(eventKind, matchRemainingSeconds);
+            }
+
+            SyncMatchCountdownToPeers(force: matchRemainingSeconds <= 0f);
+            OnMatchCountdownChanged?.Invoke(matchRemainingSeconds, matchTimeLimitSeconds);
+
+            if (matchRemainingSeconds <= 0f)
+            {
+                Debug.Log("[GameManager] Station Life Support depleted! Station collapse triggers Shade Victory.");
+                stationCollapsedThisMatch = true;
+                lastEndedReason = "LifeSupportDepleted";
+                if (IsNetworkSessionActive)
+                {
+                    NetworkGameState.Instance?.ServerSetStationCollapsed(true);
+                }
+                EmitSurvivalNotification(SurvivalEventStationCollapse, 0f);
+                objectiveSystem?.FailCurrentObjective();
+                NotifyPlayerDied("Station Collapse");
+            }
+        }
+
+        private void SyncMatchCountdownToPeers(bool force = false)
+        {
+            if (IsNetworkSessionActive)
+            {
+                NetworkGameState.Instance?.ServerSetMatchCountdown(matchRemainingSeconds, matchTimeLimitSeconds, force);
+            }
+        }
+
+        private void EmitSurvivalNotification(int eventKind, float valueSeconds)
+        {
+            if (IsNetworkSessionActive && IsHostAuthoritative && NetworkGameState.Instance != null)
+            {
+                NetworkGameState.Instance.ServerBroadcastSurvivalEvent(eventKind, valueSeconds);
+            }
+            else
+            {
+                OnSurvivalNotification?.Invoke(eventKind, valueSeconds);
+            }
+        }
+
+        public void HandleSurvivalNotificationFromNetwork(int eventKind, float valueSeconds)
+        {
+            OnSurvivalNotification?.Invoke(eventKind, valueSeconds);
+        }
+
+        public void ApplyReplicatedMatchCountdown(float remainingSeconds, float timeLimitSeconds)
+        {
+            matchTimeLimitSeconds = Mathf.Max(1f, timeLimitSeconds);
+            matchRemainingSeconds = Mathf.Clamp(remainingSeconds, 0f, matchTimeLimitSeconds);
+            survivalEscalationTier = ComputeEscalationTier(matchRemainingSeconds, matchTimeLimitSeconds);
+            OnMatchCountdownChanged?.Invoke(matchRemainingSeconds, matchTimeLimitSeconds);
         }
     }
 }

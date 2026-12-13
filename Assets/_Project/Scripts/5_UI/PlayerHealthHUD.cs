@@ -604,6 +604,8 @@ namespace TheLastSignal.UI
             if (tookDamage)
             {
                 TriggerDamageFlash();
+                HorrorVisualFXDirector.TriggerDamageImpact(enteredDowned: false);
+                TheLastSignal.Entities.Camera.CameraFollow.Shake(0.24f, 0.25f);
             }
         }
 
@@ -631,6 +633,8 @@ namespace TheLastSignal.UI
                         hpText.text = $"<b>0</b> / {(boundPlayerHealth != null ? (int)boundPlayerHealth.MaxHealth : 100)}";
                     }
                     TriggerDamageFlash(0.6f);
+                    HorrorVisualFXDirector.TriggerDamageImpact(enteredDowned: true);
+                    TheLastSignal.Entities.Camera.CameraFollow.Shake(0.38f, 0.32f);
                     break;
 
                 case PlayerLifeState.Dead:

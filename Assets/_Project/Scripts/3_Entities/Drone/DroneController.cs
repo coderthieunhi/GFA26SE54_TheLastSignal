@@ -129,6 +129,7 @@ namespace TheLastSignal.Entities.Drone
         private bool isFlightActive = false;
         private bool isReturningToDock = false;
         private float flashBurstTimer = 0f;
+        private bool recordedUvAssistThisBurst = false;
         private float flashCooldownTimer = 0f;
         private float doorOverrideCooldownTimer = 0f;
         private float jamTimer = 0f;
@@ -975,6 +976,7 @@ namespace TheLastSignal.Entities.Drone
             {
                 currentBattery = maxBattery;
                 flashBurstTimer = 0f;
+                recordedUvAssistThisBurst = false;
                 flashCooldownTimer = 0f;
                 doorOverrideCooldownTimer = 0f;
                 jamTimer = 0f;
@@ -1886,10 +1888,12 @@ namespace TheLastSignal.Entities.Drone
             bool hadFlash = flashBurstTimer > 0.001f;
             if (flashBurstTimer > 0f)
             {
+                CheckFlashBurstAssistHitAuthoritative();
                 flashBurstTimer = Mathf.Max(0f, flashBurstTimer - dt);
                 if (flashBurstTimer <= 0.001f)
                 {
                     flashBurstTimer = 0f;
+                    recordedUvAssistThisBurst = false;
                     RefreshSpotlightConeForFlash(false);
                 }
             }
@@ -1922,6 +1926,38 @@ namespace TheLastSignal.Entities.Drone
                     if (!Mathf.Approximately(netJamRemaining.Value, jamTimer))
                         netJamRemaining.Value = jamTimer;
                 }
+            }
+        }
+
+        private void CheckFlashBurstAssistHitAuthoritative()
+        {
+            if (recordedUvAssistThisBurst || !isFlightActive || flashBurstTimer <= 0f) return;
+            if (GameManager.Instance != null && !GameManager.Instance.IsHostAuthoritative) return;
+
+            ulong operatorId = (IsNetworkSessionActive && IsSpawned)
+                ? netOperatorClientId.Value
+                : GameManager.GetStatKey(currentOperator);
+            if (operatorId == ulong.MaxValue) return;
+
+            var players = PlayerHealth.ActivePlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerHealth sh = players[i];
+                if (sh == null || sh.IsDead || sh.IsEscaped) continue;
+                if (!sh.TryGetComponent(out PlayerController pc) || !pc.IsMonster) continue;
+                if (IsPositionInFlashCone(pc.transform.position, out _))
+                {
+                    recordedUvAssistThisBurst = true;
+                    GameManager.Instance?.RecordUtilityControlAssist(operatorId);
+                    return;
+                }
+            }
+
+            ShadeAIController aiShade = GameManager.Instance?.ActiveSoloAiShade;
+            if (aiShade != null && IsPositionInFlashCone(aiShade.transform.position, out _))
+            {
+                recordedUvAssistThisBurst = true;
+                GameManager.Instance?.RecordUtilityControlAssist(operatorId);
             }
         }
 
@@ -2041,6 +2077,7 @@ namespace TheLastSignal.Entities.Drone
 
             currentBattery = Mathf.Max(0f, available - flashBurstCost);
             flashBurstTimer = flashBurstDuration;
+            recordedUvAssistThisBurst = false;
             flashCooldownTimer = flashBurstCooldown;
             lastServerBatteryDeductTime = Time.unscaledTime;
             RefreshSpotlightConeForFlash(true);
@@ -2210,6 +2247,7 @@ namespace TheLastSignal.Entities.Drone
             float duration = durationOverride > 0f ? durationOverride : shadeJamDuration;
             jamTimer = Mathf.Max(jamTimer, duration);
             flashBurstTimer = 0f;
+            recordedUvAssistThisBurst = false;
             RefreshSpotlightConeForFlash(false);
 
             ulong previousOpId = IsNetworkSessionActive && IsSpawned

@@ -51,6 +51,8 @@ namespace TheLastSignal.Core.Audio
         private AudioClip lightClunkClip;
         private AudioClip brownoutClip;
         private AudioClip powerRestoreClip;
+        private AudioClip timeBonusClip;
+        private AudioClip survivalSirenClip;
         private AudioClip reactorLeverClip;
         private AudioClip reactorHeartbeatClip;
         private AudioClip evacKlaxonPulseClip;
@@ -449,6 +451,48 @@ namespace TheLastSignal.Core.Audio
             ProceduralAudioUtility.PlayUiOneShot(dir.reactorLeverClip, 0.54f, 1f);
             dir.lastCountdownTickSec = -1;
             dir.lastEvacKlaxonBucket = -1;
+        }
+
+        public static void PlaySurvivalTimeBonusCue()
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null) return;
+            if (dir.timeBonusClip == null)
+            {
+                dir.timeBonusClip = BuildChordClip("Survival_TimeBonus", new[] { 440f, 554.37f, 659.25f }, 0.34f, 0.045f);
+            }
+            ProceduralAudioUtility.PlayUiOneShot(dir.timeBonusClip, 0.34f, 1.0f);
+        }
+
+        public static void PlaySurvivalEscalationCue(int tier)
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null) return;
+            if (dir.survivalSirenClip == null)
+            {
+                dir.survivalSirenClip = BuildSweepClip("Survival_AlertKlaxon", tier >= 2 ? 680f : 520f, tier >= 2 ? 360f : 390f, 0.42f, 0.46f);
+            }
+            float vol = tier >= 3 ? 0.44f : (tier == 2 ? 0.38f : 0.26f);
+            ProceduralAudioUtility.PlayUiOneShot(dir.survivalSirenClip, vol, tier >= 3 ? 1.12f : 1.0f);
+        }
+
+        public static void PlaySurvivalFinalSecondsTick(int secondsRemaining)
+        {
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null || secondsRemaining <= 0 || secondsRemaining > 10) return;
+            if (secondsRemaining == dir.lastCountdownTickSec) return;
+            dir.lastCountdownTickSec = secondsRemaining;
+
+            if (secondsRemaining <= 3)
+            {
+                if (dir.countdownFinalTickClip == null) dir.countdownFinalTickClip = BuildSwitchClip("Survival_TickUrgent", 1240f, 920f);
+                ProceduralAudioUtility.PlayUiOneShot(dir.countdownFinalTickClip, 0.36f, 1.0f);
+            }
+            else
+            {
+                if (dir.countdownTickClip == null) dir.countdownTickClip = BuildSwitchClip("Survival_Tick", 920f, 680f);
+                ProceduralAudioUtility.PlayUiOneShot(dir.countdownTickClip, 0.25f, 1.0f);
+            }
         }
 
         public static void PlayEvacTimerFeedback(int secondsRemaining)

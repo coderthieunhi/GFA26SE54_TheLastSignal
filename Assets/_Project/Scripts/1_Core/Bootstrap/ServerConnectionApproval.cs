@@ -50,6 +50,9 @@ namespace TheLastSignal.Core.Bootstrap
         private readonly HashSet<string> tokensPending = new HashSet<string>();
         private readonly HashSet<ulong> pendingClients = new HashSet<ulong>();
         private readonly HashSet<ulong> disconnectedWhilePending = new HashSet<ulong>();
+        private readonly HashSet<string> knownAccountIds = new HashSet<string>();
+
+        public int ReconnectCount { get; private set; }
 
         /// <summary>Currently-connected approved players.</summary>
         public IReadOnlyCollection<ApprovedPlayer> ApprovedPlayers => approvedPlayersByClient.Values;
@@ -108,7 +111,9 @@ namespace TheLastSignal.Core.Bootstrap
                 ? Encoding.UTF8.GetString(request.Payload)
                 : string.Empty;
 
-            if (approvedTokensByClient.Count >= maxPlayers)
+            // Only hard-reject before awaiting validation when more than maxPlayers are active AND
+            // wait to check whether an incoming approved player is replacing a stale same-account socket.
+            if (approvedTokensByClient.Count > maxPlayers)
             {
                 Reject(response, clientId, "Match is full.");
                 return;
@@ -155,6 +160,38 @@ namespace TheLastSignal.Core.Bootstrap
                     return;
                 }
 
+                // Reconnect safety: if this same AccountId still has a stale active clientId (e.g.
+                // old UDP socket hasn't timed out yet), capture its snapshot and replace it cleanly.
+                if (!string.IsNullOrEmpty(result.AccountId))
+                {
+                    ulong staleClientId = ulong.MaxValue;
+                    foreach (var kv in approvedPlayersByClient)
+                    {
+                        if (kv.Key != clientId &&
+                            string.Equals(kv.Value.AccountId, result.AccountId, StringComparison.Ordinal))
+                        {
+                            staleClientId = kv.Key;
+                            break;
+                        }
+                    }
+
+                    if (staleClientId != ulong.MaxValue)
+                    {
+                        GameManager.Instance?.RecordPlayerDisconnectSnapshotForClient(staleClientId);
+                        if (approvedTokensByClient.TryGetValue(staleClientId, out string oldToken))
+                        {
+                            if (!allowSharedToken) tokensInUse.Remove(oldToken);
+                            approvedTokensByClient.Remove(staleClientId);
+                        }
+                        approvedPlayersByClient.Remove(staleClientId);
+                        Debug.Log($"[ServerConnectionApproval] Replacing stale connection {staleClientId} for reconnecting account {result.AccountId} -> {clientId}.");
+                        if (networkManager != null && networkManager.IsListening && networkManager.IsServer)
+                        {
+                            networkManager.DisconnectClient(staleClientId, "Reconnected on new connection.");
+                        }
+                    }
+                }
+
                 // Re-check post-await: another in-flight approval may have filled the last slot while this
                 // one was waiting on the backend.
                 if (approvedTokensByClient.Count >= maxPlayers)
@@ -167,6 +204,10 @@ namespace TheLastSignal.Core.Bootstrap
                 var approvedPlayer = new ApprovedPlayer(clientId, result.AccountId, result.Role, result.SlotIndex);
                 approvedPlayersByClient[clientId] = approvedPlayer;
                 string accountKey = !string.IsNullOrEmpty(result.AccountId) ? result.AccountId : $"client-{clientId}";
+                if (!string.IsNullOrEmpty(result.AccountId) && !knownAccountIds.Add(result.AccountId))
+                {
+                    ReconnectCount++;
+                }
                 allRecordedPlayersByAccount[accountKey] = approvedPlayer;
                 if (!allowSharedToken && !string.IsNullOrEmpty(token))
                 {

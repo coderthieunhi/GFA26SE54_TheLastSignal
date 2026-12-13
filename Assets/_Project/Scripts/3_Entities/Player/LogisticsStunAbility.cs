@@ -256,6 +256,8 @@ namespace TheLastSignal.Entities.Player
             if (target.TryGetComponent(out ShadeStunState stunState))
             {
                 stunState.ServerApplyStun(duration);
+                TheLastSignal.Core.GameManager.Instance?.RecordUtilityControlAssist(
+                    TheLastSignal.Core.GameManager.GetStatKey(controller));
             }
 
             if (IsNetworkSessionActive)

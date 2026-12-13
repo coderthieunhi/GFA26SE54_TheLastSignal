@@ -34,6 +34,8 @@ namespace TheLastSignal.Core.Bootstrap
         private const string AutoConnectPortArg = "-autoConnectPort";
         private const string JoinTokenArg = "-joinToken";
         private const string AutoMoveBotArg = "-autoMoveBot";
+        private const string StandbyIdArg = "-standbyId";
+        private const string StandbySecretArg = "-standbySecret";
 
         /// <summary>
         /// Parses <paramref name="args"/> (pass <c>Environment.GetCommandLineArgs()</c>) into a config.
@@ -137,6 +139,16 @@ namespace TheLastSignal.Core.Bootstrap
                         if (hasValue) i++;
                         break;
 
+                    case StandbyIdArg:
+                        config.StandbyId = value ?? config.StandbyId;
+                        if (hasValue) i++;
+                        break;
+
+                    case StandbySecretArg:
+                        config.StandbySecret = value ?? config.StandbySecret;
+                        if (hasValue) i++;
+                        break;
+
                     default:
                         // Unknown token (including Unity's own "-batchmode", "-nographics", the exe
                         // path, etc.) — ignore and move on. Never treat an unrecognized argument as fatal.
@@ -164,6 +176,8 @@ namespace TheLastSignal.Core.Bootstrap
                    token == AutoConnectPortArg ||
                    token == JoinTokenArg ||
                    token == AutoMoveBotArg ||
+                   token == StandbyIdArg ||
+                   token == StandbySecretArg ||
                    string.Equals(token, "-batchmode", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(token, "-nographics", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(token, "-logFile", StringComparison.OrdinalIgnoreCase);
@@ -183,6 +197,9 @@ namespace TheLastSignal.Core.Bootstrap
                 case "dedicatedserver":
                 case "dedicated-server":
                     return LaunchMode.DedicatedServer;
+
+                case "standby":
+                    return LaunchMode.Standby;
 
                 case "client":
                     return LaunchMode.Client;
@@ -260,8 +277,12 @@ namespace TheLastSignal.Core.Bootstrap
             string maskedJoin = string.IsNullOrEmpty(config.JoinToken)
                 ? "<empty>"
                 : $"<set, {config.JoinToken.Length} chars>";
+            string maskedStandby = string.IsNullOrEmpty(config.StandbySecret)
+                ? "<empty>"
+                : $"<set, {config.StandbySecret.Length} chars>";
 
             return $"Mode={config.Mode}, Port={config.Port}, MatchId=\"{config.MatchId}\", " +
+                   $"StandbyId=\"{config.StandbyId}\", StandbySecret={maskedStandby}, " +
                    $"BackendUrl=\"{config.BackendUrl}\", ServerSecret={maskedSecret}, " +
                    $"MaxPlayers={config.MaxPlayers}, BindAddress=\"{config.BindAddress}\", " +
                    $"TestJoinToken=\"{config.TestJoinToken}\" (StubBackendClient only), " +

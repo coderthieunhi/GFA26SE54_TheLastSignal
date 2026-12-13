@@ -55,39 +55,22 @@ namespace TheLastSignal.Core.Backend
 
         private async Task<T> SendRequestAsync<T>(string url, string method, string jsonBody) where T : BaseApiResponse
         {
-            using UnityWebRequest request = new UnityWebRequest(url, method);
-            if (!string.IsNullOrEmpty(jsonBody))
-            {
-                byte[] bodyRaw = Encoding.UTF8.GetBytes(jsonBody);
-                request.uploadHandler = new UploadHandlerRaw(bodyRaw);
-            }
-            request.downloadHandler = new DownloadHandlerBuffer();
-            request.SetRequestHeader("Content-Type", "application/json");
-            if (!string.IsNullOrEmpty(AuthSession.Token))
-            {
-                request.SetRequestHeader("Authorization", "Bearer " + AuthSession.Token);
-            }
-            request.timeout = timeoutSeconds;
+            AuthorizedHttpClient.Response httpResp =
+                await AuthorizedHttpClient.SendJsonAsync(baseUrl, url, method, jsonBody, timeoutSeconds);
 
-            UnityWebRequestAsyncOperation operation = request.SendWebRequest();
-            while (!operation.isDone)
-            {
-                await Task.Yield();
-            }
+            string responseText = httpResp.Body ?? string.Empty;
+            long statusCode = httpResp.StatusCode;
 
-            string responseText = request.downloadHandler != null ? request.downloadHandler.text : string.Empty;
-            long statusCode = request.responseCode;
-
-            if (request.result == UnityWebRequest.Result.ConnectionError)
+            if (httpResp.Result == UnityWebRequest.Result.ConnectionError)
             {
-                Debug.LogWarning($"[MatchmakingApiClient] Connection error to {baseUrl}: {request.error}");
-                throw new RoomApiException(0, request.error,
+                Debug.LogWarning($"[MatchmakingApiClient] Connection error to {baseUrl}: {httpResp.Error}");
+                throw new RoomApiException(0, httpResp.Error,
                     GameLocalization.LocalizeFriendlyServerError(0,
                         "Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng.",
                         "Could not connect to the server. Please check your connection."));
             }
 
-            if (request.result == UnityWebRequest.Result.ProtocolError || statusCode >= 400)
+            if (httpResp.Result == UnityWebRequest.Result.ProtocolError || statusCode >= 400)
             {
                 string backendMessage = string.Empty;
                 if (!string.IsNullOrEmpty(responseText))

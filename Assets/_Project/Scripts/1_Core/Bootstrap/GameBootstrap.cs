@@ -16,6 +16,7 @@ namespace TheLastSignal.Core.Bootstrap
     {
         public static LaunchMode CurrentMode { get; private set; } = LaunchMode.LegacyClientHost;
         public static LaunchModeConfig Config { get; private set; } = new LaunchModeConfig();
+        public static bool IsStandbyAwaitingAssignment { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void ResolveLaunchMode()
@@ -35,7 +36,8 @@ namespace TheLastSignal.Core.Bootstrap
             }
 #endif
 
-            CurrentMode = Config.Mode;
+            IsStandbyAwaitingAssignment = Config.Mode == LaunchMode.Standby;
+            CurrentMode = Config.Mode == LaunchMode.Standby ? LaunchMode.DedicatedServer : Config.Mode;
 
             if (CurrentMode == LaunchMode.DedicatedServer)
             {
@@ -44,6 +46,26 @@ namespace TheLastSignal.Core.Bootstrap
             }
 
             Debug.Log($"[GameBootstrap] Launch mode resolved: {ServerBootstrap.DescribeForLog(Config)}");
+        }
+
+        public static void PromoteStandbyToMatch(string matchId, string serverSecret, int maxPlayers)
+        {
+            Config.MatchId = matchId ?? string.Empty;
+            Config.ServerSecret = serverSecret ?? string.Empty;
+            if (maxPlayers > 0)
+            {
+                Config.MaxPlayers = Mathf.Clamp(maxPlayers, 1, 4);
+            }
+            Config.Mode = LaunchMode.DedicatedServer;
+            CurrentMode = LaunchMode.DedicatedServer;
+            IsStandbyAwaitingAssignment = false;
+        }
+
+        public static void RestoreForTests(LaunchMode mode, LaunchModeConfig config, bool standbyAwaiting)
+        {
+            Config = config ?? new LaunchModeConfig();
+            CurrentMode = mode;
+            IsStandbyAwaitingAssignment = standbyAwaiting;
         }
 
 #if UNITY_EDITOR

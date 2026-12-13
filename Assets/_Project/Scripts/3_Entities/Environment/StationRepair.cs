@@ -459,8 +459,13 @@ namespace TheLastSignal.Entities.Environment
                     offlineRepairerId = ulong.MaxValue;
                     ApplyCompletionVisual(true);
                     lightZone?.ServerSetLit(true);
+                    bool wasNotified = hasNotifiedCompletion;
                     NotifyStationCompletedOnce();
                     AwardStationCompleteSanityBonus(GetClientId(player));
+                    if (!wasNotified)
+                    {
+                        GameManager.Instance?.RecordMachineRepaired(GetClientId(player));
+                    }
                 }
                 isStationCompleted = predictedFinished;
             }
@@ -853,7 +858,12 @@ namespace TheLastSignal.Entities.Environment
                     activeRepairerClientId.Value = ulong.MaxValue;
                     serverSessionStartSteps.Clear();
                     lightZone?.ServerSetLit(true);
+                    bool wasNotified = hasNotifiedCompletion;
                     NotifyStationCompletedOnce();
+                    if (!wasNotified)
+                    {
+                        GameManager.Instance?.RecordMachineRepaired(GetClientId(requester));
+                    }
                 }
             }
             else
@@ -869,7 +879,12 @@ namespace TheLastSignal.Entities.Environment
                 if (nowCompleted)
                 {
                     lightZone?.ServerSetLit(true);
+                    bool wasNotified = hasNotifiedCompletion;
                     NotifyStationCompletedOnce();
+                    if (!wasNotified)
+                    {
+                        GameManager.Instance?.RecordMachineRepaired(GetClientId(requester));
+                    }
                 }
             }
         }

@@ -13,6 +13,9 @@ namespace TheLastSignal.Core.Bootstrap
         /// <summary>Headless, no local player, no Relay. Listens directly via Unity Transport.</summary>
         DedicatedServer,
 
+        /// <summary>Pre-warmed Dedicated Server idle container awaiting match assignment from Backend.</summary>
+        Standby,
+
         /// <summary>Connects directly to a DedicatedServer by IP:port + join token (DirectConnectUI, TLS-E03-S02).</summary>
         Client
     }

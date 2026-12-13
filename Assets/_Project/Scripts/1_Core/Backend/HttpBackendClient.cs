@@ -1,4 +1,6 @@
 using System;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -14,7 +16,7 @@ namespace TheLastSignal.Core.Backend
     /// Unreachable/erroring/timed-out calls are treated as rejections by the caller
     /// (ServerConnectionApproval), never as approvals — "fail closed" per the brief.
     /// </summary>
-    public class HttpBackendClient : IBackendClient
+    public class HttpBackendClient : ITelemetryBackendClient
     {
         // Wire-format DTOs: field names intentionally match the JSON contract's camelCase keys exactly
         // (JsonUtility maps by exact field name, not by [JsonProperty]-style attributes).
@@ -42,6 +44,10 @@ namespace TheLastSignal.Core.Backend
             public int connectedPlayerCount;
             public string sessionState;
             public float uptimeSeconds;
+            public float serverFps;
+            public float avgFrameTimeMs;
+            public int activeReconnects;
+            public int afkPlayerCount;
         }
 
         [Serializable]
@@ -60,6 +66,7 @@ namespace TheLastSignal.Core.Backend
             public string finalStatus;
             public int machinesRepaired;
             public int teammatesRevived;
+            public bool afk;
         }
 
         [Serializable]
@@ -95,6 +102,7 @@ namespace TheLastSignal.Core.Backend
         private readonly string matchId;
         private readonly string serverSecret;
         private readonly int timeoutSeconds;
+        private static readonly HttpClient SyncShutdownHttpClient = new HttpClient();
 
         public HttpBackendClient(string backendUrl, string matchId, string serverSecret, int timeoutSeconds = 10)
         {
@@ -212,14 +220,30 @@ namespace TheLastSignal.Core.Backend
         /// returns Acknowledged=false/Directive=None so the caller (ServerHeartbeatLoop) just retries next
         /// interval; it never throws out of this method.
         /// </summary>
-        public async Task<HeartbeatResult> SendHeartbeatAsync(int connectedPlayerCount, string sessionState, float uptimeSeconds)
+        public Task<HeartbeatResult> SendHeartbeatAsync(int connectedPlayerCount, string sessionState, float uptimeSeconds)
+        {
+            return SendHeartbeatAsync(connectedPlayerCount, sessionState, uptimeSeconds, 0f, 0f, 0, 0);
+        }
+
+        public async Task<HeartbeatResult> SendHeartbeatAsync(
+            int connectedPlayerCount,
+            string sessionState,
+            float uptimeSeconds,
+            float serverFps,
+            float avgFrameTimeMs,
+            int activeReconnects,
+            int afkPlayerCount)
         {
             string url = $"{backendUrl}/api/v1/matches/{matchId}/heartbeat";
             HeartbeatRequestDto requestDto = new HeartbeatRequestDto
             {
                 connectedPlayerCount = connectedPlayerCount,
                 sessionState = sessionState ?? string.Empty,
-                uptimeSeconds = uptimeSeconds
+                uptimeSeconds = uptimeSeconds,
+                serverFps = serverFps,
+                avgFrameTimeMs = avgFrameTimeMs,
+                activeReconnects = activeReconnects,
+                afkPlayerCount = afkPlayerCount
             };
 
             UnityWebRequest.Result outcome;
@@ -285,7 +309,8 @@ namespace TheLastSignal.Core.Backend
                     incapacitated = p.Incapacitated,
                     finalStatus = p.FinalStatus,
                     machinesRepaired = p.MachinesRepaired,
-                    teammatesRevived = p.TeammatesRevived
+                    teammatesRevived = p.TeammatesRevived,
+                    afk = p.IsAfk
                 };
             }
 
@@ -370,6 +395,39 @@ namespace TheLastSignal.Core.Backend
             }
         }
 
+        /// <summary>
+        /// Thread-safe synchronous best-effort result report for SIGTERM / ProcessExit / Application.quitting,
+        /// avoiding UnityWebRequest main-thread deadlocks during abrupt process termination.
+        /// </summary>
+        public bool PostResultBestEffortSync(MatchResult result, int timeoutMs = 3000)
+        {
+            if (string.IsNullOrWhiteSpace(backendUrl) || string.IsNullOrWhiteSpace(matchId))
+            {
+                return false;
+            }
+
+            string url = $"{backendUrl}/api/v1/matches/{matchId}/result";
+            string idempotencyKey = $"{matchId}-result";
+            string jsonBody = SerializeMatchResultForContract(result);
+
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(Mathf.Clamp(timeoutMs, 500, 10000));
+                using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", serverSecret);
+                req.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+                req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+
+                using HttpResponseMessage resp = SyncShutdownHttpClient.SendAsync(req, cts.Token).GetAwaiter().GetResult();
+                return resp.IsSuccessStatusCode;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[HttpBackendClient] PostResultBestEffortSync failed ({ex.GetType().Name}: {ex.Message}).");
+                return false;
+            }
+        }
+
         private async Task<(UnityWebRequest.Result outcome, string body, long statusCode)> GetJsonAsync(string url)
         {
             using UnityWebRequest request = UnityWebRequest.Get(url);
@@ -406,6 +464,52 @@ namespace TheLastSignal.Core.Backend
             }
 
             return (request.result, request.downloadHandler.text, request.responseCode);
+        }
+
+        [Serializable]
+        public class StandbyAssignmentDto
+        {
+            public bool assigned;
+            public string matchId;
+            public string serverSecret;
+            public int maxPlayers;
+        }
+
+        public static async Task<StandbyAssignmentDto> PollStandbyAsync(
+            string backendUrl,
+            string standbyId,
+            string standbySecret,
+            int timeoutSeconds = 5)
+        {
+            if (string.IsNullOrWhiteSpace(backendUrl) || string.IsNullOrWhiteSpace(standbyId) || string.IsNullOrWhiteSpace(standbySecret))
+            {
+                return null;
+            }
+            string url = $"{backendUrl.TrimEnd('/')}/api/v1/matches/standby/{Uri.EscapeDataString(standbyId)}/poll";
+            using UnityWebRequest request = new UnityWebRequest(url, "POST");
+            request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
+            request.downloadHandler = new DownloadHandlerBuffer();
+            request.SetRequestHeader("Content-Type", "application/json");
+            request.SetRequestHeader("Authorization", $"Bearer {standbySecret}");
+            request.timeout = Mathf.Max(2, timeoutSeconds);
+
+            UnityWebRequestAsyncOperation op = request.SendWebRequest();
+            while (!op.isDone)
+            {
+                await Task.Yield();
+            }
+            if (request.result != UnityWebRequest.Result.Success || request.responseCode < 200 || request.responseCode >= 300)
+            {
+                return null;
+            }
+            try
+            {
+                return JsonUtility.FromJson<StandbyAssignmentDto>(request.downloadHandler.text);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static JoinTokenRejectReason ParseRejectReason(string reason)

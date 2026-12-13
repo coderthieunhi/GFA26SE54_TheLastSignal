@@ -668,6 +668,8 @@ namespace TheLastSignal.Entities.Monster
                     {
                         targetHealth.TakeDamage(slashDamage);
                         hitAnySurvivor = true;
+                        TheLastSignal.Core.GameManager.Instance?.RecordShadeSlashHit(
+                            TheLastSignal.Core.GameManager.GetStatKey(playerController));
                         Debug.Log($"<color=red>[The Shade]</color> Claw Slash HIT {targetHealth.name} for {slashDamage} DMG! [HP Remaining: {targetHealth.CurrentHealth:0}/{targetHealth.MaxHealth:0}]");
 
                         // Apply visceral hit impulse and stagger slow to Survivor

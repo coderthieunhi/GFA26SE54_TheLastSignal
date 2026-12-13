@@ -40,7 +40,15 @@ namespace TheLastSignal.Core.Backend
         public string token;
         public string tokenType;
         public string expiresAt;
+        public string refreshToken;
+        public string refreshExpiresAt;
         public UserDto user;
+    }
+
+    [Serializable]
+    public class RefreshTokenRequest
+    {
+        public string refreshToken;
     }
 
     [Serializable]

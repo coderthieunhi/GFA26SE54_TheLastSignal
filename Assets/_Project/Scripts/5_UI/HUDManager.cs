@@ -9,6 +9,7 @@ using TheLastSignal.Core;
 using TheLastSignal.Core.Audio;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Core.EventBus;
+using TheLastSignal.Core.Scoring;
 using TheLastSignal.Entities.Camera;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Environment;
@@ -40,6 +41,13 @@ namespace TheLastSignal.UI
             public Color StatusColor;
             public bool IsLocalPlayer;
             public bool IsMonster;
+            public int Score;
+            public bool IsMvp;
+            public string AwardCode;
+            public string AwardLabel;
+            public Color AwardColor;
+            public string PerfSummary;
+            public string Grade;
         }
 
         private sealed class EndMatchButtonFx : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
@@ -144,6 +152,9 @@ namespace TheLastSignal.UI
         private Coroutine _toastCoroutine;
         private float _matchStartRealtime;
         private bool _hasTriggeredMeltdownFlash;
+        private bool _lastEndIsCollapsed = false;
+        private bool _subscribedSurvivalNotifications;
+        public static float LatestEvacuationRemainingSeconds { get; private set; }
 
         // End-of-Match Win/Lose UI Panel (built dynamically if not wired in scene)
         private const int MaxEndMatchRosterRows = 4;
@@ -152,13 +163,21 @@ namespace TheLastSignal.UI
         {
             public GameObject Root;
             public Image RowBackground;
+            public Outline RowOutline;
             public Image LocalMarker;
+            public TextMeshProUGUI RankText;
             public TextMeshProUGUI NameText;
             public Image RolePillBg;
             public TextMeshProUGUI RoleText;
+            public TextMeshProUGUI PerfText;
+            public GameObject AwardPillGo;
+            public Image AwardPillBg;
+            public Outline AwardPillOutline;
+            public TextMeshProUGUI AwardText;
             public Image StatusPillBg;
             public Outline StatusPillOutline;
             public TextMeshProUGUI StatusText;
+            public TextMeshProUGUI ScoreText;
         }
 
         private sealed class EndMatchTelemetryWidgets
@@ -280,6 +299,9 @@ namespace TheLastSignal.UI
             if (GameManager.Instance != null)
             {
                 GameManager.Instance.OnRepairProgressChanged += HandleRepairProgressChanged;
+                GameManager.Instance.OnSurvivalNotification -= HandleSurvivalNotification;
+                GameManager.Instance.OnSurvivalNotification += HandleSurvivalNotification;
+                _subscribedSurvivalNotifications = true;
             }
 
             GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
@@ -358,6 +380,9 @@ namespace TheLastSignal.UI
 
             GameManager.Instance.OnRepairProgressChanged -= HandleRepairProgressChanged;
             GameManager.Instance.OnRepairProgressChanged += HandleRepairProgressChanged;
+            GameManager.Instance.OnSurvivalNotification -= HandleSurvivalNotification;
+            GameManager.Instance.OnSurvivalNotification += HandleSurvivalNotification;
+            _subscribedSurvivalNotifications = true;
 
             HandleObjectiveChanged(GameManager.Instance.CurrentObjective);
             HandleSessionStateChanged(GameManager.Instance.CurrentState);
@@ -379,6 +404,13 @@ namespace TheLastSignal.UI
 
         private void Update()
         {
+            if (!_subscribedSurvivalNotifications && GameManager.Instance != null)
+            {
+                GameManager.Instance.OnSurvivalNotification -= HandleSurvivalNotification;
+                GameManager.Instance.OnSurvivalNotification += HandleSurvivalNotification;
+                _subscribedSurvivalNotifications = true;
+            }
+
             if (objectiveCard != null)
             {
                 bool shouldShowCard =
@@ -561,6 +593,8 @@ namespace TheLastSignal.UI
             if (GameManager.Instance != null)
             {
                 GameManager.Instance.OnRepairProgressChanged -= HandleRepairProgressChanged;
+                GameManager.Instance.OnSurvivalNotification -= HandleSurvivalNotification;
+                _subscribedSurvivalNotifications = false;
             }
 
             GameLocalization.OnLanguageChanged -= HandleLanguageChanged;
@@ -731,7 +765,9 @@ namespace TheLastSignal.UI
 
             if (state == GameSessionState.GameStart || state == GameSessionState.Gameplay)
             {
+                LatestEvacuationRemainingSeconds = 0f;
                 _hasTriggeredMeltdownFlash = false;
+                _lastEndIsCollapsed = false;
                 ResetExplosionFlash();
                 HideEndMatchScreen();
                 if (state == GameSessionState.GameStart)
@@ -761,7 +797,8 @@ namespace TheLastSignal.UI
                 CloseAllGameplayModals(keepControlLocked: true);
                 bool isMeltdown = _lastObjective.Status == ObjectiveStatus.Failed
                     && _lastObjective.Id == ObjectiveData.EvacuateObjectiveId;
-                if (isMeltdown && !_hasTriggeredMeltdownFlash)
+                bool isCollapsed = !isMeltdown && GameManager.Instance != null && GameManager.Instance.IsStationCollapsed;
+                if ((isMeltdown || isCollapsed) && !_hasTriggeredMeltdownFlash)
                 {
                     _hasTriggeredMeltdownFlash = true;
                     TriggerMeltdownExplosionFeedback();
@@ -770,7 +807,7 @@ namespace TheLastSignal.UI
                 if (sessionStatusText != null) sessionStatusText.text = string.Empty;
                 if (_endMatchRevealCoroutine == null && (endMatchOverlay == null || !endMatchOverlay.activeSelf))
                 {
-                    ShowEndMatchScreen(isVictory: false, isMeltdown: isMeltdown, playAudio: true, animate: true);
+                    ShowEndMatchScreen(isVictory: false, isMeltdown: isMeltdown, isCollapsed: isCollapsed, playAudio: true, animate: true);
                 }
                 return;
             }
@@ -804,7 +841,7 @@ namespace TheLastSignal.UI
         {
             if (endMatchOverlay != null && endMatchOverlay.activeSelf && !_lastEndWasHostDisconnected && !_hasEndMatchPreviewOverride)
             {
-                ShowEndMatchScreen(_lastEndIsVictory, _lastEndIsMeltdown, playAudio: false, animate: false);
+                ShowEndMatchScreen(_lastEndIsVictory, _lastEndIsMeltdown, _lastEndIsCollapsed, playAudio: false, animate: false);
             }
         }
 
@@ -875,7 +912,7 @@ namespace TheLastSignal.UI
             }
         }
 
-        private void ShowEndMatchScreen(bool isVictory, bool isMeltdown, bool playAudio = true, bool animate = true)
+        private void ShowEndMatchScreen(bool isVictory, bool isMeltdown, bool isCollapsed = false, bool playAudio = true, bool animate = true)
         {
             if (!_hasEndMatchPreviewOverride && RoomLobbyUI.IsLobbyVisible)
             {
@@ -886,7 +923,9 @@ namespace TheLastSignal.UI
 
             _lastEndIsVictory = isVictory;
             _lastEndIsMeltdown = isMeltdown;
+            _lastEndIsCollapsed = isCollapsed && !isMeltdown && !isVictory;
             _lastEndWasHostDisconnected = false;
+            bool cataclysmFailure = isMeltdown || _lastEndIsCollapsed;
 
             EnsureEndMatchUi();
             if (endMatchOverlay == null)
@@ -902,7 +941,7 @@ namespace TheLastSignal.UI
             GameManager gm = GameManager.Instance;
             EndMatchRosterRow[] roster = _hasEndMatchPreviewOverride
                 ? _previewRoster
-                : CollectLiveRoster(isVictory, isMeltdown);
+                : CollectLiveRoster(isVictory, cataclysmFailure);
 
             bool isMultiplayer = _hasEndMatchPreviewOverride
                 ? _previewIsMultiplayer
@@ -930,7 +969,7 @@ namespace TheLastSignal.UI
 
             Color accent = displayVictory
                 ? new Color(0.18f, 0.88f, 0.58f, 1f)
-                : (isMeltdown && !localIsMonster
+                : (cataclysmFailure && !localIsMonster
                     ? new Color(1.00f, 0.42f, 0.16f, 1f)
                     : new Color(0.95f, 0.28f, 0.30f, 1f));
 
@@ -950,7 +989,9 @@ namespace TheLastSignal.UI
                         ? GameLocalization.Text("TÍN HIỆU // SƠ TÁN THÀNH CÔNG", "SIGNAL // EXTRACTION COMPLETE")
                         : (isMeltdown
                             ? GameLocalization.Text("CẢNH BÁO // LÒ PHẢN ỨNG NỔ", "ALERT // CORE MELTDOWN")
-                            : GameLocalization.Text("TÍN HIỆU // THE SHADE HẠ GỤC", "SIGNAL // SHADE ELIMINATION"));
+                            : (_lastEndIsCollapsed
+                                ? GameLocalization.Text("CẢNH BÁO // CẠN DƯỠNG KHÍ", "ALERT // LIFE SUPPORT DEPLETED")
+                                : GameLocalization.Text("TÍN HIỆU // THE SHADE HẠ GỤC", "SIGNAL // SHADE ELIMINATION")));
                 }
             }
 
@@ -989,7 +1030,7 @@ namespace TheLastSignal.UI
                             ? GameLocalization.Text("ĐỘI SƠ TÁN THÀNH CÔNG", "CREW EXTRACTION COMPLETE")
                             : GameLocalization.Text("HOÀN THÀNH SỨ MỆNH", "MISSION ACCOMPLISHED");
                     }
-                    else if (isMeltdown)
+                    else if (isMeltdown || _lastEndIsCollapsed)
                     {
                         endMatchBadgeText.text = GameLocalization.Text("MẤT TÍN HIỆU", "SIGNAL LOST");
                     }
@@ -1006,7 +1047,7 @@ namespace TheLastSignal.UI
             {
                 endMatchTitleText.color = displayVictory
                     ? new Color(0.32f, 0.96f, 0.68f, 1f)
-                    : (isMeltdown && !localIsMonster
+                    : (cataclysmFailure && !localIsMonster
                         ? new Color(1.00f, 0.48f, 0.22f, 1f)
                         : new Color(1.00f, 0.36f, 0.38f, 1f));
 
@@ -1022,7 +1063,9 @@ namespace TheLastSignal.UI
                         ? GameLocalization.Text("CHIẾN THẮNG", "VICTORY")
                         : (isMeltdown
                             ? GameLocalization.Text("LÒ PHẢN ỨNG PHÁT NỔ", "REACTOR MELTDOWN")
-                            : GameLocalization.Text("THẤT BẠI", "DEFEAT"));
+                            : (_lastEndIsCollapsed
+                                ? GameLocalization.Text("TRẠM SỤP ĐỔ", "STATION COLLAPSED")
+                                : GameLocalization.Text("THẤT BẠI", "DEFEAT")));
                 }
             }
 
@@ -1035,9 +1078,13 @@ namespace TheLastSignal.UI
                             ? GameLocalization.Text(
                                 "Lò phản ứng phát nổ trước khi phi hành đoàn kịp trốn thoát khỏi trạm!",
                                 "The Reactor meltdown trapped the remaining crew inside the station!")
-                            : GameLocalization.Text(
-                                "Toàn bộ phi hành đoàn đã bị tiêu diệt. Bóng tối hoàn toàn nuốt trọn trạm.",
-                                "All Survivors have been eliminated. Darkness claims the station."))
+                            : (_lastEndIsCollapsed
+                                ? GameLocalization.Text(
+                                    "Hệ thống dưỡng khí của trạm đã cạn kiệt trước khi phi hành đoàn kịp thoát thân!",
+                                    "Station life support failed before the crew could unlock the exit!")
+                                : GameLocalization.Text(
+                                    "Toàn bộ phi hành đoàn đã bị tiêu diệt. Bóng tối hoàn toàn nuốt trọn trạm.",
+                                    "All Survivors have been eliminated. Darkness claims the station.")))
                         : GameLocalization.Text(
                             "Phi hành đoàn đã kích hoạt lò phản ứng và thoát khỏi trạm thành công.",
                             "The Survivors activated the Reactor Core and escaped the station.");
@@ -1060,9 +1107,13 @@ namespace TheLastSignal.UI
                             ? GameLocalization.Text(
                                 "Không thành viên nào kịp về Phòng An Toàn trước khi lò phản ứng phát nổ.",
                                 "No crewmember reached the Safe Room before Reactor Core meltdown.")
-                            : GameLocalization.Text(
-                                "Toàn bộ phi hành đoàn đã bị The Shade hạ gục trong trạm nghiên cứu.",
-                                "The entire crew was eliminated by The Shade inside the research station.");
+                            : (_lastEndIsCollapsed
+                                ? GameLocalization.Text(
+                                    "Hết thời gian sinh tồn — dưỡng khí và điện lực toàn trạm đã sụp đổ.",
+                                    "Survival time expired — station life support collapsed before extraction.")
+                                : GameLocalization.Text(
+                                    "Toàn bộ phi hành đoàn đã bị The Shade hạ gục trong trạm nghiên cứu.",
+                                    "The entire crew was eliminated by The Shade inside the research station."));
                     }
                 }
                 else
@@ -1075,9 +1126,13 @@ namespace TheLastSignal.UI
                             ? GameLocalization.Text(
                                 "Không kịp quay về phòng an toàn trước khi lò phản ứng phát nổ.",
                                 "Failed to reach the Safe Room before Reactor Core meltdown.")
-                            : GameLocalization.Text(
-                                "Bạn đã bị The Shade hạ gục trong trạm nghiên cứu.",
-                                "You were eliminated by The Shade inside the research station."));
+                            : (_lastEndIsCollapsed
+                                ? GameLocalization.Text(
+                                    "Hết thời gian sinh tồn — hệ thống dưỡng khí đã cạn trước khi bạn kích hoạt lò phản ứng.",
+                                    "Survival time expired — life support depleted before reactor activation.")
+                                : GameLocalization.Text(
+                                    "Bạn đã bị The Shade hạ gục trong trạm nghiên cứu.",
+                                    "You were eliminated by The Shade inside the research station.")));
                 }
             }
 
@@ -1086,7 +1141,7 @@ namespace TheLastSignal.UI
             {
                 endMatchTelemetrySection.SetActive(true);
             }
-            PopulateTelemetryCards(accent, localIsMonster, displayVictory, isMeltdown, isMultiplayer, elapsed, repaired, required, reactorOn, roster);
+            PopulateTelemetryCards(accent, localIsMonster, displayVictory, cataclysmFailure, isMultiplayer, elapsed, repaired, required, reactorOn, roster);
 
             // Roster table (only for Multiplayer with >= 2 participants)
             PopulateRosterSection(roster);
@@ -1099,10 +1154,10 @@ namespace TheLastSignal.UI
 
             ForceRebuildEndMatchLayout();
 
-            float delaySeconds = (animate && isMeltdown) ? 0.85f : 0f;
+            float delaySeconds = (animate && cataclysmFailure) ? 0.85f : 0f;
             if (animate)
             {
-                _endMatchRevealCoroutine = StartCoroutine(RevealEndMatchRoutine(delaySeconds, playAudio, displayVictory, isMeltdown));
+                _endMatchRevealCoroutine = StartCoroutine(RevealEndMatchRoutine(delaySeconds, playAudio, displayVictory, cataclysmFailure));
             }
             else
             {
@@ -1111,7 +1166,7 @@ namespace TheLastSignal.UI
                 if (endMatchCardCanvasGroup != null) endMatchCardCanvasGroup.alpha = 1f;
                 if (endMatchCardRect != null) endMatchCardRect.localScale = Vector3.one;
                 _endMatchReadyForHotkeys = true;
-                if (playAudio && (displayVictory || !isMeltdown))
+                if (playAudio && (displayVictory || !cataclysmFailure))
                 {
                     GameAudioDirector.PlayMatchResult(displayVictory);
                 }
@@ -1315,6 +1370,52 @@ namespace TheLastSignal.UI
                 endMatchTelemetryCards[2].ValueText.color = accent;
                 endMatchTelemetryCards[2].TopStripe.color = accent;
             }
+
+            // Tile 3: Local Performance Score & MVP / Grade
+            if (endMatchTelemetryCards.Length >= 4)
+            {
+                bool foundLocal = false;
+                EndMatchRosterRow localRow = default;
+                if (roster != null)
+                {
+                    for (int i = 0; i < roster.Length; i++)
+                    {
+                        if (roster[i].IsLocalPlayer)
+                        {
+                            foundLocal = true;
+                            localRow = roster[i];
+                            break;
+                        }
+                    }
+                }
+
+                Color mvpGold = new Color(1.00f, 0.78f, 0.22f, 1f);
+                endMatchTelemetryCards[3].LabelText.text = GameLocalization.Text("ĐIỂM HIỆU SUẤT", "YOUR SCORE");
+                if (foundLocal)
+                {
+                    string grade = string.IsNullOrEmpty(localRow.Grade) ? "C" : localRow.Grade;
+                    string rankTag = localRow.IsMvp
+                        ? "MVP"
+                        : $"{GameLocalization.Text("HẠNG", "RANK")} {grade}";
+                    endMatchTelemetryCards[3].ValueText.text = $"{localRow.Score:N0}  •  {rankTag}";
+
+                    Color scoreTint = localRow.IsMvp
+                        ? mvpGold
+                        : (grade == "S"
+                            ? new Color(0.36f, 0.96f, 0.76f, 1f)
+                            : (grade == "A"
+                                ? new Color(0.38f, 0.84f, 1.00f, 1f)
+                                : new Color(0.86f, 0.91f, 0.98f, 1f)));
+                    endMatchTelemetryCards[3].ValueText.color = scoreTint;
+                    endMatchTelemetryCards[3].TopStripe.color = localRow.IsMvp ? mvpGold : scoreTint;
+                }
+                else
+                {
+                    endMatchTelemetryCards[3].ValueText.text = "--";
+                    endMatchTelemetryCards[3].ValueText.color = new Color(0.70f, 0.78f, 0.88f, 1f);
+                    endMatchTelemetryCards[3].TopStripe.color = accent;
+                }
+            }
         }
 
         private void PopulateRosterSection(EndMatchRosterRow[] roster)
@@ -1328,9 +1429,12 @@ namespace TheLastSignal.UI
             if (endMatchRosterHeaderText != null)
             {
                 endMatchRosterHeaderText.text = GameLocalization.Text(
-                    "TỔNG KẾT PHI HÀNH ĐOÀN & THE SHADE",
-                    "MATCH ROSTER & OUTCOMES");
+                    "BẢNG XẾP HẠNG HIỆU SUẤT & MVP",
+                    "PERFORMANCE LEADERBOARD & MVP");
             }
+
+            Color mvpGold = new Color(1.00f, 0.78f, 0.22f, 1f);
+            Color localCyan = new Color(0.28f, 0.88f, 0.96f, 1f);
 
             int count = Mathf.Min(roster.Length, endMatchRosterRows.Length);
             for (int i = 0; i < endMatchRosterRows.Length; i++)
@@ -1346,26 +1450,73 @@ namespace TheLastSignal.UI
 
                 EndMatchRosterRow data = roster[i];
                 row.Root.SetActive(true);
-                row.RowBackground.color = data.IsLocalPlayer
-                    ? new Color(0.08f, 0.14f, 0.22f, 0.96f)
-                    : (i % 2 == 0
-                        ? new Color(0.032f, 0.048f, 0.082f, 0.92f)
-                        : new Color(0.040f, 0.058f, 0.095f, 0.92f));
+                row.RowBackground.color = data.IsMvp
+                    ? (data.IsLocalPlayer
+                        ? new Color(0.11f, 0.12f, 0.08f, 0.97f)
+                        : new Color(0.10f, 0.085f, 0.042f, 0.96f))
+                    : (data.IsLocalPlayer
+                        ? new Color(0.06f, 0.13f, 0.21f, 0.96f)
+                        : (i % 2 == 0
+                            ? new Color(0.032f, 0.048f, 0.082f, 0.92f)
+                            : new Color(0.040f, 0.058f, 0.095f, 0.92f)));
+
+                if (row.RowOutline != null)
+                {
+                    row.RowOutline.effectColor = data.IsMvp
+                        ? new Color(mvpGold.r, mvpGold.g, mvpGold.b, 0.65f)
+                        : (data.IsLocalPlayer
+                            ? new Color(localCyan.r, localCyan.g, localCyan.b, 0.36f)
+                            : new Color(0f, 0f, 0f, 0f));
+                }
 
                 if (row.LocalMarker != null)
                 {
-                    row.LocalMarker.gameObject.SetActive(data.IsLocalPlayer);
-                    row.LocalMarker.color = new Color(0.28f, 0.88f, 0.96f, 1f);
+                    row.LocalMarker.gameObject.SetActive(data.IsLocalPlayer || data.IsMvp);
+                    row.LocalMarker.color = data.IsMvp && !data.IsLocalPlayer ? mvpGold : localCyan;
+                }
+
+                if (row.RankText != null)
+                {
+                    row.RankText.text = $"#{i + 1}";
+                    row.RankText.color = data.IsMvp
+                        ? mvpGold
+                        : new Color(0.58f, 0.68f, 0.80f, 1f);
                 }
 
                 row.NameText.text = data.DisplayName;
-                row.NameText.color = data.IsLocalPlayer
-                    ? new Color(0.92f, 0.98f, 1f, 1f)
-                    : new Color(0.78f, 0.85f, 0.94f, 1f);
+                row.NameText.color = data.IsMvp
+                    ? new Color(1.00f, 0.95f, 0.82f, 1f)
+                    : (data.IsLocalPlayer
+                        ? new Color(0.92f, 0.98f, 1f, 1f)
+                        : new Color(0.78f, 0.85f, 0.94f, 1f));
 
                 row.RoleText.text = data.RoleLabel;
                 row.RoleText.color = data.RoleColor;
                 row.RolePillBg.color = new Color(data.RoleColor.r * 0.14f, data.RoleColor.g * 0.14f, data.RoleColor.b * 0.14f, 0.92f);
+
+                if (row.PerfText != null)
+                {
+                    row.PerfText.text = string.IsNullOrEmpty(data.PerfSummary) ? "-" : data.PerfSummary;
+                    row.PerfText.color = data.IsMvp
+                        ? new Color(0.92f, 0.90f, 0.80f, 1f)
+                        : new Color(0.68f, 0.77f, 0.88f, 1f);
+                }
+
+                if (row.AwardPillGo != null)
+                {
+                    bool hasAward = !string.IsNullOrEmpty(data.AwardLabel);
+                    row.AwardText.text = hasAward ? data.AwardLabel : string.Empty;
+                    row.AwardText.color = hasAward ? data.AwardColor : Color.clear;
+                    row.AwardPillBg.color = hasAward
+                        ? new Color(data.AwardColor.r * 0.18f, data.AwardColor.g * 0.18f, data.AwardColor.b * 0.18f, 0.95f)
+                        : new Color(0f, 0f, 0f, 0f);
+                    if (row.AwardPillOutline != null)
+                    {
+                        row.AwardPillOutline.effectColor = hasAward
+                            ? new Color(data.AwardColor.r, data.AwardColor.g, data.AwardColor.b, data.IsMvp ? 0.85f : 0.55f)
+                            : new Color(0f, 0f, 0f, 0f);
+                    }
+                }
 
                 row.StatusText.text = data.StatusLabel;
                 row.StatusText.color = data.StatusColor;
@@ -1373,6 +1524,14 @@ namespace TheLastSignal.UI
                 if (row.StatusPillOutline != null)
                 {
                     row.StatusPillOutline.effectColor = new Color(data.StatusColor.r, data.StatusColor.g, data.StatusColor.b, 0.55f);
+                }
+
+                if (row.ScoreText != null)
+                {
+                    row.ScoreText.text = $"{data.Score:N0}";
+                    row.ScoreText.color = data.IsMvp
+                        ? mvpGold
+                        : (data.IsLocalPlayer ? Color.white : new Color(0.84f, 0.90f, 0.98f, 1f));
                 }
             }
         }
@@ -1392,38 +1551,70 @@ namespace TheLastSignal.UI
                 {
                     var e = rep[i];
                     bool isLocal = e.ClientId == localCid;
-                    string localTag = isLocal ? GameLocalization.Text(" (BẠN)", " (YOU)") : string.Empty;
-                    string nameText = e.IsMonster
-                        ? $"P{e.SlotIndex + 1} • The Shade{localTag}"
-                        : (e.SlotIndex >= 0 && e.SlotIndex < 10
-                            ? $"P{e.SlotIndex + 1} • {GameLocalization.Text("Phi hành đoàn", "Crew")}{localTag}"
-                            : $"{GameLocalization.Text("Thành viên", "Crewmember")}{localTag}");
-
-                    SurvivorRole parsedRole = SurvivorRole.Engineer;
-                    if (!e.IsMonster)
-                    {
-                        Enum.TryParse(e.RoleCode, true, out parsedRole);
-                    }
-                    (string roleLabel, Color roleColor) = ResolveRosterRole(e.IsMonster, parsedRole);
-                    (string statusLabel, Color statusColor) = ResolveReplicatedStatus(e.StatusCode);
-
-                    repRows[i] = new EndMatchRosterRow
-                    {
-                        DisplayName = nameText,
-                        RoleLabel = roleLabel,
-                        RoleColor = roleColor,
-                        StatusLabel = statusLabel,
-                        StatusColor = statusColor,
-                        IsLocalPlayer = isLocal,
-                        IsMonster = e.IsMonster
-                    };
+                    repRows[i] = BuildEndMatchRowFromStats(
+                        e.SlotIndex,
+                        e.ClientId,
+                        e.RoleCode,
+                        e.StatusCode,
+                        e.IsMonster,
+                        isLocal,
+                        e.Score,
+                        e.IsMvp,
+                        e.AwardCode,
+                        e.MetricA,
+                        e.MetricB,
+                        e.MetricC,
+                        e.DownedCount,
+                        e.ActivatedReactor,
+                        e.Grade);
                 }
                 return repRows;
             }
 
+            GameManager gm = GameManager.Instance;
+            if (gm != null && gm.LatestScoredRoster != null && gm.LatestScoredRoster.Count > 0)
+            {
+                var scoredList = gm.LatestScoredRoster;
+                ulong localStatKey = PlayerController.Local != null
+                    ? GameManager.GetStatKey(PlayerController.Local)
+                    : GameManager.OfflineLocalSurvivorKey;
+                bool networkActive = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening;
+                int scoredCount = Mathf.Min(scoredList.Count, MaxEndMatchRosterRows);
+                EndMatchRosterRow[] scoredRows = new EndMatchRosterRow[scoredCount];
+
+                for (int i = 0; i < scoredCount; i++)
+                {
+                    MatchScoreCalculator.ScoredParticipant sp = scoredList[i];
+                    MatchScoreCalculator.ParticipantInput p = sp.Input;
+                    bool isLocal = networkActive
+                        ? p.ClientId == localStatKey
+                        : (!p.IsMonster && p.ClientId == GameManager.OfflineLocalSurvivorKey);
+
+                    int mA = p.IsMonster ? p.ShadeHits : p.MachinesRepaired;
+                    int mB = p.IsMonster ? p.ShadeDowns : p.TeammatesRevived;
+                    int mC = p.IsMonster ? p.ShadeEliminations : p.ControlAssists;
+                    scoredRows[i] = BuildEndMatchRowFromStats(
+                        p.SlotIndex,
+                        p.ClientId,
+                        p.RoleCode,
+                        p.StatusCode,
+                        p.IsMonster,
+                        isLocal,
+                        sp.Score,
+                        sp.IsMvp,
+                        sp.AwardCode,
+                        mA,
+                        mB,
+                        mC,
+                        p.DownedCount,
+                        p.ActivatedReactor,
+                        sp.Grade);
+                }
+                return scoredRows;
+            }
+
             var collected = new List<(int SortOrder, EndMatchRosterRow Row)>();
             var seenClients = new HashSet<ulong>();
-            GameManager gm = GameManager.Instance;
 
             var active = PlayerHealth.ActivePlayers;
             for (int i = 0; i < active.Count; i++)
@@ -1504,7 +1695,9 @@ namespace TheLastSignal.UI
                     StatusLabel = statusLabel,
                     StatusColor = statusColor,
                     IsLocalPlayer = isLocal,
-                    IsMonster = isMonster
+                    IsMonster = isMonster,
+                    PerfSummary = "-",
+                    Grade = "C"
                 }));
             }
 
@@ -1545,7 +1738,9 @@ namespace TheLastSignal.UI
                         StatusLabel = statusLabel,
                         StatusColor = statusColor,
                         IsLocalPlayer = false,
-                        IsMonster = isDiscMonster
+                        IsMonster = isDiscMonster,
+                        PerfSummary = "-",
+                        Grade = "C"
                     }));
                 }
             }
@@ -1558,6 +1753,131 @@ namespace TheLastSignal.UI
                 result[i] = collected[i].Row;
             }
             return result;
+        }
+
+        private static EndMatchRosterRow BuildEndMatchRowFromStats(
+            int slotIndex,
+            ulong clientId,
+            string roleCode,
+            string statusCode,
+            bool isMonster,
+            bool isLocal,
+            int score,
+            bool isMvp,
+            string awardCode,
+            int metricA,
+            int metricB,
+            int metricC,
+            int downedCount,
+            bool activatedReactor,
+            string grade)
+        {
+            string localTag = isLocal ? GameLocalization.Text(" (BẠN)", " (YOU)") : string.Empty;
+            string nameText;
+            if (isMonster && clientId == GameManager.OfflineShadeKey)
+            {
+                nameText = "The Shade [AI]";
+            }
+            else if (isMonster)
+            {
+                nameText = $"P{slotIndex + 1} • The Shade{localTag}";
+            }
+            else if (slotIndex >= 0 && slotIndex < 10)
+            {
+                nameText = $"P{slotIndex + 1} • {GameLocalization.Text("Phi hành đoàn", "Crew")}{localTag}";
+            }
+            else
+            {
+                nameText = $"{GameLocalization.Text("Thành viên", "Crewmember")}{localTag}";
+            }
+
+            SurvivorRole parsedRole = SurvivorRole.Engineer;
+            if (!isMonster)
+            {
+                Enum.TryParse(roleCode, true, out parsedRole);
+            }
+
+            (string roleLabel, Color roleColor) = ResolveRosterRole(isMonster, parsedRole);
+            (string statusLabel, Color statusColor) = ResolveReplicatedStatus(statusCode);
+            (string awardLabel, Color awardColor) = ResolveAwardPill(awardCode);
+            string perfSummary = FormatPerformanceSummary(isMonster, metricA, metricB, metricC, activatedReactor, downedCount);
+
+            return new EndMatchRosterRow
+            {
+                DisplayName = nameText,
+                RoleLabel = roleLabel,
+                RoleColor = roleColor,
+                StatusLabel = statusLabel,
+                StatusColor = statusColor,
+                IsLocalPlayer = isLocal,
+                IsMonster = isMonster,
+                Score = score,
+                IsMvp = isMvp,
+                AwardCode = awardCode,
+                AwardLabel = awardLabel,
+                AwardColor = awardColor,
+                PerfSummary = perfSummary,
+                Grade = string.IsNullOrEmpty(grade) ? "C" : grade
+            };
+        }
+
+        private static (string Label, Color Color) ResolveAwardPill(string awardCode)
+        {
+            switch (awardCode)
+            {
+                case MatchScoreCalculator.AwardMvp:
+                    return ("★ MVP", new Color(1.00f, 0.78f, 0.20f, 1f));
+                case MatchScoreCalculator.AwardEngineer:
+                    return (GameLocalization.Text("KỸ SƯ TRƯỞNG", "CHIEF ENG"), new Color(0.30f, 0.88f, 0.98f, 1f));
+                case MatchScoreCalculator.AwardMedic:
+                    return (GameLocalization.Text("CỨU THƯƠNG", "MEDIC"), new Color(0.32f, 0.94f, 0.64f, 1f));
+                case MatchScoreCalculator.AwardProtector:
+                    return (GameLocalization.Text("BẢO VỆ", "PROTECTOR"), new Color(0.98f, 0.72f, 0.28f, 1f));
+                case MatchScoreCalculator.AwardHunter:
+                    return (GameLocalization.Text("THỢ SĂN", "HUNTER"), new Color(0.98f, 0.34f, 0.38f, 1f));
+                default:
+                    return (string.Empty, Color.clear);
+            }
+        }
+
+        private static string FormatPerformanceSummary(
+            bool isMonster,
+            int metricA,
+            int metricB,
+            int metricC,
+            bool activatedReactor,
+            int downedCount)
+        {
+            if (isMonster)
+            {
+                string hits = $"{metricA} {GameLocalization.Text("Chém", "Hits")}";
+                string downs = $"{metricB} {GameLocalization.Text("Gục", "Downs")}";
+                if (metricC > 0)
+                {
+                    return $"{hits} • {downs} • {metricC} {GameLocalization.Text("Hạ", "Elim")}";
+                }
+                return $"{hits} • {downs}";
+            }
+
+            var parts = new List<string>(4);
+            parts.Add($"{metricA} {GameLocalization.Text("Máy", "Rep")}");
+            if (metricB > 0)
+            {
+                parts.Add($"{metricB} {GameLocalization.Text("Cứu", "Rev")}");
+            }
+            if (metricC > 0)
+            {
+                parts.Add($"{metricC} {GameLocalization.Text("Choáng", "Stun")}");
+            }
+            if (activatedReactor && parts.Count < 3)
+            {
+                parts.Add(GameLocalization.Text("Lò PƯ", "Reactor"));
+            }
+            if (parts.Count == 1 && downedCount > 0)
+            {
+                parts.Add($"{downedCount} {GameLocalization.Text("Lần gục", "Downed")}");
+            }
+            return string.Join(" • ", parts);
         }
 
         private static (string Label, Color Color) ResolveReplicatedStatus(string statusCode)
@@ -1778,7 +2098,7 @@ namespace TheLastSignal.UI
             endMatchCardRect.anchorMin = new Vector2(0.5f, 0.5f);
             endMatchCardRect.anchorMax = new Vector2(0.5f, 0.5f);
             endMatchCardRect.pivot = new Vector2(0.5f, 0.5f);
-            endMatchCardRect.sizeDelta = new Vector2(680f, 360f);
+            endMatchCardRect.sizeDelta = new Vector2(860f, 380f);
 
             endMatchCardCanvasGroup = card.GetComponent<CanvasGroup>();
             endMatchCardBg = card.GetComponent<Image>();
@@ -2095,8 +2415,8 @@ namespace TheLastSignal.UI
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = false;
 
-            endMatchTelemetryCards = new EndMatchTelemetryWidgets[3];
-            for (int i = 0; i < 3; i++)
+            endMatchTelemetryCards = new EndMatchTelemetryWidgets[4];
+            for (int i = 0; i < 4; i++)
             {
                 GameObject tile = new GameObject($"StatTile_{i}", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(LayoutElement));
                 tile.transform.SetParent(endMatchTelemetrySection.transform, false);
@@ -2201,26 +2521,53 @@ namespace TheLastSignal.UI
             endMatchRosterHeaderText.alignment = TextAlignmentOptions.MidlineLeft;
             endMatchRosterHeaderText.raycastTarget = false;
 
+            // Column headers strip for aligned leaderboard columns
+            GameObject colHdrGo = new GameObject("RosterColumns", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            colHdrGo.transform.SetParent(endMatchRosterSection.transform, false);
+            colHdrGo.GetComponent<LayoutElement>().preferredHeight = 20f;
+            Image colHdrBg = colHdrGo.GetComponent<Image>();
+            colHdrBg.color = new Color(0.025f, 0.042f, 0.075f, 0.85f);
+            colHdrBg.raycastTarget = false;
+            HorizontalLayoutGroup cHlg = colHdrGo.GetComponent<HorizontalLayoutGroup>();
+            cHlg.padding = new RectOffset(12, 12, 2, 2);
+            cHlg.spacing = 8f;
+            cHlg.childAlignment = TextAnchor.MiddleLeft;
+            cHlg.childControlWidth = true;
+            cHlg.childControlHeight = true;
+            cHlg.childForceExpandWidth = false;
+            cHlg.childForceExpandHeight = false;
+
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, "#", 28f, false, TextAlignmentOptions.Center);
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, GameLocalization.Text("PHI HÀNH ĐOÀN", "PLAYER"), 140f, true, TextAlignmentOptions.MidlineLeft);
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, GameLocalization.Text("VAI TRÒ", "ROLE"), 106f, false, TextAlignmentOptions.Center);
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, GameLocalization.Text("ĐÓNG GÓP", "CONTRIBUTION"), 166f, false, TextAlignmentOptions.MidlineLeft);
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, GameLocalization.Text("DANH HIỆU", "AWARD"), 98f, false, TextAlignmentOptions.Center);
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, GameLocalization.Text("TRẠNG THÁI", "STATUS"), 108f, false, TextAlignmentOptions.Center);
+            CreateLeaderboardHeaderLabel(colHdrGo.transform, GameLocalization.Text("ĐIỂM", "SCORE"), 70f, false, TextAlignmentOptions.MidlineRight);
+
             endMatchRosterRows = new EndMatchRowWidgets[MaxEndMatchRosterRows];
             for (int i = 0; i < MaxEndMatchRosterRows; i++)
             {
                 GameObject rowGo = new GameObject($"RosterRow_{i}", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
                 rowGo.transform.SetParent(endMatchRosterSection.transform, false);
-                rowGo.GetComponent<LayoutElement>().preferredHeight = 32f;
+                rowGo.GetComponent<LayoutElement>().preferredHeight = 36f;
 
                 Image rowBg = rowGo.GetComponent<Image>();
                 rowBg.raycastTarget = false;
+                Outline rowOutline = rowGo.AddComponent<Outline>();
+                rowOutline.effectColor = new Color(0f, 0f, 0f, 0f);
+                rowOutline.effectDistance = new Vector2(1f, -1f);
 
                 HorizontalLayoutGroup rHlg = rowGo.GetComponent<HorizontalLayoutGroup>();
-                rHlg.padding = new RectOffset(14, 10, 4, 4);
-                rHlg.spacing = 10f;
+                rHlg.padding = new RectOffset(12, 12, 4, 4);
+                rHlg.spacing = 8f;
                 rHlg.childAlignment = TextAnchor.MiddleLeft;
                 rHlg.childControlWidth = true;
                 rHlg.childControlHeight = true;
                 rHlg.childForceExpandWidth = false;
                 rHlg.childForceExpandHeight = false;
 
-                // Local player left bar (ignore layout)
+                // Local / MVP left accent bar (ignore layout)
                 GameObject markerGo = new GameObject("LocalMarker", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 markerGo.transform.SetParent(rowGo.transform, false);
                 markerGo.GetComponent<LayoutElement>().ignoreLayout = true;
@@ -2232,13 +2579,29 @@ namespace TheLastSignal.UI
                 Image mImg = markerGo.GetComponent<Image>();
                 mImg.raycastTarget = false;
 
+                // Rank (#1..#4)
+                GameObject rankGo = new GameObject("Rank", typeof(RectTransform), typeof(LayoutElement));
+                rankGo.transform.SetParent(rowGo.transform, false);
+                rankGo.GetComponent<LayoutElement>().preferredWidth = 28f;
+                TextMeshProUGUI rankTmp = rankGo.AddComponent<TextMeshProUGUI>();
+                TMP_FontAsset rankMono = VietnameseUiFontUtility.GetMonoFont();
+                if (rankMono != null) rankTmp.font = rankMono;
+                else if (runtimeEndUiFont != null) rankTmp.font = runtimeEndUiFont;
+                rankTmp.fontSize = 12.5f;
+                rankTmp.fontStyle = FontStyles.Bold;
+                rankTmp.alignment = TextAlignmentOptions.Center;
+                rankTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                rankTmp.raycastTarget = false;
+
                 // Player name
                 GameObject nameGo = new GameObject("Name", typeof(RectTransform), typeof(LayoutElement));
                 nameGo.transform.SetParent(rowGo.transform, false);
-                nameGo.GetComponent<LayoutElement>().flexibleWidth = 1f;
+                LayoutElement nameLe = nameGo.GetComponent<LayoutElement>();
+                nameLe.minWidth = 140f;
+                nameLe.flexibleWidth = 1f;
                 TextMeshProUGUI nameTmp = nameGo.AddComponent<TextMeshProUGUI>();
                 if (runtimeEndUiFont != null) nameTmp.font = runtimeEndUiFont;
-                nameTmp.fontSize = 13.5f;
+                nameTmp.fontSize = 13f;
                 nameTmp.fontStyle = FontStyles.Bold;
                 nameTmp.alignment = TextAlignmentOptions.MidlineLeft;
                 nameTmp.textWrappingMode = TextWrappingModes.NoWrap;
@@ -2249,7 +2612,7 @@ namespace TheLastSignal.UI
                 GameObject roleGo = new GameObject("RolePill", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 roleGo.transform.SetParent(rowGo.transform, false);
                 LayoutElement roleLe = roleGo.GetComponent<LayoutElement>();
-                roleLe.preferredWidth = 142f;
+                roleLe.preferredWidth = 106f;
                 roleLe.preferredHeight = 22f;
                 Image roleBg = roleGo.GetComponent<Image>();
                 roleBg.raycastTarget = false;
@@ -2263,20 +2626,64 @@ namespace TheLastSignal.UI
                 rTxtRt.offsetMax = new Vector2(-4f, 0f);
                 TextMeshProUGUI roleTmp = roleTxtGo.AddComponent<TextMeshProUGUI>();
                 if (runtimeEndUiFont != null) roleTmp.font = runtimeEndUiFont;
-                roleTmp.fontSize = 11f;
+                roleTmp.fontSize = 10.5f;
                 roleTmp.enableAutoSizing = true;
-                roleTmp.fontSizeMin = 9.5f;
-                roleTmp.fontSizeMax = 11f;
+                roleTmp.fontSizeMin = 9f;
+                roleTmp.fontSizeMax = 10.5f;
                 roleTmp.fontStyle = FontStyles.Bold;
                 roleTmp.alignment = TextAlignmentOptions.Center;
                 roleTmp.textWrappingMode = TextWrappingModes.NoWrap;
                 roleTmp.raycastTarget = false;
 
+                // Contribution metrics
+                GameObject perfGo = new GameObject("Performance", typeof(RectTransform), typeof(LayoutElement));
+                perfGo.transform.SetParent(rowGo.transform, false);
+                perfGo.GetComponent<LayoutElement>().preferredWidth = 166f;
+                TextMeshProUGUI perfTmp = perfGo.AddComponent<TextMeshProUGUI>();
+                if (runtimeEndUiFont != null) perfTmp.font = runtimeEndUiFont;
+                perfTmp.fontSize = 11.5f;
+                perfTmp.enableAutoSizing = true;
+                perfTmp.fontSizeMin = 9.5f;
+                perfTmp.fontSizeMax = 11.5f;
+                perfTmp.alignment = TextAlignmentOptions.MidlineLeft;
+                perfTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                perfTmp.overflowMode = TextOverflowModes.Ellipsis;
+                perfTmp.raycastTarget = false;
+
+                // MVP / Specialty Award pill
+                GameObject awardGo = new GameObject("AwardPill", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                awardGo.transform.SetParent(rowGo.transform, false);
+                LayoutElement awardLe = awardGo.GetComponent<LayoutElement>();
+                awardLe.preferredWidth = 98f;
+                awardLe.preferredHeight = 22f;
+                Image awardBg = awardGo.GetComponent<Image>();
+                awardBg.raycastTarget = false;
+                Outline awardOutline = awardGo.AddComponent<Outline>();
+                awardOutline.effectDistance = new Vector2(1f, -1f);
+
+                GameObject awTxtGo = new GameObject("Text", typeof(RectTransform));
+                awTxtGo.transform.SetParent(awardGo.transform, false);
+                RectTransform awTxtRt = awTxtGo.GetComponent<RectTransform>();
+                awTxtRt.anchorMin = Vector2.zero;
+                awTxtRt.anchorMax = Vector2.one;
+                awTxtRt.offsetMin = new Vector2(4f, 0f);
+                awTxtRt.offsetMax = new Vector2(-4f, 0f);
+                TextMeshProUGUI awardTmp = awTxtGo.AddComponent<TextMeshProUGUI>();
+                if (runtimeEndUiFont != null) awardTmp.font = runtimeEndUiFont;
+                awardTmp.fontSize = 10.5f;
+                awardTmp.enableAutoSizing = true;
+                awardTmp.fontSizeMin = 8.5f;
+                awardTmp.fontSizeMax = 10.5f;
+                awardTmp.fontStyle = FontStyles.Bold;
+                awardTmp.alignment = TextAlignmentOptions.Center;
+                awardTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                awardTmp.raycastTarget = false;
+
                 // Status pill
                 GameObject statusGo = new GameObject("StatusPill", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 statusGo.transform.SetParent(rowGo.transform, false);
                 LayoutElement stLe = statusGo.GetComponent<LayoutElement>();
-                stLe.preferredWidth = 116f;
+                stLe.preferredWidth = 108f;
                 stLe.preferredHeight = 22f;
                 Image statusBg = statusGo.GetComponent<Image>();
                 statusBg.raycastTarget = false;
@@ -2292,30 +2699,87 @@ namespace TheLastSignal.UI
                 stTxtRt.offsetMax = new Vector2(-4f, 0f);
                 TextMeshProUGUI stTmp = stTxtGo.AddComponent<TextMeshProUGUI>();
                 if (runtimeEndUiFont != null) stTmp.font = runtimeEndUiFont;
-                stTmp.fontSize = 11f;
+                stTmp.fontSize = 10.5f;
                 stTmp.enableAutoSizing = true;
-                stTmp.fontSizeMin = 9.5f;
-                stTmp.fontSizeMax = 11f;
+                stTmp.fontSizeMin = 9f;
+                stTmp.fontSizeMax = 10.5f;
                 stTmp.fontStyle = FontStyles.Bold;
                 stTmp.alignment = TextAlignmentOptions.Center;
                 stTmp.textWrappingMode = TextWrappingModes.NoWrap;
                 stTmp.raycastTarget = false;
 
+                // Right-aligned score
+                GameObject scoreGo = new GameObject("Score", typeof(RectTransform), typeof(LayoutElement));
+                scoreGo.transform.SetParent(rowGo.transform, false);
+                scoreGo.GetComponent<LayoutElement>().preferredWidth = 70f;
+                TextMeshProUGUI scoreTmp = scoreGo.AddComponent<TextMeshProUGUI>();
+                TMP_FontAsset scoreDisp = VietnameseUiFontUtility.GetDisplayFont();
+                if (scoreDisp != null) scoreTmp.font = scoreDisp;
+                else if (runtimeEndUiFont != null) scoreTmp.font = runtimeEndUiFont;
+                scoreTmp.fontSize = 14f;
+                scoreTmp.enableAutoSizing = true;
+                scoreTmp.fontSizeMin = 11f;
+                scoreTmp.fontSizeMax = 14f;
+                scoreTmp.fontStyle = FontStyles.Bold;
+                scoreTmp.alignment = TextAlignmentOptions.MidlineRight;
+                scoreTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                scoreTmp.raycastTarget = false;
+
                 endMatchRosterRows[i] = new EndMatchRowWidgets
                 {
                     Root = rowGo,
                     RowBackground = rowBg,
+                    RowOutline = rowOutline,
                     LocalMarker = mImg,
+                    RankText = rankTmp,
                     NameText = nameTmp,
                     RolePillBg = roleBg,
                     RoleText = roleTmp,
+                    PerfText = perfTmp,
+                    AwardPillGo = awardGo,
+                    AwardPillBg = awardBg,
+                    AwardPillOutline = awardOutline,
+                    AwardText = awardTmp,
                     StatusPillBg = statusBg,
                     StatusPillOutline = statusOutline,
-                    StatusText = stTmp
+                    StatusText = stTmp,
+                    ScoreText = scoreTmp
                 };
             }
 
             endMatchRosterSection.SetActive(false);
+        }
+
+        private void CreateLeaderboardHeaderLabel(
+            Transform parent,
+            string title,
+            float width,
+            bool flexible,
+            TextAlignmentOptions alignment)
+        {
+            GameObject lblGo = new GameObject("Col_" + title, typeof(RectTransform), typeof(LayoutElement));
+            lblGo.transform.SetParent(parent, false);
+            LayoutElement le = lblGo.GetComponent<LayoutElement>();
+            if (flexible)
+            {
+                le.minWidth = width;
+                le.flexibleWidth = 1f;
+            }
+            else
+            {
+                le.preferredWidth = width;
+            }
+            TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset colMono = VietnameseUiFontUtility.GetMonoFont();
+            if (colMono != null) tmp.font = colMono;
+            else if (runtimeEndUiFont != null) tmp.font = runtimeEndUiFont;
+            tmp.text = title;
+            tmp.fontSize = 9.5f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = new Color(0.52f, 0.65f, 0.80f, 0.92f);
+            tmp.alignment = alignment;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.raycastTarget = false;
         }
 
         private Button CreateModalButton(
@@ -2464,6 +2928,7 @@ namespace TheLastSignal.UI
             if (objectiveTimerLabel == null) return;
 
             bool isEvacuating = GameManager.Instance != null && GameManager.Instance.IsEvacuating;
+            LatestEvacuationRemainingSeconds = isEvacuating ? Mathf.Max(0f, remainingSeconds) : 0f;
             if (!isEvacuating || remainingSeconds <= 0f)
             {
                 if (objectiveTimerLabel.gameObject.activeSelf)
@@ -2487,6 +2952,56 @@ namespace TheLastSignal.UI
                 $"<color={colorHex}>THOÁT HIỂM TRƯỚC KHI NỔ: {minutes:00}:{seconds:00}.{tenths}</color>",
                 $"<color={colorHex}>EVACUATE BEFORE MELTDOWN: {minutes:00}:{seconds:00}.{tenths}</color>");
             GameAudioDirector.PlayEvacTimerFeedback(Mathf.CeilToInt(remainingSeconds));
+        }
+
+        private void HandleSurvivalNotification(int eventKind, float valueSeconds)
+        {
+            if (IsEndMatchVisible || RoomLobbyUI.IsLobbyVisible) return;
+
+            switch (eventKind)
+            {
+                case GameManager.SurvivalEventRepairBonus:
+                {
+                    int bonus = Mathf.Max(1, Mathf.RoundToInt(valueSeconds));
+                    GameAudioDirector.PlaySurvivalTimeBonusCue();
+                    ShowToastInternal(
+                        GameLocalization.Text(
+                            $"+{bonus}s DƯỠNG KHÍ ĐƯỢC BỔ SUNG SAU KHI SỬA TRẠM",
+                            $"+{bonus}s LIFE SUPPORT RESTORED FROM STATION REPAIR"),
+                        new Color(0.18f, 0.90f, 0.62f, 1f),
+                        3.0f);
+                    break;
+                }
+                case GameManager.SurvivalEventPowerFluctuation:
+                    GameAudioDirector.PlaySurvivalEscalationCue(1);
+                    ShowToastInternal(
+                        GameLocalization.Text(
+                            "CẢNH BÁO: NGUỒN ĐIỆN TRẠM BẮT ĐẦU CHẬP CHỜN!",
+                            "WARNING: STATION POWER FLUCTUATING!"),
+                        new Color(0.98f, 0.72f, 0.14f, 1f),
+                        3.8f);
+                    break;
+                case GameManager.SurvivalEventCriticalPower:
+                    GameAudioDirector.PlaySurvivalEscalationCue(2);
+                    CameraFollow.Shake(0.32f, 0.16f);
+                    ShowToastInternal(
+                        GameLocalization.Text(
+                            "KHẨN CẤP (02:00): DƯỠNG KHÍ CẠN DẦN — THE SHADE TĂNG TỐC!",
+                            "CRITICAL (02:00): LIFE SUPPORT FAILING — THE SHADE FRENZY!"),
+                        new Color(1.00f, 0.42f, 0.14f, 1f),
+                        4.5f);
+                    break;
+                case GameManager.SurvivalEventFinalMinute:
+                    GameAudioDirector.PlaySurvivalEscalationCue(3);
+                    CameraFollow.Shake(0.45f, 0.22f);
+                    ShowToastInternal(
+                        GameLocalization.Text(
+                            "60 GIÂY CUỐI: TRẠM SẮP SỤP ĐỔ — KÍCH HOẠT LÒ PHẢN ỨNG NGAY!",
+                            "FINAL 60 SECONDS: STATION COLLAPSE IMMINENT!"),
+                        new Color(1.00f, 0.20f, 0.24f, 1f),
+                        4.8f);
+                    break;
+            }
         }
 
         public static void ShowToast(string message, Color accentColor, float duration = 3.2f)

@@ -32,13 +32,20 @@ namespace TheLastSignal.UI
         private Image cooldownBarTrack;
         private Image cooldownBarFill;
 
-        // Top-Center Shared Repair Progress Panel
+        // Top-Center Shared Repair Progress & Match Survival Clock Panel
         private GameObject repairProgressPanel;
         private RectTransform repairPanelRect;
         private Image repairAccentLine;
+        private Image matchClockDivider;
+        private Image matchClockBg;
+        private TextMeshProUGUI matchClockLabelText;
+        private TextMeshProUGUI matchClockValueText;
         private TextMeshProUGUI repairCounterText;
         private TextMeshProUGUI repairTargetsListText;
         private Image repairProgressFill;
+        private string lastClockDisplay;
+        private string lastClockLabel;
+        private Color lastClockColor;
 
         // Screen-edge Repair Waypoint Icons
         private class WaypointMarker
@@ -182,6 +189,7 @@ namespace TheLastSignal.UI
                         repairPanelRect.anchoredPosition = new Vector2(0f, isMonster ? -68f : -18f);
                     }
                     RefreshRepairProgressDisplay(isMonster);
+                    RefreshMatchClockDisplay();
                 }
             }
 
@@ -275,7 +283,10 @@ namespace TheLastSignal.UI
 
             if (repairAccentLine != null)
             {
-                repairAccentLine.color = exitsUnlocked ? ColorGreen : (allRepairsComplete ? ColorAmber : ColorCyan);
+                int tier = GameManager.Instance != null ? GameManager.Instance.SurvivalEscalationTier : 0;
+                repairAccentLine.color = exitsUnlocked
+                    ? ColorDanger
+                    : (tier >= 2 ? ColorDanger : (allRepairsComplete || tier == 1 ? ColorAmber : ColorCyan));
             }
 
             if (repairCounterText != null)
@@ -999,7 +1010,7 @@ namespace TheLastSignal.UI
             repairPanelRect.anchorMax = new Vector2(0.5f, 1f);
             repairPanelRect.pivot = new Vector2(0.5f, 1f);
             repairPanelRect.anchoredPosition = new Vector2(0f, -18f);
-            repairPanelRect.sizeDelta = new Vector2(740f, 74f);
+            repairPanelRect.sizeDelta = new Vector2(792f, 82f);
 
             repairProgressPanel.AddComponent<Image>().raycastTarget = false;
             SciFiUiTheme.ApplyChamferedCard(repairProgressPanel, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 0f);
@@ -1018,41 +1029,41 @@ namespace TheLastSignal.UI
             acRt.offsetMin = new Vector2(8f, -2.5f);
             acRt.offsetMax = new Vector2(-4f, 0f);
 
-            // Counter Label
+            // Counter Label (Left Column)
             GameObject textObj = new GameObject("Repair_Counter_Text");
             textObj.transform.SetParent(repairProgressPanel.transform, false);
             repairCounterText = textObj.AddComponent<TextMeshProUGUI>();
             if (monoFont != null) repairCounterText.font = monoFont;
             repairCounterText.fontSize = 13.5f;
-            repairCounterText.alignment = TextAlignmentOptions.Center;
+            repairCounterText.alignment = TextAlignmentOptions.MidlineLeft;
             repairCounterText.raycastTarget = false;
             repairCounterText.text = GameLocalization.Text("<b>ĐÃ SỬA CHỮA: 0 / 6</b>", "<b>MACHINES REPAIRED: 0 / 6</b>");
             RectTransform txtRt = textObj.GetComponent<RectTransform>();
             txtRt.anchorMin = new Vector2(0f, 1f);
             txtRt.anchorMax = new Vector2(1f, 1f);
             txtRt.pivot = new Vector2(0.5f, 1f);
-            txtRt.anchoredPosition = new Vector2(0f, -6f);
-            txtRt.sizeDelta = new Vector2(-24f, 20f);
+            txtRt.offsetMin = new Vector2(16f, -28f);
+            txtRt.offsetMax = new Vector2(-216f, -6f);
 
-            // Active Targets List
+            // Active Targets List (Left Column)
             GameObject targetsObj = new GameObject("Repair_Targets_Text");
             targetsObj.transform.SetParent(repairProgressPanel.transform, false);
             repairTargetsListText = targetsObj.AddComponent<TextMeshProUGUI>();
-            repairTargetsListText.fontSize = 12.5f;
+            repairTargetsListText.fontSize = 12.2f;
             repairTargetsListText.enableAutoSizing = true;
-            repairTargetsListText.fontSizeMin = 11.5f;
-            repairTargetsListText.fontSizeMax = 12.5f;
-            repairTargetsListText.alignment = TextAlignmentOptions.Center;
+            repairTargetsListText.fontSizeMin = 10.8f;
+            repairTargetsListText.fontSizeMax = 12.2f;
+            repairTargetsListText.alignment = TextAlignmentOptions.MidlineLeft;
             repairTargetsListText.raycastTarget = false;
             repairTargetsListText.text = string.Empty;
             RectTransform tgRt = targetsObj.GetComponent<RectTransform>();
             tgRt.anchorMin = new Vector2(0f, 1f);
             tgRt.anchorMax = new Vector2(1f, 1f);
             tgRt.pivot = new Vector2(0.5f, 1f);
-            tgRt.anchoredPosition = new Vector2(0f, -27f);
-            tgRt.sizeDelta = new Vector2(-28f, 24f);
+            tgRt.offsetMin = new Vector2(16f, -58f);
+            tgRt.offsetMax = new Vector2(-216f, -29f);
 
-            // Progress Bar Track
+            // Progress Bar Track (Left Column Bottom)
             GameObject trackObj = new GameObject("Repair_Bar_Track");
             trackObj.transform.SetParent(repairProgressPanel.transform, false);
             trackObj.AddComponent<Image>().raycastTarget = false;
@@ -1061,8 +1072,8 @@ namespace TheLastSignal.UI
             trRt.anchorMin = new Vector2(0f, 0f);
             trRt.anchorMax = new Vector2(1f, 0f);
             trRt.pivot = new Vector2(0.5f, 0f);
-            trRt.anchoredPosition = new Vector2(0f, 7f);
-            trRt.sizeDelta = new Vector2(-24f, 6f);
+            trRt.offsetMin = new Vector2(16f, 8f);
+            trRt.offsetMax = new Vector2(-216f, 15f);
 
             // Progress Bar Fill
             GameObject fillObj = new GameObject("Repair_Bar_Fill");
@@ -1080,7 +1091,161 @@ namespace TheLastSignal.UI
             flRt.anchorMax = Vector2.one;
             flRt.sizeDelta = Vector2.zero;
 
+            // Vertical Divider before Clock
+            GameObject divObj = new GameObject("Clock_Divider", typeof(RectTransform), typeof(Image));
+            divObj.transform.SetParent(repairProgressPanel.transform, false);
+            matchClockDivider = divObj.GetComponent<Image>();
+            matchClockDivider.color = new Color(0.22f, 0.74f, 0.97f, 0.35f);
+            matchClockDivider.raycastTarget = false;
+            RectTransform divRt = divObj.GetComponent<RectTransform>();
+            divRt.anchorMin = new Vector2(1f, 0f);
+            divRt.anchorMax = new Vector2(1f, 1f);
+            divRt.pivot = new Vector2(1f, 0.5f);
+            divRt.offsetMin = new Vector2(-204f, 9f);
+            divRt.offsetMax = new Vector2(-202.5f, -9f);
+
+            // Right Survival Clock Pill
+            GameObject clockBox = new GameObject("Match_Clock_Box", typeof(RectTransform), typeof(Image));
+            clockBox.transform.SetParent(repairProgressPanel.transform, false);
+            matchClockBg = clockBox.GetComponent<Image>();
+            matchClockBg.color = new Color(0.03f, 0.08f, 0.14f, 0.75f);
+            matchClockBg.raycastTarget = false;
+            RectTransform cbRt = clockBox.GetComponent<RectTransform>();
+            cbRt.anchorMin = new Vector2(1f, 0f);
+            cbRt.anchorMax = new Vector2(1f, 1f);
+            cbRt.pivot = new Vector2(1f, 0.5f);
+            cbRt.offsetMin = new Vector2(-196f, 7f);
+            cbRt.offsetMax = new Vector2(-8f, -7f);
+
+            GameObject clockLblObj = new GameObject("Match_Clock_Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            clockLblObj.transform.SetParent(clockBox.transform, false);
+            matchClockLabelText = clockLblObj.GetComponent<TextMeshProUGUI>();
+            if (monoFont != null) matchClockLabelText.font = monoFont;
+            matchClockLabelText.fontSize = 10.5f;
+            matchClockLabelText.fontStyle = FontStyles.Bold;
+            matchClockLabelText.alignment = TextAlignmentOptions.Center;
+            matchClockLabelText.color = ColorCyan;
+            matchClockLabelText.raycastTarget = false;
+            RectTransform clRt = clockLblObj.GetComponent<RectTransform>();
+            clRt.anchorMin = new Vector2(0f, 1f);
+            clRt.anchorMax = new Vector2(1f, 1f);
+            clRt.pivot = new Vector2(0.5f, 1f);
+            clRt.offsetMin = new Vector2(4f, -22f);
+            clRt.offsetMax = new Vector2(-4f, -3f);
+
+            GameObject clockValObj = new GameObject("Match_Clock_Value", typeof(RectTransform), typeof(TextMeshProUGUI));
+            clockValObj.transform.SetParent(clockBox.transform, false);
+            matchClockValueText = clockValObj.GetComponent<TextMeshProUGUI>();
+            if (monoFont != null) matchClockValueText.font = monoFont;
+            matchClockValueText.fontSize = 26f;
+            matchClockValueText.fontStyle = FontStyles.Bold;
+            matchClockValueText.alignment = TextAlignmentOptions.Center;
+            matchClockValueText.color = Color.white;
+            matchClockValueText.raycastTarget = false;
+            RectTransform cvRt = clockValObj.GetComponent<RectTransform>();
+            cvRt.anchorMin = new Vector2(0f, 0f);
+            cvRt.anchorMax = new Vector2(1f, 1f);
+            cvRt.offsetMin = new Vector2(4f, 4f);
+            cvRt.offsetMax = new Vector2(-4f, -20f);
+
             repairProgressPanel.SetActive(false);
+        }
+
+        private void RefreshMatchClockDisplay()
+        {
+            if (matchClockLabelText == null || matchClockValueText == null || GameManager.Instance == null)
+            {
+                return;
+            }
+
+            GameManager gm = GameManager.Instance;
+            bool isEvac = gm.IsEvacuating;
+            float remaining = isEvac
+                ? HUDManager.LatestEvacuationRemainingSeconds
+                : gm.MatchRemainingSeconds;
+            remaining = Mathf.Max(0f, remaining);
+
+            int tier = isEvac ? 3 : gm.SurvivalEscalationTier;
+            bool criticalFlash = isEvac || tier >= 2;
+            float pulse = criticalFlash ? (0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * (tier >= 3 ? 9f : 5.5f))) : 1f;
+
+            string lblText;
+            Color accentCol;
+            if (isEvac)
+            {
+                lblText = GameLocalization.Text("THOÁT HIỂM KHẨN", "EVACUATE NOW");
+                accentCol = new Color(1.0f, 0.24f, 0.28f, 1f);
+            }
+            else if (tier >= 3)
+            {
+                lblText = GameLocalization.Text("SẮP SỤP ĐỔ", "COLLAPSE IMMINENT");
+                accentCol = new Color(1.0f, 0.22f, 0.24f, 1f);
+            }
+            else if (tier == 2)
+            {
+                lblText = GameLocalization.Text("NGUY KỊCH • CUỒNG NỘ", "CRITICAL • FRENZY");
+                accentCol = new Color(0.98f, 0.45f, 0.14f, 1f);
+            }
+            else if (tier == 1)
+            {
+                lblText = GameLocalization.Text("ĐIỆN CHẬP CHỜN", "POWER UNSTABLE");
+                accentCol = ColorAmber;
+            }
+            else
+            {
+                lblText = GameLocalization.Text("DƯỠNG KHÍ TRẠM", "LIFE SUPPORT");
+                accentCol = ColorCyan;
+            }
+
+            int mins = Mathf.FloorToInt(remaining / 60f);
+            int secs = Mathf.FloorToInt(remaining % 60f);
+            bool showTenths = isEvac || remaining <= 60f;
+            int tenths = showTenths ? Mathf.FloorToInt((remaining * 10f) % 10f) : 0;
+            string clockStr = showTenths
+                ? $"{mins:00}:{secs:00}.{tenths}"
+                : $"{mins:00}:{secs:00}";
+
+            if (!string.Equals(lastClockLabel, lblText, StringComparison.Ordinal))
+            {
+                lastClockLabel = lblText;
+                matchClockLabelText.text = lblText;
+            }
+
+            matchClockLabelText.color = accentCol;
+            if (!string.Equals(lastClockDisplay, clockStr, StringComparison.Ordinal))
+            {
+                lastClockDisplay = clockStr;
+                matchClockValueText.text = clockStr;
+            }
+
+            Color valCol = isEvac || tier >= 3
+                ? new Color(1f, 0.28f, 0.30f, pulse)
+                : (tier == 2 ? new Color(1f, 0.56f, 0.20f, pulse) : (tier == 1 ? new Color(0.99f, 0.80f, 0.32f, 1f) : Color.white));
+            if (valCol != lastClockColor)
+            {
+                lastClockColor = valCol;
+                matchClockValueText.color = valCol;
+            }
+
+            if (matchClockBg != null)
+            {
+                matchClockBg.color = criticalFlash
+                    ? new Color(0.18f, 0.03f, 0.05f, 0.78f + 0.14f * (pulse - 0.65f))
+                    : new Color(0.03f, 0.08f, 0.14f, 0.78f);
+            }
+            if (matchClockDivider != null)
+            {
+                matchClockDivider.color = new Color(accentCol.r, accentCol.g, accentCol.b, 0.45f);
+            }
+            if (repairAccentLine != null)
+            {
+                repairAccentLine.color = accentCol;
+            }
+
+            if (!isEvac && gm.CurrentState == GameSessionState.Gameplay && remaining > 0f && remaining <= 10.2f)
+            {
+                TheLastSignal.Core.Audio.GameAudioDirector.PlaySurvivalFinalSecondsTick(Mathf.CeilToInt(remaining));
+            }
         }
 
         private void BuildRolePanel()

@@ -41626,7 +41626,7 @@ Camera:
   far clip plane: 1000
   field of view: 34
   orthographic: 1
-  orthographic size: 3
+  orthographic size: 3.3
   m_Depth: -1
   m_CullingMask:
     serializedVersion: 2
@@ -41670,7 +41670,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TheLastSignal.Entities.Camera.CameraFollow
   smoothTime: 0.12
-  defaultOrthoSize: 5
+  defaultOrthoSize: 3.3
   zoomSmoothTime: 0.35
   offsetSmoothTime: 0.25
   autoIncludeAllTilemaps: 1

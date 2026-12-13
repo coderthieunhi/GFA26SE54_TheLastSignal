@@ -145,11 +145,14 @@ namespace TheLastSignal.Entities.Player
         private float sprintNoiseTimer = 0f;
         private float footstepTimer = 0.2f;
         private float lastPingServerTime = -10f;
+        private readonly TheLastSignal.Core.Bootstrap.ServerRpcRateLimiter sprintNoiseRateLimiter =
+            new TheLastSignal.Core.Bootstrap.ServerRpcRateLimiter(0.30f);
         private const float SprintSpeedMultiplier = 1.24f;
         private const float SprintNoiseInterval = 0.65f;
         private const float SprintNoiseRadius = 6.5f;
 
         private bool isMovementLocked = false;
+        private bool hasReceivedReconnectRestore = false;
         private Vector2 knockbackVelocity;
         private Coroutine staggerCoroutine;
         private float preStaggerSpeedMultiplier = 1.0f;
@@ -291,7 +294,16 @@ namespace TheLastSignal.Entities.Player
                 var cfg = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
                 if (cfg != null)
                 {
-                    return IsMonster ? cfg.shadePvpBaseSpeed : cfg.survivorMoveSpeed;
+                    if (IsMonster)
+                    {
+                        float shadeSpeed = cfg.shadePvpBaseSpeed;
+                        if (GameManager.Instance != null && GameManager.Instance.IsShadeFrenzyActive)
+                        {
+                            shadeSpeed *= 1.12f;
+                        }
+                        return shadeSpeed;
+                    }
+                    return cfg.survivorMoveSpeed;
                 }
                 return moveSpeed;
             }
@@ -537,13 +549,74 @@ namespace TheLastSignal.Entities.Player
 
             netEquippedSkinCode.OnValueChanged += HandleNetEquippedSkinChanged;
 
-            // Local owner: place body on own spawn slot and enable controls
+            // Local owner: place body on own spawn slot and enable controls (unless restored mid-match from reconnect)
             Local = this;
-            ResetState(ResolveNetworkSpawnPosition(slotIndex));
+            if (!hasReceivedReconnectRestore)
+            {
+                ResetState(ResolveNetworkSpawnPosition(slotIndex));
+                SetControlEnabled(true);
+            }
             SyncLocalEquippedSkin();
-            SetControlEnabled(true);
             TheLastSignal.UI.ShadeHUDOverlay.GetOrCreate();
             TheLastSignal.UI.SurvivorRoleHUD.GetOrCreate();
+        }
+
+        public void ServerRestoreReconnectedState(
+            Vector2 savedPos,
+            float savedHealth,
+            PlayerLifeState savedLifeState,
+            float savedBleedout,
+            float savedSanity,
+            bool flashlightOn)
+        {
+            if (!IsServer) return;
+
+            if (TryGetComponent(out PlayerHealth ph))
+            {
+                ph.ServerRestoreSnapshot(savedHealth, savedLifeState, savedBleedout);
+            }
+            if (!IsMonster && TryGetComponent(out PlayerSanityState ps))
+            {
+                ps.ServerRestoreSanity(savedSanity);
+            }
+            if (TryGetComponent(out PlayerFlashlight fl))
+            {
+                fl.ServerForceSetEnabled(flashlightOn);
+            }
+
+            var sendParams = new ClientRpcParams
+            {
+                Send = new ClientRpcSendParams { TargetClientIds = new[] { OwnerClientId } }
+            };
+            ApplyReconnectRestoreClientRpc(savedPos, savedLifeState, sendParams);
+        }
+
+        [ClientRpc]
+        private void ApplyReconnectRestoreClientRpc(Vector2 savedPos, PlayerLifeState restoredLifeState, ClientRpcParams clientRpcParams = default)
+        {
+            if (!IsOwner) return;
+            hasReceivedReconnectRestore = true;
+
+            if (rb == null)
+            {
+                rb = GetComponent<Rigidbody2D>();
+            }
+            if (rb != null)
+            {
+                rb.linearVelocity = Vector2.zero;
+                rb.angularVelocity = 0f;
+                rb.position = savedPos;
+            }
+            transform.position = new Vector3(savedPos.x, savedPos.y, transform.position.z);
+            lastRemotePosition = transform.position;
+            lockedAnchorPosition = savedPos;
+
+            HandlePlayerLifeStateChanged(restoredLifeState);
+            bool canControl = (restoredLifeState == PlayerLifeState.Alive || restoredLifeState == PlayerLifeState.Downed)
+                && !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible
+                && !TheLastSignal.UI.PauseMenuUI.IsPaused
+                && !TheLastSignal.UI.HUDManager.IsEndMatchVisible;
+            SetControlEnabled(canControl);
         }
 
         private void HandleNetSlotIndexChanged(int previousSlot, int newSlot)
@@ -565,6 +638,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public override void OnNetworkDespawn()
         {
+            hasReceivedReconnectRestore = false;
             netSlotIndex.OnValueChanged -= HandleNetSlotIndexChanged;
             netEquippedSkinCode.OnValueChanged -= HandleNetEquippedSkinChanged;
             if (Local == this)
@@ -1060,6 +1134,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public void ResetState(Vector2 worldPosition)
         {
+            hasReceivedReconnectRestore = false;
             if (rb == null)
             {
                 rb = GetComponent<Rigidbody2D>();
@@ -1832,6 +1907,7 @@ namespace TheLastSignal.Entities.Player
             if (Time.unscaledTime - lastPingServerTime < 1.0f) return;
 
             lastPingServerTime = Time.unscaledTime;
+            GameManager.Instance?.NotifyServerPlayerActivity(OwnerClientId);
             float clampedDuration = Mathf.Clamp(duration, 1.5f, 8.0f);
 
             if (NetworkManager.Singleton == null) return;
@@ -1867,6 +1943,8 @@ namespace TheLastSignal.Entities.Player
             if (IsMonster) return;
             if (playerHealth != null && !playerHealth.IsAlive) return;
             if (float.IsNaN(noisePos.x) || float.IsNaN(noisePos.y)) return;
+            if (!sprintNoiseRateLimiter.TryConsume(OwnerClientId, Time.unscaledTime)) return;
+            GameManager.Instance?.NotifyServerPlayerActivity(OwnerClientId);
             float clampedRadius = Mathf.Clamp(radius, 1f, 14f);
             BroadcastSprintNoiseClientRpc(noisePos, clampedRadius);
         }

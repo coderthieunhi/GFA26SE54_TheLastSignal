@@ -564,9 +564,10 @@ namespace TheLastSignal.Entities.Monster
 
             // Compute desired NavMesh speed and destination
             float rawSpeed = (state == MonsterState.Stalk || state == MonsterState.Attack ? stalkSpeed : lurkSpeed);
-            if (isEvacuation)
+            bool isFrenzy = isEvacuation || (GameManager.Instance != null && GameManager.Instance.IsShadeFrenzyActive);
+            if (isFrenzy)
             {
-                rawSpeed *= 1.10f; // High-tension evacuation boost
+                rawSpeed *= 1.12f; // High-tension final-countdown / evacuation Hunt Frenzy
             }
             float lightMult = 1f;
             if (inSafeZone || inDroneUvFlash)
@@ -1179,6 +1180,7 @@ namespace TheLastSignal.Entities.Monster
                 {
                     targetHealth.TakeDamage(slashDamage);
                     hitSurvivor = true;
+                    GameManager.Instance?.RecordShadeSlashHit(GameManager.OfflineShadeKey);
                     if (targetHealth.TryGetComponent(out PlayerController targetPc))
                     {
                         targetPc.ApplyHitImpulse(pushDir, force: 2.4f, staggerDuration: 0.18f, slowMultiplier: 0.45f);

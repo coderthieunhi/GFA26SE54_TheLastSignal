@@ -155,6 +155,7 @@ namespace TheLastSignal.Entities.Environment
 
             if (GameManager.Instance != null)
             {
+                GameManager.Instance.RecordReactorActivatedBy(GameManager.GetStatKey(player));
                 GameManager.Instance.NotifyReactorActivated();
             }
         }

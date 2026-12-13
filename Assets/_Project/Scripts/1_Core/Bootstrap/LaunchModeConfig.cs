@@ -25,6 +25,10 @@ namespace TheLastSignal.Core.Bootstrap
         /// ServerBootstrap.DescribeForLog.</summary>
         public string ServerSecret = string.Empty;
 
+        /// <summary>Warm-standby container identifier and secret (when launched with -mode standby).</summary>
+        public string StandbyId = string.Empty;
+        public string StandbySecret = string.Empty;
+
         /// <summary>Survivor + Shade slot count. Clamped to PlayerSpawnPoint.MaxSlots (4) on parse.</summary>
         public int MaxPlayers = 4;
 

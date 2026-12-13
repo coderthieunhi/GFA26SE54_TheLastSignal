@@ -28,6 +28,7 @@ namespace TheLastSignal.Editor.Tests
                 ""versionCode"": ""v1.4.0-cap"",
                 ""requiredRepairs"": 4,
                 ""evacuationDurationSec"": 55.5,
+                ""maxMatchDurationSec"": 360.0,
                 ""enableSoloAiShade"": false,
                 ""survivorMoveSpeed"": 3.6,
                 ""enablePassiveBleedout"": true,
@@ -43,6 +44,7 @@ namespace TheLastSignal.Editor.Tests
             Assert.AreEqual("v1.4.0-cap", cfg.versionCode);
             Assert.AreEqual(4, cfg.requiredRepairs);
             Assert.AreEqual(55.5f, cfg.evacuationDurationSec, 0.001f);
+            Assert.AreEqual(360.0f, cfg.maxMatchDurationSec, 0.001f);
             Assert.IsFalse(cfg.enableSoloAiShade);
             Assert.AreEqual(3.6f, cfg.survivorMoveSpeed, 0.001f);
             Assert.IsTrue(cfg.enablePassiveBleedout);
@@ -73,6 +75,7 @@ namespace TheLastSignal.Editor.Tests
             MatchBalanceConfig fromMalformed = GameBalanceRuntime.ParseJson("{broken json!!!");
 
             Assert.AreEqual(6, fromEmpty.requiredRepairs);
+            Assert.AreEqual(480.0f, fromEmpty.maxMatchDurationSec, 0.001f);
             Assert.AreEqual(6, fromMalformed.requiredRepairs);
             Assert.AreEqual("local-default", fromMalformed.versionCode);
         }
@@ -207,6 +210,95 @@ namespace TheLastSignal.Editor.Tests
             StringAssert.Contains("\"channel\":\"TEAM\"", json);
             StringAssert.Contains("\"sender\":\"Player1\"", json);
             StringAssert.Contains("\"characterRole\":\"Engineer\"", json);
+        }
+
+        [Test]
+        public void ServerBootstrap_ParseStandbyArgs_PopulatesConfigAndMasksSecret()
+        {
+            string[] args =
+            {
+                "-mode", "standby",
+                "-standbyId", "sb-123",
+                "-standbySecret", "secret-standby-xyz",
+                "-port", "7799",
+                "-backendUrl", "http://host.docker.internal:8080"
+            };
+
+            LaunchModeConfig parsed = ServerBootstrap.ParseArgs(args);
+
+            Assert.AreEqual(LaunchMode.Standby, parsed.Mode);
+            Assert.AreEqual("sb-123", parsed.StandbyId);
+            Assert.AreEqual("secret-standby-xyz", parsed.StandbySecret);
+            Assert.AreEqual((ushort)7799, parsed.Port);
+            StringAssert.DoesNotContain("secret-standby-xyz", ServerBootstrap.DescribeForLog(parsed));
+        }
+
+        [Test]
+        public void ServerHelpers_PerformanceTrackerAndRpcRateLimiter_WorkAccurately()
+        {
+            var tracker = new ServerPerformanceTracker();
+            for (int i = 0; i < 60; i++)
+            {
+                tracker.Sample(1f / 60f);
+            }
+            Assert.GreaterOrEqual(tracker.AverageFps, 58f);
+            Assert.LessOrEqual(tracker.AvgFrameTimeMs, 18f);
+
+            var limiter = new ServerRpcRateLimiter(0.5f);
+            Assert.IsTrue(limiter.TryConsume(1, 1.0f));
+            Assert.IsFalse(limiter.TryConsume(1, 1.2f));
+            Assert.IsTrue(limiter.TryConsume(1, 1.6f));
+        }
+
+        [Test]
+        public void ServerAfkMonitor_FlagsIdlePlayerAndResetsOnMovement()
+        {
+            var monitor = new ServerAfkMonitor(warnThresholdSeconds: 10f, afkThresholdSeconds: 20f);
+            monitor.SamplePlayer(1, new Vector2(0f, 0f), exemptFromAfk: false, deltaTime: 0.1f);
+            monitor.SamplePlayer(1, new Vector2(0f, 0f), exemptFromAfk: false, deltaTime: 19f);
+            Assert.IsFalse(monitor.IsAfk(1));
+
+            monitor.SamplePlayer(1, new Vector2(0f, 0f), exemptFromAfk: false, deltaTime: 2f);
+            Assert.IsTrue(monitor.IsAfk(1));
+            Assert.AreEqual(1, monitor.AfkCount);
+
+            // Moving resets AFK status
+            monitor.SamplePlayer(1, new Vector2(2f, 0f), exemptFromAfk: false, deltaTime: 0.1f);
+            Assert.IsFalse(monitor.IsAfk(1));
+            Assert.AreEqual(0, monitor.AfkCount);
+        }
+
+        [Test]
+        public void GameBootstrap_PromoteStandbyToMatch_ClearsStandbyFlagAndAppliesMatchConfig()
+        {
+            var prevMode = GameBootstrap.CurrentMode;
+            var prevConfig = GameBootstrap.Config;
+            bool prevStandby = GameBootstrap.IsStandbyAwaitingAssignment;
+            try
+            {
+                var standbyCfg = ServerBootstrap.ParseArgs(new[]
+                {
+                    "-mode", "standby",
+                    "-standbyId", "sb-test",
+                    "-standbySecret", "sb-sec",
+                    "-port", "7788"
+                });
+                GameBootstrap.RestoreForTests(LaunchMode.DedicatedServer, standbyCfg, standbyAwaiting: true);
+                Assert.IsTrue(GameBootstrap.IsStandbyAwaitingAssignment);
+                Assert.AreEqual(LaunchMode.DedicatedServer, GameBootstrap.CurrentMode);
+
+                GameBootstrap.PromoteStandbyToMatch("match-xyz", "secret-xyz", 3);
+
+                Assert.IsFalse(GameBootstrap.IsStandbyAwaitingAssignment);
+                Assert.AreEqual(LaunchMode.DedicatedServer, GameBootstrap.CurrentMode);
+                Assert.AreEqual("match-xyz", GameBootstrap.Config.MatchId);
+                Assert.AreEqual("secret-xyz", GameBootstrap.Config.ServerSecret);
+                Assert.AreEqual(3, GameBootstrap.Config.MaxPlayers);
+            }
+            finally
+            {
+                GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
+            }
         }
     }
 }

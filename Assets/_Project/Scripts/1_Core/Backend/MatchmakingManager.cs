@@ -63,6 +63,7 @@ namespace TheLastSignal.Core.Backend
                 return false;
             }
 
+            StopPolling();
             apiClient = new MatchmakingApiClient(backendUrl, requestTimeoutSeconds);
 
             try
@@ -73,8 +74,10 @@ namespace TheLastSignal.Core.Backend
 
                 if (ticket.IsMatched)
                 {
-                    Debug.Log($"[MatchmakingManager] Ghép trận ngay lập tức! Phòng: {ticket.roomCode}");
-                    OnMatched?.Invoke(ticket.roomCode);
+                    string matchedCode = ticket.roomCode;
+                    CurrentTicket = null;
+                    Debug.Log($"[MatchmakingManager] Ghép trận ngay lập tức! Phòng: {matchedCode}");
+                    OnMatched?.Invoke(matchedCode);
                 }
                 else
                 {
@@ -183,9 +186,11 @@ namespace TheLastSignal.Core.Backend
 
                 if (fresh.IsMatched)
                 {
-                    Debug.Log($"[MatchmakingManager] Đã ghép trận! Phòng: {fresh.roomCode}");
+                    string matchedCode = fresh.roomCode;
+                    Debug.Log($"[MatchmakingManager] Đã ghép trận! Phòng: {matchedCode}");
                     StopPolling();
-                    OnMatched?.Invoke(fresh.roomCode);
+                    CurrentTicket = null;
+                    OnMatched?.Invoke(matchedCode);
                     yield break;
                 }
 

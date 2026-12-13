@@ -64,6 +64,7 @@ namespace TheLastSignal.Core.Backend
         public int serverPort;
         public string sessionId;
         public string relayJoinCode;
+        public bool privateRoom;
 
         /// <summary>TLS-E03-S05: this caller's OWN join token, populated only when GetRoomAsync passed
         /// a playerId - never any other player's token (the shared players[] list never carries one at
@@ -80,6 +81,7 @@ namespace TheLastSignal.Core.Backend
     public class CreateRoomRequest
     {
         public string hostDisplayName;
+        public bool privateRoom;
     }
 
     [Serializable]
@@ -101,5 +103,10 @@ namespace TheLastSignal.Core.Backend
         /// <summary>TLS-E03-S05: the host's own join token - returned once, directly from the /start
         /// call, since the host doesn't need a follow-up poll to learn it.</summary>
         public string yourJoinToken;
+
+        public bool IsValid =>
+            !string.IsNullOrWhiteSpace(sessionId) &&
+            !string.IsNullOrWhiteSpace(serverHost) &&
+            serverPort > 0;
     }
 }

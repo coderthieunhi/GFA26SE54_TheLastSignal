@@ -176,6 +176,7 @@ namespace TheLastSignal.UI
             if (!activeSurvivor)
             {
                 UpdateSoundtrack(activeMatch, false, isEvacuating, float.MaxValue, !isMatchActive, !isLivingSurvivor);
+                HorrorVisualFXDirector.SetTerrorSignal(0f, 0f);
                 SetEdgeAlpha(0f);
                 SetWarningBannerVisible(false);
                 dubPending = false;
@@ -192,6 +193,7 @@ namespace TheLastSignal.UI
             if (intensity <= 0.01f)
             {
                 visualPulse = Mathf.MoveTowards(visualPulse, 0f, Time.unscaledDeltaTime * 3.5f);
+                HorrorVisualFXDirector.SetTerrorSignal(0f, visualPulse);
                 SetEdgeAlpha(visualPulse * 0.15f);
                 SetWarningBannerVisible(false);
                 dubPending = false;
@@ -231,6 +233,7 @@ namespace TheLastSignal.UI
             float baseRedAlpha = Mathf.Lerp(0.05f, 0.34f, intensity);
             float pulseBoost = visualPulse * Mathf.Lerp(0.08f, 0.24f, intensity);
             SetEdgeAlpha((baseRedAlpha + pulseBoost) * modalScale);
+            HorrorVisualFXDirector.SetTerrorSignal(intensity, visualPulse);
 
             bool showModalWarning = HUDManager.IsAnyGameplayModalOpen && nearestDist <= MinigameAlertDistance;
             SetWarningBannerVisible(showModalWarning);

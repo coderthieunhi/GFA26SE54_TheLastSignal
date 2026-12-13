@@ -47,6 +47,25 @@ namespace TheLastSignal.Core.Backend
             return response.data;
         }
 
+        /// <summary>POST /api/v1/auth/refresh</summary>
+        public async Task<AuthResponse> RefreshAsync(string refreshToken)
+        {
+            string url = $"{baseUrl}/api/v1/auth/refresh";
+            string body = JsonUtility.ToJson(new RefreshTokenRequest { refreshToken = refreshToken });
+            AuthApiResponse response = await SendRequestAsync<AuthApiResponse>(url, "POST", body);
+            return response.data;
+        }
+
+        /// <summary>POST /api/v1/auth/logout</summary>
+        public async Task LogoutAsync(string refreshToken)
+        {
+            string url = $"{baseUrl}/api/v1/auth/logout";
+            string body = string.IsNullOrWhiteSpace(refreshToken)
+                ? "{}"
+                : JsonUtility.ToJson(new RefreshTokenRequest { refreshToken = refreshToken });
+            await SendRequestAsync<BaseApiResponse>(url, "POST", body);
+        }
+
         private async Task<T> SendRequestAsync<T>(string url, string method, string jsonBody) where T : BaseApiResponse
         {
             using UnityWebRequest request = new UnityWebRequest(url, method);

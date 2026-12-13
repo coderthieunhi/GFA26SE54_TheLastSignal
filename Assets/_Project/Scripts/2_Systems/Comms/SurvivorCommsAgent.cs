@@ -315,8 +315,9 @@ namespace TheLastSignal.Systems.Comms
             }
 
             if (string.IsNullOrWhiteSpace(message)) return;
-            if (Time.unscaledTime - lastServerChatTime < 0.25f) return;
+            if (Time.unscaledTime - lastServerChatTime < 0.65f) return;
             lastServerChatTime = Time.unscaledTime;
+            GameManager.Instance?.NotifyServerPlayerActivity(rpcParams.Receive.SenderClientId);
 
             string cleanMsg = message.Trim();
             if (cleanMsg.Length > 120)

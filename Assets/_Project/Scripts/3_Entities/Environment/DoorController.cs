@@ -83,6 +83,8 @@ namespace TheLastSignal.Entities.Environment
 
         private AudioSource audioSource;
         private bool hasInitializedVisualState = false;
+        private readonly TheLastSignal.Core.Bootstrap.ServerRpcRateLimiter toggleRateLimiter =
+            new TheLastSignal.Core.Bootstrap.ServerRpcRateLimiter(0.25f);
 
         // Shade Node B prying & temporary auto-reclose runtime state
         private PlayerController shadeBreachChanneler;
@@ -389,6 +391,12 @@ namespace TheLastSignal.Entities.Environment
                 Debug.LogWarning($"[DoorController] Rejecting toggle for '{doorName}' from client {senderId}: out of range.");
                 return;
             }
+
+            if (!toggleRateLimiter.TryConsume(senderId, Time.unscaledTime))
+            {
+                return;
+            }
+            TheLastSignal.Core.GameManager.Instance?.NotifyServerPlayerActivity(senderId);
 
             DoorState next = networkState.Value == DoorState.Closed ? DoorState.Open : DoorState.Closed;
             if (next == DoorState.Closed && temporaryAutoCloseCoroutine != null)

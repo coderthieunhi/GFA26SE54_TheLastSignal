@@ -78,6 +78,7 @@ namespace TheLastSignal.Core.Backend
         public string FinalStatus;
         public int MachinesRepaired;
         public int TeammatesRevived;
+        public bool IsAfk;
     }
 
     /// <summary>In-match comms transcript row for Admin Portal Match Sessions inspection.</summary>
@@ -122,5 +123,18 @@ namespace TheLastSignal.Core.Backend
 
         /// <summary>Wired in TLS-E03-S03.</summary>
         Task<bool> PostResultAsync(MatchResult result);
+    }
+
+    /// <summary>Optional extended heartbeat contract carrying live Dedicated Server FPS/AFK/reconnect telemetry.</summary>
+    public interface ITelemetryBackendClient : IBackendClient
+    {
+        Task<HeartbeatResult> SendHeartbeatAsync(
+            int connectedPlayerCount,
+            string sessionState,
+            float uptimeSeconds,
+            float serverFps,
+            float avgFrameTimeMs,
+            int activeReconnects,
+            int afkPlayerCount);
     }
 }

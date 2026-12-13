@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using TheLastSignal.Core;
 using TheLastSignal.Core.Backend;
+using TheLastSignal.Core.Scoring;
 using TheLastSignal.Systems.Lighting;
 using TheLastSignal.Systems.Objectives;
 using TheLastSignal.Systems.Sanity;
@@ -310,6 +311,122 @@ namespace TheLastSignal.Editor.Tests
             controller.ShadeExposure.ServerSetExposed(false);
             Assert.AreEqual(2, calls);
             Assert.IsFalse(lastState);
+        }
+
+        [Test]
+        public void MatchScoreCalculator_ZeroActionSurvivor_GetsNoSurvivalTimeScore()
+        {
+            var afk = new MatchScoreCalculator.ParticipantInput
+            {
+                SlotIndex = 0,
+                ClientId = 1,
+                IsMonster = false,
+                Escaped = false,
+                SurvivorsWon = true,
+                SurvivalSeconds = 400f,
+                MachinesRepaired = 0,
+                TeammatesRevived = 0,
+                ControlAssists = 0,
+                ActivatedReactor = false,
+                DownedCount = 0
+            };
+
+            Assert.AreEqual(0, MatchScoreCalculator.ComputeSurvivorScore(in afk));
+        }
+
+        [Test]
+        public void MatchScoreCalculator_ComputeAndRank_AssignsMvpToWinningTeamAndSpecialtyAwards()
+        {
+            var participants = new[]
+            {
+                new MatchScoreCalculator.ParticipantInput
+                {
+                    SlotIndex = 0, ClientId = 10, RoleCode = "Engineer", StatusCode = "Escaped",
+                    IsMonster = false, Escaped = true, SurvivorsWon = true,
+                    SurvivalSeconds = 320f, MachinesRepaired = 4, TeammatesRevived = 0, ControlAssists = 0
+                },
+                new MatchScoreCalculator.ParticipantInput
+                {
+                    SlotIndex = 1, ClientId = 11, RoleCode = "Logistics", StatusCode = "Escaped",
+                    IsMonster = false, Escaped = true, SurvivorsWon = true,
+                    SurvivalSeconds = 320f, MachinesRepaired = 1, TeammatesRevived = 2, ControlAssists = 2
+                },
+                new MatchScoreCalculator.ParticipantInput
+                {
+                    SlotIndex = 2, ClientId = 12, RoleCode = "DroneOperator", StatusCode = "Downed",
+                    IsMonster = false, Escaped = false, SurvivorsWon = true,
+                    SurvivalSeconds = 260f, MachinesRepaired = 1, TeammatesRevived = 0, ControlAssists = 3, DownedCount = 1
+                },
+                new MatchScoreCalculator.ParticipantInput
+                {
+                    SlotIndex = 3, ClientId = 13, RoleCode = "Shade", StatusCode = "Defeated",
+                    IsMonster = true, SurvivorsWon = true,
+                    ShadeHits = 6, ShadeDowns = 1, ShadeEliminations = 0
+                }
+            };
+
+            var ranked = MatchScoreCalculator.ComputeAndRank(participants, survivorsWon: true);
+
+            Assert.AreEqual(4, ranked.Count);
+            Assert.IsTrue(ranked[0].IsMvp);
+            Assert.AreEqual(MatchScoreCalculator.AwardMvp, ranked[0].AwardCode);
+            Assert.AreEqual((ulong)10, ranked[0].Input.ClientId);
+
+            var medic = ranked.Find(r => r.Input.ClientId == 11);
+            Assert.AreEqual(MatchScoreCalculator.AwardMedic, medic.AwardCode);
+
+            var protector = ranked.Find(r => r.Input.ClientId == 12);
+            Assert.AreEqual(MatchScoreCalculator.AwardProtector, protector.AwardCode);
+
+            var shade = ranked.Find(r => r.Input.ClientId == 13);
+            Assert.AreEqual(MatchScoreCalculator.AwardHunter, shade.AwardCode);
+        }
+
+        [Test]
+        public void MatchScoreCalculator_ShadeVictory_PicksShadeAsMvpOverWinningCarryAttempt()
+        {
+            var participants = new[]
+            {
+                new MatchScoreCalculator.ParticipantInput
+                {
+                    SlotIndex = 0, ClientId = 1, RoleCode = "Engineer", StatusCode = "Dead",
+                    IsMonster = false, Escaped = false, SurvivorsWon = false,
+                    SurvivalSeconds = 290f, MachinesRepaired = 3, DownedCount = 2
+                },
+                new MatchScoreCalculator.ParticipantInput
+                {
+                    SlotIndex = 3, ClientId = 4, RoleCode = "Shade", StatusCode = "Victory",
+                    IsMonster = true, SurvivorsWon = false,
+                    ShadeHits = 8, ShadeDowns = 4, ShadeEliminations = 1
+                }
+            };
+
+            var ranked = MatchScoreCalculator.ComputeAndRank(participants, survivorsWon: false);
+            Assert.IsTrue(ranked[0].IsMvp);
+            Assert.IsTrue(ranked[0].Input.IsMonster);
+            Assert.AreEqual(MatchScoreCalculator.AwardMvp, ranked[0].AwardCode);
+        }
+
+        [Test]
+        public void MatchScoreCalculator_AfkSurvivorCannotWinMvpAndGetsNoSurvivalBonus()
+        {
+            var afkParticipant = new MatchScoreCalculator.ParticipantInput
+            {
+                SlotIndex = 0, ClientId = 1, RoleCode = "Engineer", StatusCode = "Escaped",
+                IsMonster = false, Escaped = true, SurvivorsWon = true,
+                SurvivalSeconds = 400f, MachinesRepaired = 1, IsAfk = true
+            };
+            var activeParticipant = new MatchScoreCalculator.ParticipantInput
+            {
+                SlotIndex = 1, ClientId = 2, RoleCode = "Logistics", StatusCode = "Escaped",
+                IsMonster = false, Escaped = true, SurvivorsWon = true,
+                SurvivalSeconds = 400f, MachinesRepaired = 1, IsAfk = false
+            };
+
+            Assert.AreEqual(750, MatchScoreCalculator.ComputeSurvivorScore(in afkParticipant));
+            var ranked = MatchScoreCalculator.ComputeAndRank(new[] { afkParticipant, activeParticipant }, survivorsWon: true);
+            Assert.AreEqual((ulong)2, ranked[0].Input.ClientId);
+            Assert.IsTrue(ranked[0].IsMvp);
         }
     }
 }

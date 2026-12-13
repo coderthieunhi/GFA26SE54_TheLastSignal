@@ -79,22 +79,11 @@ namespace TheLastSignal.Core.Backend
 
             try
             {
-                using UnityWebRequest req = new UnityWebRequest(url, "POST");
-                byte[] bytes = Encoding.UTF8.GetBytes(json);
-                req.uploadHandler = new UploadHandlerRaw(bytes);
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Content-Type", "application/json");
-                req.SetRequestHeader("Authorization", $"Bearer {AuthSession.Token}");
-                req.timeout = timeoutSeconds;
+                AuthorizedHttpClient.Response httpResp =
+                    await AuthorizedHttpClient.SendJsonAsync(backendUrl, url, "POST", json, timeoutSeconds);
 
-                UnityWebRequestAsyncOperation op = req.SendWebRequest();
-                while (!op.isDone)
-                {
-                    await Task.Yield();
-                }
-
-                string body = req.downloadHandler != null ? req.downloadHandler.text : string.Empty;
-                if (req.result == UnityWebRequest.Result.Success && req.responseCode >= 200 && req.responseCode < 300)
+                string body = httpResp.Body ?? string.Empty;
+                if (httpResp.Result == UnityWebRequest.Result.Success && httpResp.StatusCode >= 200 && httpResp.StatusCode < 300)
                 {
                     return (true, GameLocalization.Text(
                         "Đã gửi báo lỗi lên máy chủ thành công. Cảm ơn bạn!",
@@ -107,7 +96,7 @@ namespace TheLastSignal.Core.Backend
                     return (false, serverMsg);
                 }
 
-                if (req.responseCode == 401 || req.responseCode == 403)
+                if (httpResp.StatusCode == 401 || httpResp.StatusCode == 403)
                 {
                     return (false, GameLocalization.Text(
                         "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
@@ -115,8 +104,8 @@ namespace TheLastSignal.Core.Backend
                 }
 
                 return (false, GameLocalization.Text(
-                    $"Gửi báo lỗi thất bại (HTTP {req.responseCode}).",
-                    $"Failed to submit bug report (HTTP {req.responseCode})."));
+                    $"Gửi báo lỗi thất bại (HTTP {httpResp.StatusCode}).",
+                    $"Failed to submit bug report (HTTP {httpResp.StatusCode})."));
             }
             catch (Exception ex)
             {

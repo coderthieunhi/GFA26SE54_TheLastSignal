@@ -83,7 +83,11 @@ namespace TheLastSignal.Entities.Player
         private bool localChannelSent = false;
         private float lastClientReviveSendTime = -10f;
         private bool disconnectRecorded = false;
+        private bool hasPendingReconnectRestore = false;
         private float serverBleedoutRemaining = 0f;
+
+        public float BleedoutRemainingSeconds =>
+            IsNetworkSessionActive && IsSpawned ? bleedoutRemaining.Value : offlineBleedout;
         private float bleedoutNetSyncTimer = 0f;
         private float reviveNetSyncTimer = 0f;
 
@@ -186,7 +190,7 @@ namespace TheLastSignal.Entities.Player
             currentHealth.OnValueChanged += HandleNetworkHealthChanged;
             lifeState.OnValueChanged += HandleNetworkLifeStateChanged;
 
-            if (IsServer)
+            if (IsServer && !hasPendingReconnectRestore)
             {
                 ApplyBalanceConfigValues();
                 currentHealth.Value = maxHealth;
@@ -213,22 +217,27 @@ namespace TheLastSignal.Entities.Player
 
         public override void OnNetworkDespawn()
         {
+            hasPendingReconnectRestore = false;
             if (IsServer && !disconnectRecorded)
             {
                 disconnectRecorded = true;
                 var gm = TheLastSignal.Core.GameManager.Instance;
-                if (gm != null && gm.IsPlaying && TryGetComponent(out PlayerController pc) && !pc.IsMonster)
+                if (gm != null && gm.IsPlaying && TryGetComponent(out PlayerController pc))
                 {
-                    string roleName = TryGetComponent(out PlayerRole pr) ? pr.Role.ToString() : "Survivor";
-                    if (IsEscaped)
+                    gm.RecordPlayerDisconnectSnapshot(this);
+                    if (!pc.IsMonster)
                     {
-                        gm.RecordSurvivorEscaped(OwnerClientId);
-                        gm.RecordPlayerDisconnected(OwnerClientId, roleName, "Escaped", false);
-                    }
-                    else
-                    {
-                        string status = IsDead ? "Dead" : (IsDowned ? "Downed" : "Disconnected");
-                        gm.RecordPlayerDisconnected(OwnerClientId, roleName, status, true);
+                        string roleName = TryGetComponent(out PlayerRole pr) ? pr.Role.ToString() : "Survivor";
+                        if (IsEscaped)
+                        {
+                            gm.RecordSurvivorEscaped(OwnerClientId);
+                            gm.RecordPlayerDisconnected(OwnerClientId, roleName, "Escaped", false);
+                        }
+                        else
+                        {
+                            string status = IsDead ? "Dead" : (IsDowned ? "Downed" : "Disconnected");
+                            gm.RecordPlayerDisconnected(OwnerClientId, roleName, status, true);
+                        }
                     }
                 }
             }
@@ -373,6 +382,7 @@ namespace TheLastSignal.Entities.Player
                     bleedoutNetSyncTimer = 0f;
                     bleedoutRemaining.Value = 0f;
                     lifeState.Value = PlayerLifeState.Dead;
+                    TheLastSignal.Core.GameManager.Instance?.RecordSurvivorEliminated(GetPerformanceStatKey());
                     CheckAllPlayersDownedCondition();
                 }
                 else
@@ -396,6 +406,7 @@ namespace TheLastSignal.Entities.Player
                 {
                     offlineBleedout = 0f;
                     offlineLifeState = PlayerLifeState.Dead;
+                    TheLastSignal.Core.GameManager.Instance?.RecordSurvivorEliminated(GetPerformanceStatKey());
                     OnLifeStateChanged?.Invoke(offlineLifeState);
                     Debug.Log($"<color=red>[PlayerHealth]</color> Offline player bled out and DIED!");
                     CheckAllPlayersDownedCondition();
@@ -507,6 +518,7 @@ namespace TheLastSignal.Entities.Player
                     serverBleedoutRemaining = bleedoutDuration;
                     bleedoutNetSyncTimer = 0f;
                     bleedoutRemaining.Value = bleedoutDuration;
+                    TheLastSignal.Core.GameManager.Instance?.RecordSurvivorDowned(GetPerformanceStatKey());
                     Debug.Log($"<color=red>[PlayerHealth]</color> Player {gameObject.name} entered DOWNED state!");
                     ApplySanityHitShock(enteredDowned: true);
                     CheckAllPlayersDownedCondition();
@@ -526,6 +538,7 @@ namespace TheLastSignal.Entities.Player
                 {
                     offlineLifeState = PlayerLifeState.Downed;
                     offlineBleedout = bleedoutDuration;
+                    TheLastSignal.Core.GameManager.Instance?.RecordSurvivorDowned(GetPerformanceStatKey());
                     Debug.Log($"<color=red>[PlayerHealth]</color> Offline player entered DOWNED state!");
                     GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Downed, transform.position, true);
                     ApplySanityHitShock(enteredDowned: true);
@@ -648,6 +661,13 @@ namespace TheLastSignal.Entities.Player
         /// <summary>
         /// Server-authoritative (or offline) transition to Escaped once a living Survivor extracts through an unlocked ExitZone.
         /// </summary>
+        private ulong GetPerformanceStatKey()
+        {
+            return TryGetComponent(out PlayerController selfCtrl)
+                ? TheLastSignal.Core.GameManager.GetStatKey(selfCtrl)
+                : TheLastSignal.Core.GameManager.OfflineLocalSurvivorKey;
+        }
+
         public void MarkEscaped()
         {
             if (IsNetworkSessionActive)
@@ -663,6 +683,7 @@ namespace TheLastSignal.Entities.Player
                 ResetReviveChannelServer();
                 lifeState.Value = PlayerLifeState.Escaped;
                 TheLastSignal.Core.GameManager.Instance?.RecordSurvivorEscaped(OwnerClientId);
+                TheLastSignal.Core.GameManager.Instance?.RecordSurvivalTimeSnapshot(OwnerClientId);
                 Debug.Log($"<color=lime>[PlayerHealth]</color> Survivor {gameObject.name} transitioned to ESCAPED!");
                 CheckAllPlayersDownedCondition();
             }
@@ -673,6 +694,7 @@ namespace TheLastSignal.Entities.Player
                 offlineReviveProgress = 0f;
                 offlineLifeState = PlayerLifeState.Escaped;
                 TheLastSignal.Core.GameManager.Instance?.RecordSurvivorEscaped(0UL);
+                TheLastSignal.Core.GameManager.Instance?.RecordSurvivalTimeSnapshot(0UL);
                 GameAudioDirector.PlayHealthEvent(GameAudioDirector.HealthCue.Escaped, transform.position, true);
                 OnLifeStateChanged?.Invoke(offlineLifeState);
                 Debug.Log($"<color=lime>[PlayerHealth]</color> Offline Survivor {gameObject.name} transitioned to ESCAPED!");
@@ -981,6 +1003,7 @@ namespace TheLastSignal.Entities.Player
         /// </summary>
         public void ResetHealth()
         {
+            hasPendingReconnectRestore = false;
             localChannelSent = false;
             lastClientReviveSendTime = -10f;
             if (IsNetworkSessionActive)
@@ -1011,6 +1034,36 @@ namespace TheLastSignal.Entities.Player
             }
 
             CheckAllPlayersDownedCondition();
+        }
+
+        public void ServerRestoreSnapshot(float savedHealth, PlayerLifeState savedLifeState, float savedBleedout)
+        {
+            if (IsNetworkSessionActive && !IsServer) return;
+
+            hasPendingReconnectRestore = true;
+            ApplyBalanceConfigValues();
+            float clampedHp = Mathf.Clamp(savedHealth, 0f, maxHealth);
+            float clampedBleedout = Mathf.Clamp(savedBleedout, 0f, Mathf.Max(1f, bleedoutDuration));
+
+            if (IsNetworkSessionActive)
+            {
+                currentHealth.Value = clampedHp;
+                lifeState.Value = savedLifeState;
+                serverBleedoutRemaining = clampedBleedout;
+                bleedoutRemaining.Value = clampedBleedout;
+                reviveProgress.Value = 0f;
+                ResetReviveChannelServer();
+            }
+            else
+            {
+                offlineHealth = clampedHp;
+                offlineLifeState = savedLifeState;
+                offlineBleedout = clampedBleedout;
+                offlineReviveProgress = 0f;
+            }
+
+            OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
+            OnLifeStateChanged?.Invoke(LifeState);
         }
 
         private static Coroutine gameOverCoroutine;

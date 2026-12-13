@@ -18,7 +18,7 @@ namespace TheLastSignal.Core.Backend
         // 1. MATCH_FLOW
         public int requiredRepairs = 6;
         public float evacuationDurationSec = 70.0f;
-        public float maxMatchDurationSec = 1800.0f;
+        public float maxMatchDurationSec = 480.0f;
         public float emptyServerTimeoutSec = 60.0f;
         public float gameOverGraceDelaySec = 1.2f;
         public bool enableSoloAiShade = true;

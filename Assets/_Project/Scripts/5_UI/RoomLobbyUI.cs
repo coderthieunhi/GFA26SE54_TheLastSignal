@@ -182,6 +182,14 @@ namespace TheLastSignal.UI
         private bool pendingFullscreen = true;
 
         private TextMeshProUGUI roomCodeDisplay;
+        private Button roomPrivacyButton;
+        private Image roomPrivacyButtonBg;
+        private TextMeshProUGUI roomPrivacyButtonText;
+        private GameObject mainRejoinCard;
+        private TextMeshProUGUI mainRejoinDescText;
+        private Button mainRejoinButton;
+        private Button onlineRejoinButton;
+        private TextMeshProUGUI onlineRejoinButtonText;
         private Button copyCodeButton;
         private TextMeshProUGUI copyButtonText;
         private TextMeshProUGUI playerCountText;
@@ -421,12 +429,14 @@ namespace TheLastSignal.UI
                 roomManager.OnMatchStarting -= HandleMatchStarting;
                 roomManager.OnRoomLeft -= HandleRoomLeft;
                 roomManager.OnError -= HandleErrorReceived;
+                roomManager.OnActiveMatchChanged -= HandleActiveMatchChanged;
 
                 roomManager.OnRoomJoined += HandleRoomJoined;
                 roomManager.OnRoomUpdated += HandleRoomUpdated;
                 roomManager.OnMatchStarting += HandleMatchStarting;
                 roomManager.OnRoomLeft += HandleRoomLeft;
                 roomManager.OnError += HandleErrorReceived;
+                roomManager.OnActiveMatchChanged += HandleActiveMatchChanged;
             }
 
             if (matchmakingManager != null)
@@ -515,6 +525,7 @@ namespace TheLastSignal.UI
                 roomManager.OnMatchStarting -= HandleMatchStarting;
                 roomManager.OnRoomLeft -= HandleRoomLeft;
                 roomManager.OnError -= HandleErrorReceived;
+                roomManager.OnActiveMatchChanged -= HandleActiveMatchChanged;
             }
 
             if (matchmakingManager != null)
@@ -1062,7 +1073,14 @@ namespace TheLastSignal.UI
         private void OnLogoutClicked()
         {
             if (isBusy || authBusy) return;
+            string refreshToRevoke = AuthSession.RefreshToken;
+            string backendUrl = roomManager != null ? roomManager.BackendUrl : null;
+            if (!string.IsNullOrWhiteSpace(refreshToRevoke) && !string.IsNullOrWhiteSpace(backendUrl))
+            {
+                _ = RevokeRefreshTokenSafeAsync(backendUrl, refreshToRevoke);
+            }
             AuthSession.Clear();
+            roomManager?.ClearActiveRejoinSession();
             storeManager?.ClearCache();
             selectedStoreSkinCode = null;
             lastRoomRenderSignature = null;
@@ -1072,6 +1090,19 @@ namespace TheLastSignal.UI
             RefreshAccountHeaderLabels();
             SetAuthMode(false);
             ShowAuthView(MenuScreenView.MainMenu);
+        }
+
+        private static async System.Threading.Tasks.Task RevokeRefreshTokenSafeAsync(string backendUrl, string refreshToken)
+        {
+            try
+            {
+                var authApi = new AuthApiClient(backendUrl, 3);
+                await authApi.LogoutAsync(refreshToken);
+            }
+            catch
+            {
+                // Best-effort token revocation on logout; never block UI transition
+            }
         }
 
         private async void OnLoginClicked()
@@ -1259,12 +1290,28 @@ namespace TheLastSignal.UI
             }
 
             SaveDisplayName(displayName);
-            SetBusy(true, L("Đang tìm trận...", "Searching for match..."));
+            ClearErrorMessage();
+            SetBusy(true, L("Đang tìm phòng chờ phù hợp...", "Finding an available crew lobby..."));
             ShowQueueView();
 
             await roomManager.LeaveStaleRoomIfAnyAsync();
-            bool success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
-            SetBusy(false);
+            bool matchedImmediately = false;
+            void TrackImmediateMatch(string _) => matchedImmediately = true;
+            matchmakingManager.OnMatched += TrackImmediateMatch;
+            bool success;
+            try
+            {
+                success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
+            }
+            finally
+            {
+                matchmakingManager.OnMatched -= TrackImmediateMatch;
+            }
+
+            if (!matchedImmediately)
+            {
+                SetBusy(false);
+            }
             if (!success && currentView == MenuScreenView.Queue)
             {
                 ShowMenuView();
@@ -1312,6 +1359,15 @@ namespace TheLastSignal.UI
             {
                 SetBusy(false);
             }
+        }
+
+        private async void OnToggleRoomPrivacyClicked()
+        {
+            if (isBusy || roomManager == null || !roomManager.IsInRoom || !roomManager.IsHost) return;
+
+            SetBusy(true, L("Đang cập nhật chế độ phòng...", "Updating room privacy..."));
+            await roomManager.ToggleRoomPrivacyAsync();
+            SetBusy(false);
         }
 
         private async void OnLeaveRoomClicked()
@@ -1505,18 +1561,21 @@ namespace TheLastSignal.UI
             }
 
             Debug.Log($"[RoomLobbyUI] Netcode đã kết nối thành công! ClientId: {clientId}");
+            roomManager?.ClearActiveRejoinSession();
             SetBusy(false);
             lockedPlayer = null;
             gameObject.SetActive(false);
 
             var gm = TheLastSignal.Core.GameManager.Instance;
-            if (TheLastSignal.Entities.Player.PlayerController.Local != null &&
+            var localCtrl = TheLastSignal.Entities.Player.PlayerController.Local;
+            if (localCtrl != null &&
                 gm != null &&
                 gm.IsPlaying &&
                 !PauseMenuUI.IsPaused &&
-                !HUDManager.IsEndMatchVisible)
+                !HUDManager.IsEndMatchVisible &&
+                (!localCtrl.TryGetComponent(out TheLastSignal.Entities.Player.PlayerHealth localPh) || localPh.IsAlive || localPh.IsDowned))
             {
-                TheLastSignal.Entities.Player.PlayerController.Local.SetControlEnabled(true);
+                localCtrl.SetControlEnabled(true);
             }
         }
 
@@ -1589,7 +1648,12 @@ namespace TheLastSignal.UI
         private void ShowMainMenuView()
         {
             RefreshMainMenuDynamicLabels();
+            RefreshActiveMatchBannerVisuals(roomManager != null ? roomManager.ActiveRejoinSession : null);
             ShowView(MenuScreenView.MainMenu);
+            if (AuthSession.IsLoggedIn && roomManager != null)
+            {
+                _ = roomManager.RefreshActiveMatchAsync();
+            }
         }
         private void ShowSoloSetupView()
         {
@@ -1600,7 +1664,12 @@ namespace TheLastSignal.UI
         private void ShowMenuView()
         {
             lastSelectedMainMenuIndex = 1;
+            RefreshActiveMatchBannerVisuals(roomManager != null ? roomManager.ActiveRejoinSession : null);
             ShowView(MenuScreenView.OnlineMenu);
+            if (AuthSession.IsLoggedIn && roomManager != null)
+            {
+                _ = roomManager.RefreshActiveMatchAsync();
+            }
         }
 
         /// <summary>WF-01 F-01 RF-01: room/matchmaking endpoints require a real account - gate entry
@@ -1619,7 +1688,58 @@ namespace TheLastSignal.UI
                 nameInputField.text = AuthSession.Username;
             }
             RefreshAccountHeaderLabels();
+            RefreshActiveMatchBannerVisuals(roomManager != null ? roomManager.ActiveRejoinSession : null);
             ShowView(MenuScreenView.OnlineMenu);
+            if (roomManager != null)
+            {
+                _ = roomManager.RefreshActiveMatchAsync();
+            }
+        }
+
+        private void HandleActiveMatchChanged(GameSessionDto session)
+        {
+            RefreshActiveMatchBannerVisuals(session);
+        }
+
+        private void RefreshActiveMatchBannerVisuals(GameSessionDto session)
+        {
+            bool hasMatch = AuthSession.IsLoggedIn && session != null && session.IsValid;
+            string roomCode = hasMatch && !string.IsNullOrWhiteSpace(session.roomCode)
+                ? session.roomCode.Trim().ToUpperInvariant()
+                : "------";
+
+            if (mainRejoinCard != null)
+            {
+                mainRejoinCard.SetActive(hasMatch);
+            }
+            if (mainRejoinDescText != null && hasMatch)
+            {
+                mainRejoinDescText.text = L(
+                    $"Trận đấu ở phòng {roomCode} vẫn đang diễn ra",
+                    $"Match in room {roomCode} is still in progress");
+            }
+            if (onlineRejoinButton != null)
+            {
+                onlineRejoinButton.gameObject.SetActive(hasMatch);
+            }
+            if (onlineRejoinButtonText != null && hasMatch)
+            {
+                onlineRejoinButtonText.text = L(
+                    $"QUAY LẠI TRẬN ĐANG CHƠI ({roomCode})",
+                    $"REJOIN ACTIVE MATCH ({roomCode})");
+            }
+        }
+
+        private async void OnRejoinActiveMatchClicked()
+        {
+            if (isBusy || roomManager == null) return;
+            ClearErrorMessage();
+            SetBusy(true, L("Đang kết nối lại trận đấu đang diễn ra...", "Reconnecting to ongoing match..."));
+            bool success = await roomManager.RejoinActiveMatchAsync();
+            if (!success)
+            {
+                SetBusy(false);
+            }
         }
 
         private void ShowAuthView(MenuScreenView targetAfterAuth = MenuScreenView.MainMenu)
@@ -1644,8 +1764,8 @@ namespace TheLastSignal.UI
             string timerText = $"{totalSec / 60:00}:{totalSec % 60:00}";
             string name = ResolveDisplayNameInput();
             queueStatusText.text = string.IsNullOrWhiteSpace(name)
-                ? L($"Đang quét phi hành đoàn khả dụng...\nThời gian chờ: {timerText}", $"Scanning for available crewmates...\nElapsed: {timerText}")
-                : L($"Đang tìm trận cho \"{name}\"...\nThời gian chờ: {timerText}", $"Searching for \"{name}\"...\nElapsed: {timerText}");
+                ? L($"Đang tìm & ghép vào phòng chờ cùng phi hành đoàn...\nThời gian chờ: {timerText}", $"Finding & matching into a crew lobby...\nElapsed: {timerText}")
+                : L($"Đang tìm & ghép phòng chờ cho \"{name}\"...\nThời gian chờ: {timerText}", $"Finding & matching a lobby for \"{name}\"...\nElapsed: {timerText}");
         }
 
         /// <summary>WF-01 F-04: opens the skin store - requires login same as Online, and kicks off a
@@ -1659,6 +1779,10 @@ namespace TheLastSignal.UI
             if (storeManager != null)
             {
                 _ = storeManager.RefreshCatalogAsync(url);
+            }
+            if (roomManager != null)
+            {
+                _ = roomManager.RefreshActiveMatchAsync();
             }
         }
 
@@ -2087,12 +2211,33 @@ namespace TheLastSignal.UI
             }
 
             int count = room.players != null ? room.players.Count : 0;
+            bool isHost = roomManager != null && roomManager.IsHost;
             if (playerCountText != null)
             {
-                playerCountText.text = L($"Thành viên trong phòng: {count}/{room.maxPlayers}", $"Crew in Room: {count}/{room.maxPlayers}");
+                string visibilityTag = room.privateRoom
+                    ? L("Riêng tư (Chỉ vào bằng mã)", "Private (Invite code only)")
+                    : L("Công khai (Quick Match tự ghép vào)", "Public (Open for Quick Match)");
+                playerCountText.text = L(
+                    $"Thành viên trong phòng: {count}/{room.maxPlayers}  •  {visibilityTag}",
+                    $"Crew in Room: {count}/{room.maxPlayers}  •  {visibilityTag}");
             }
 
-            bool isHost = roomManager != null && roomManager.IsHost;
+            if (roomPrivacyButton != null)
+            {
+                roomPrivacyButton.interactable = isHost && !isBusy;
+                if (roomPrivacyButtonText != null)
+                {
+                    roomPrivacyButtonText.text = room.privateRoom
+                        ? L("RIÊNG TƯ", "PRIVATE")
+                        : L("CÔNG KHAI", "PUBLIC");
+                }
+                if (roomPrivacyButtonBg != null)
+                {
+                    ApplyButtonTint(roomPrivacyButton, roomPrivacyButtonBg, room.privateRoom
+                        ? new Color(0.28f, 0.22f, 0.14f, 1f)
+                        : new Color(0.11f, 0.34f, 0.38f, 1f));
+                }
+            }
             var sigBuilder = new System.Text.StringBuilder(192);
             sigBuilder.Append(room.roomCode).Append('|')
                 .Append(room.hostPlayerId).Append('|')
@@ -2897,6 +3042,9 @@ namespace TheLastSignal.UI
             if (quickMatchButton != null) quickMatchButton.interactable = !busy;
             if (cancelQueueButton != null) cancelQueueButton.interactable = !busy;
             if (readyButton != null) readyButton.interactable = !busy;
+            if (roomPrivacyButton != null) roomPrivacyButton.interactable = !busy && roomManager != null && roomManager.IsHost;
+            if (mainRejoinButton != null) mainRejoinButton.interactable = !busy;
+            if (onlineRejoinButton != null) onlineRejoinButton.interactable = !busy;
             if (leaveButton != null) leaveButton.interactable = !busy;
             if (startMatchButton != null)
             {
@@ -3146,6 +3294,12 @@ namespace TheLastSignal.UI
 
             nameInputField = CreateInputField(onlineCard.transform, L("Nhập tên hiển thị...", "Enter display name..."), 24, 38f);
 
+            onlineRejoinButton = CreateStyledButton(onlineCard.transform, L("QUAY LẠI TRẬN ĐANG CHƠI", "REJOIN ACTIVE MATCH"),
+                new Color(0.10f, 0.42f, 0.48f, 1f), 0f, 40f, 14f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            onlineRejoinButtonText = onlineRejoinButton.GetComponentInChildren<TextMeshProUGUI>();
+            onlineRejoinButton.onClick.AddListener(OnRejoinActiveMatchClicked);
+            onlineRejoinButton.gameObject.SetActive(false);
+
             createRoomButton = CreateStyledButton(onlineCard.transform, L("TẠO PHÒNG MỚI (CHỦ PHÒNG)", "CREATE ROOM (HOST)"),
                 new Color(0.58f, 0.09f, 0.11f, 1f), 0f, 40f, 14.5f);
             createRoomButton.onClick.AddListener(OnCreateRoomClicked);
@@ -3284,12 +3438,18 @@ namespace TheLastSignal.UI
             headerLayout.childForceExpandHeight = false;
             headerLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 115f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 26f);
+            CreateLabel(codeCard.transform, L("MÃ PHÒNG:", "ROOM CODE:"), 110f, textMuted, 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 26f);
             roomCodeDisplay = CreateLabel(codeCard.transform, "------", 0f, new Color(0.98f, 0.84f, 0.84f, 1f), 22f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 30f);
             SetFlexibleWidth(roomCodeDisplay.gameObject, 1f);
 
+            roomPrivacyButton = CreateStyledButton(codeCard.transform, L("CÔNG KHAI", "PUBLIC"),
+                new Color(0.11f, 0.34f, 0.38f, 1f), 124f, 34f, 11.5f);
+            roomPrivacyButtonBg = roomPrivacyButton.GetComponent<Image>();
+            roomPrivacyButtonText = roomPrivacyButton.GetComponentInChildren<TextMeshProUGUI>();
+            roomPrivacyButton.onClick.AddListener(OnToggleRoomPrivacyClicked);
+
             copyCodeButton = CreateStyledButton(codeCard.transform, L("SAO CHÉP", "COPY"),
-                new Color(0.11f, 0.14f, 0.20f, 1f), 115f, 34f, 12.5f);
+                new Color(0.11f, 0.14f, 0.20f, 1f), 106f, 34f, 12.5f);
             copyButtonText = copyCodeButton.GetComponentInChildren<TextMeshProUGUI>();
             copyCodeButton.onClick.AddListener(OnCopyCodeClicked);
 
@@ -4190,6 +4350,37 @@ namespace TheLastSignal.UI
             Color primaryBorderHov = new Color(0.42f, 0.72f, 0.84f, 0.56f);
 
             Color hoverCyanBar = new Color(0.36f, 0.74f, 0.88f, 0.94f);
+
+            // Active Match Rejoin Banner (tự động hiện khi người chơi vừa thoát/rớt khỏi trận đang còn chạy)
+            mainRejoinCard = new GameObject("ActiveMatchRejoinCard", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            mainRejoinCard.transform.SetParent(column.transform, false);
+            LayoutElement rjLe = mainRejoinCard.GetComponent<LayoutElement>();
+            rjLe.minHeight = 62f;
+            rjLe.preferredHeight = 62f;
+            Image rjBg = mainRejoinCard.GetComponent<Image>();
+            rjBg.color = new Color(0.055f, 0.145f, 0.180f, 0.94f);
+            AddOutline(mainRejoinCard, new Color(0.24f, 0.86f, 0.92f, 0.82f), 1.4f);
+
+            HorizontalLayoutGroup rjHlg = mainRejoinCard.GetComponent<HorizontalLayoutGroup>();
+            rjHlg.padding = new RectOffset(16, 12, 8, 8);
+            rjHlg.spacing = 12f;
+            rjHlg.childAlignment = TextAnchor.MiddleLeft;
+            rjHlg.childControlWidth = true;
+            rjHlg.childControlHeight = true;
+            rjHlg.childForceExpandWidth = false;
+            rjHlg.childForceExpandHeight = false;
+
+            GameObject rjTextBlock = CreateVerticalBlock("RejoinTextBlock", mainRejoinCard.transform, 2f);
+            SetFlexibleWidth(rjTextBlock, 1f);
+            CreateLabel(rjTextBlock.transform, L("PHÁT HIỆN TRẬN ĐẤU ĐANG DIỄN RA", "ACTIVE MATCH IN PROGRESS"), 0f,
+                new Color(0.32f, 0.94f, 0.88f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 18f);
+            mainRejoinDescText = CreateLabel(rjTextBlock.transform, L("Trận đấu vẫn đang tiếp diễn", "Match is still ongoing"), 0f,
+                new Color(0.84f, 0.92f, 0.98f, 0.96f), 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 16f);
+
+            mainRejoinButton = CreateStyledButton(mainRejoinCard.transform, L("QUAY LẠI TRẬN", "REJOIN MATCH"),
+                new Color(0.10f, 0.50f, 0.44f, 1f), 170f, 40f, 13.5f, MainMenuBackdropAudio.MenuSfxKind.ConfirmHeavy);
+            mainRejoinButton.onClick.AddListener(OnRejoinActiveMatchClicked);
+            mainRejoinCard.SetActive(false);
 
             // Tier 1: Primary Tactical Survival Actions (clean label hierarchy + right-aligned player tag)
             Button btnSolo = CreateHorrorMenuButton(

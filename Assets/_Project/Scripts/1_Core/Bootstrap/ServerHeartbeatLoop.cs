@@ -32,6 +32,18 @@ namespace TheLastSignal.Core.Bootstrap
 
         public void Tick(float deltaTime, int connectedPlayerCount, string sessionState)
         {
+            Tick(deltaTime, connectedPlayerCount, sessionState, 0f, 0f, 0, 0);
+        }
+
+        public void Tick(
+            float deltaTime,
+            int connectedPlayerCount,
+            string sessionState,
+            float serverFps,
+            float avgFrameTimeMs,
+            int activeReconnects,
+            int afkPlayerCount)
+        {
             UptimeSeconds += deltaTime;
             timeSinceLastHeartbeat += deltaTime;
 
@@ -41,16 +53,31 @@ namespace TheLastSignal.Core.Bootstrap
             }
 
             timeSinceLastHeartbeat = 0f;
-            _ = SendHeartbeatAsync(connectedPlayerCount, sessionState);
+            _ = SendHeartbeatAsync(connectedPlayerCount, sessionState, serverFps, avgFrameTimeMs, activeReconnects, afkPlayerCount);
         }
 
-        private async Task SendHeartbeatAsync(int connectedPlayerCount, string sessionState)
+        private async Task SendHeartbeatAsync(
+            int connectedPlayerCount,
+            string sessionState,
+            float serverFps,
+            float avgFrameTimeMs,
+            int activeReconnects,
+            int afkPlayerCount)
         {
             heartbeatInFlight = true;
 
             try
             {
-                HeartbeatResult result = await backendClient.SendHeartbeatAsync(connectedPlayerCount, sessionState, UptimeSeconds);
+                HeartbeatResult result = backendClient is ITelemetryBackendClient telemetry
+                    ? await telemetry.SendHeartbeatAsync(
+                        connectedPlayerCount,
+                        sessionState,
+                        UptimeSeconds,
+                        serverFps,
+                        avgFrameTimeMs,
+                        activeReconnects,
+                        afkPlayerCount)
+                    : await backendClient.SendHeartbeatAsync(connectedPlayerCount, sessionState, UptimeSeconds);
 
                 if (result.Directive == HeartbeatDirective.Shutdown)
                 {

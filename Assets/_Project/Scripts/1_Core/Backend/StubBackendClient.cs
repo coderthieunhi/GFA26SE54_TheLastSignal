@@ -17,7 +17,7 @@ namespace TheLastSignal.Core.Backend
     /// that genuinely needs it - see LaunchModeConfig.StubAcceptAnyToken / "-stubAcceptAny".
     /// </para>
     /// </summary>
-    public class StubBackendClient : IBackendClient
+    public class StubBackendClient : ITelemetryBackendClient
     {
         private readonly string expectedToken;
         private readonly bool acceptAnyToken;
@@ -71,6 +71,20 @@ namespace TheLastSignal.Core.Backend
         {
             Debug.Log($"[StubBackendClient] Heartbeat (stub, no-op): players={connectedPlayerCount}, " +
                       $"state={sessionState}, uptime={uptimeSeconds:F0}s.");
+            return Task.FromResult(new HeartbeatResult(acknowledged: true, directive: HeartbeatDirective.None));
+        }
+
+        public Task<HeartbeatResult> SendHeartbeatAsync(
+            int connectedPlayerCount,
+            string sessionState,
+            float uptimeSeconds,
+            float serverFps,
+            float avgFrameTimeMs,
+            int activeReconnects,
+            int afkPlayerCount)
+        {
+            Debug.Log($"[StubBackendClient] Heartbeat (stub, no-op): players={connectedPlayerCount}, " +
+                      $"state={sessionState}, uptime={uptimeSeconds:F0}s, fps={serverFps:F1}, afk={afkPlayerCount}.");
             return Task.FromResult(new HeartbeatResult(acknowledged: true, directive: HeartbeatDirective.None));
         }
 
