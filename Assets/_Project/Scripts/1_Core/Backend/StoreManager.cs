@@ -111,7 +111,7 @@ namespace TheLastSignal.Core.Backend
             }
         }
 
-        public async Task<bool> CheckoutAsync(string skinId)
+        public async Task<bool> CheckoutAsync(string skinId, string backendUrlOverride = null)
         {
             if (!AuthSession.IsLoggedIn)
             {
@@ -121,7 +121,9 @@ namespace TheLastSignal.Core.Backend
 
             try
             {
-                CheckoutResponseDto checkout = await ResolveApiClient(null).CheckoutAsync(skinId);
+                // Pass the backend URL through (mirrors RefreshCatalogAsync) so checkout can never fall
+                // back to the localhost default if it's ever invoked before a catalog refresh.
+                CheckoutResponseDto checkout = await ResolveApiClient(backendUrlOverride).CheckoutAsync(skinId);
                 if (checkout == null || string.IsNullOrEmpty(checkout.checkoutUrl))
                 {
                     OnError?.Invoke(GameLocalization.Text("Không nhận được liên kết thanh toán từ PayOS.", "Did not receive a PayOS checkout URL."));
@@ -242,8 +244,7 @@ namespace TheLastSignal.Core.Backend
                 if (tx.IsPaid)
                 {
                     pollCoroutine = null;
-                    OnPurchaseCompleted?.Invoke(skinId);
-                    _ = RefreshCatalogAsync();
+                    CompletePurchaseAsync(skinId);
                     yield break;
                 }
 
@@ -262,6 +263,20 @@ namespace TheLastSignal.Core.Backend
             OnPurchaseFailed?.Invoke(GameLocalization.Text(
                 "Hết thời gian chờ xác nhận thanh toán. Vui lòng kiểm tra lại giao dịch sau.",
                 "Timed out waiting for payment confirmation. Please check your transaction later."));
+        }
+
+        /// <summary>
+        /// Called once a purchase settles PAID. Refresh so the skin reads as owned, announce the
+        /// completion, then auto-equip it (EquipAsync re-refreshes and fires OnEquipped) - so the player
+        /// goes Buy -> pay -> wearing it, with no second click. Fire-and-forget async void mirrors the
+        /// existing `_ = RefreshCatalogAsync()` pattern; both awaited calls catch their own errors and
+        /// surface them via OnError, so nothing escapes here.
+        /// </summary>
+        private async void CompletePurchaseAsync(string skinId)
+        {
+            await RefreshCatalogAsync();   // skin now reads as owned
+            await EquipAsync(skinId);      // auto-equip: fires OnEquipped + re-refreshes catalog
+            OnPurchaseCompleted?.Invoke(skinId); // fired last so the "unlocked & equipped" message is the final state
         }
 
         public static string NormalizeSkinRole(string rawRole)

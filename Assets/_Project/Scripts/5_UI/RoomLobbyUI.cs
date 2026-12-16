@@ -2782,7 +2782,8 @@ namespace TheLastSignal.UI
         {
             if (storeManager == null || storeManager.IsAwaitingPayment) return;
             SetStoreStatus(L("Đang tạo đơn thanh toán...", "Creating checkout order..."));
-            await storeManager.CheckoutAsync(skinId);
+            string backendUrl = roomManager != null ? roomManager.BackendUrl : RoomManager.DefaultOnlineBackendUrl;
+            await storeManager.CheckoutAsync(skinId, backendUrl);
         }
 
         private async void OnEquipSkinClicked(string skinId)
@@ -2906,11 +2907,17 @@ namespace TheLastSignal.UI
 
         private void HandleStorePurchaseCompleted(string skinId)
         {
-            SetStoreStatus(L("Thanh toán thành công! Trang phục đã được mở khóa.", "Payment completed! Outfit unlocked."));
+            // By the time this fires the skin is already auto-equipped (StoreManager.CompletePurchaseAsync)
+            // and the catalog has been refreshed, so RebuildStoreList has re-selected it as equipped.
+            SetStoreStatus(L("Thanh toán thành công! Trang phục đã được mở khóa và trang bị.",
+                "Payment successful! Outfit unlocked and equipped."));
         }
 
         private void HandleStorePurchaseFailed(string reason)
         {
+            // Polling already cleared IsAwaitingPayment; re-render the list (restores the actionable
+            // "PURCHASE NOW" preview button for the selected skin), then show why it didn't go through.
+            RebuildStoreList();
             SetStoreStatus(reason);
         }
 
