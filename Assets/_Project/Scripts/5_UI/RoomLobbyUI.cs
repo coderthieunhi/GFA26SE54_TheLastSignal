@@ -210,6 +210,14 @@ namespace TheLastSignal.UI
         private string lastRoomRenderSignature;
         private float queueWaitSeconds;
         private float lastQueueLabelTick = -1f;
+        // WF-01 F-03 quick-match UX state: live "N/4 found" count, the auto-start launch flag + its
+        // fallback watchdog, and a bounded auto-retry counter for search-timeouts.
+        private int lastQueuedCount = 0;
+        private bool isQuickMatchLaunch = false;
+        private int quickMatchRetries = 0;
+        private Coroutine quickMatchLaunchWatchdog;
+        private const int MaxQuickMatchRetries = 2;
+        private const int QuickMatchRequiredCrew = 4;
         private Coroutine copyFeedbackCoroutine;
         private Coroutine errorBannerCoroutine;
         private Coroutine panelFadeCoroutine;
@@ -444,11 +452,13 @@ namespace TheLastSignal.UI
                 matchmakingManager.OnTicketUpdated -= HandleTicketUpdated;
                 matchmakingManager.OnMatched -= HandleMatchmakingMatched;
                 matchmakingManager.OnCancelled -= HandleMatchmakingCancelled;
+                matchmakingManager.OnTimedOut -= HandleMatchmakingTimedOut;
                 matchmakingManager.OnError -= HandleMatchmakingError;
 
                 matchmakingManager.OnTicketUpdated += HandleTicketUpdated;
                 matchmakingManager.OnMatched += HandleMatchmakingMatched;
                 matchmakingManager.OnCancelled += HandleMatchmakingCancelled;
+                matchmakingManager.OnTimedOut += HandleMatchmakingTimedOut;
                 matchmakingManager.OnError += HandleMatchmakingError;
             }
 
@@ -533,6 +543,7 @@ namespace TheLastSignal.UI
                 matchmakingManager.OnTicketUpdated -= HandleTicketUpdated;
                 matchmakingManager.OnMatched -= HandleMatchmakingMatched;
                 matchmakingManager.OnCancelled -= HandleMatchmakingCancelled;
+                matchmakingManager.OnTimedOut -= HandleMatchmakingTimedOut;
                 matchmakingManager.OnError -= HandleMatchmakingError;
             }
 
@@ -1291,24 +1302,19 @@ namespace TheLastSignal.UI
 
             SaveDisplayName(displayName);
             ClearErrorMessage();
+            quickMatchRetries = 0;
+            isQuickMatchLaunch = false;
+            lastQueuedCount = 0;
             SetBusy(true, L("Đang tìm phòng chờ phù hợp...", "Finding an available crew lobby..."));
             ShowQueueView();
 
             await roomManager.LeaveStaleRoomIfAnyAsync();
-            bool matchedImmediately = false;
-            void TrackImmediateMatch(string _) => matchedImmediately = true;
-            matchmakingManager.OnMatched += TrackImmediateMatch;
-            bool success;
-            try
-            {
-                success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
-            }
-            finally
-            {
-                matchmakingManager.OnMatched -= TrackImmediateMatch;
-            }
+            bool success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
 
-            if (!matchedImmediately)
+            // If the join matched instantly, OnMatched already ran HandleMatchmakingMatched, which set
+            // isQuickMatchLaunch + its own "Launching..." overlay - leave that in place. Otherwise we're
+            // QUEUED, so drop the overlay to make the queue view (with its Cancel button) interactive.
+            if (!isQuickMatchLaunch)
             {
                 SetBusy(false);
             }
@@ -1323,19 +1329,28 @@ namespace TheLastSignal.UI
             if (isBusy) return;
 
             SetBusy(true, L("Đang hủy tìm trận...", "Cancelling matchmaking..."));
+            bool cancelled = true;
             try
             {
                 if (matchmakingManager != null)
                 {
-                    await matchmakingManager.CancelQueueAsync();
+                    cancelled = await matchmakingManager.CancelQueueAsync();
                 }
             }
             finally
             {
                 SetBusy(false);
-                if (currentView == MenuScreenView.Queue)
+                quickMatchRetries = 0;
+                // Only leave the queue if the server actually confirmed the cancel. If it couldn't be
+                // confirmed, the manager resumed polling and we stay here so a still-QUEUED ticket can't
+                // silently match us after we "left" - the queue's own events then drive the UI.
+                if (cancelled && currentView == MenuScreenView.Queue)
                 {
                     ShowMenuView();
+                }
+                else if (!cancelled)
+                {
+                    RefreshQueueStatusLabel();
                 }
             }
         }
@@ -1421,9 +1436,21 @@ namespace TheLastSignal.UI
 
         private void HandleRoomJoined(RoomDto room)
         {
-            SetBusy(false);
             ShowRoomView();
             RefreshRoomView(room);
+
+            if (isQuickMatchLaunch)
+            {
+                // Quick-match: the backend auto-readies + auto-starts this room, so present a "launching"
+                // overlay rather than an idle lobby. A watchdog reveals the (already all-ready) lobby for a
+                // manual start if the auto-start never arrives (e.g. a server-launch failure left it WAITING).
+                SetBusy(true, L("Đã ghép trận! Đang khởi chạy nhiệm vụ...", "Match found! Launching mission..."));
+                ArmQuickMatchLaunchWatchdog();
+            }
+            else
+            {
+                SetBusy(false);
+            }
         }
 
         private void HandleRoomUpdated(RoomDto room)
@@ -1435,6 +1462,10 @@ namespace TheLastSignal.UI
 
         private void HandleMatchStarting(RoomDto room)
         {
+            // The (quick-match or manual) match is now launching for real - hand off to the connect flow
+            // and retire the quick-match launch watchdog so it can't later tear down this overlay.
+            isQuickMatchLaunch = false;
+            ClearQuickMatchLaunchWatchdog();
             SetBusy(true, L("Trận đấu đang bắt đầu! Đang kết nối vào máy chủ...", "Match starting! Connecting to game server..."));
 
             string host = !string.IsNullOrEmpty(room.serverHost) ? room.serverHost : "127.0.0.1";
@@ -1494,6 +1525,8 @@ namespace TheLastSignal.UI
 
         private void HandleRoomLeft()
         {
+            isQuickMatchLaunch = false;
+            ClearQuickMatchLaunchWatchdog();
             SetBusy(false);
             lastRoomRenderSignature = null;
             ShowMenuView();
@@ -1503,17 +1536,23 @@ namespace TheLastSignal.UI
         {
             if (ticket != null && ticket.IsQueued)
             {
+                lastQueuedCount = Mathf.Clamp(ticket.queuedCount, 0, QuickMatchRequiredCrew);
                 RefreshQueueStatusLabel();
             }
         }
 
         private async void HandleMatchmakingMatched(string roomCode)
         {
+            // Mark this as a quick-match launch so HandleRoomJoined presents the launching overlay (not an
+            // idle lobby), and so OnQuickMatchClicked's post-join code leaves the overlay up for an instant match.
+            isQuickMatchLaunch = true;
+            quickMatchRetries = 0;
             SetBusy(true, L("Đã ghép trận! Đang vào phòng...", "Match found! Entering room..."));
 
             bool success = await roomManager.AttachToMatchedRoomAsync(roomCode);
             if (!success)
             {
+                isQuickMatchLaunch = false;
                 SetBusy(false);
                 ShowMenuView();
             }
@@ -1522,6 +1561,9 @@ namespace TheLastSignal.UI
 
         private void HandleMatchmakingCancelled()
         {
+            isQuickMatchLaunch = false;
+            quickMatchRetries = 0;
+            ClearQuickMatchLaunchWatchdog();
             SetBusy(false);
             if (currentView == MenuScreenView.Queue)
             {
@@ -1529,14 +1571,101 @@ namespace TheLastSignal.UI
             }
         }
 
+        /// <summary>WF-01 F-03: the ticket EXPIRED without finding a crew. Rather than dumping the player
+        /// straight to the menu, auto-retry the search a bounded number of times (the queue may just be
+        /// thin), and only fall back to the menu with a clear message once retries are exhausted.</summary>
+        private void HandleMatchmakingTimedOut()
+        {
+            if (currentView != MenuScreenView.Queue)
+            {
+                SetBusy(false);
+                return;
+            }
+
+            if (quickMatchRetries < MaxQuickMatchRetries && matchmakingManager != null && roomManager != null)
+            {
+                quickMatchRetries++;
+                if (queueStatusText != null)
+                {
+                    queueStatusText.text = L("Chưa tìm thấy phi hành đoàn — đang tìm lại...",
+                        "No crew found yet — searching again...");
+                }
+                RequeueQuickMatch();
+            }
+            else
+            {
+                quickMatchRetries = 0;
+                SetBusy(false);
+                ShowMenuView();
+                ShowErrorMessage(L("Chưa tìm được trận phù hợp. Vui lòng thử lại.",
+                    "Couldn't find a match right now. Please try Quick Match again."));
+            }
+        }
+
+        private async void RequeueQuickMatch()
+        {
+            string displayName = ResolveDisplayNameInput();
+            if (string.IsNullOrEmpty(displayName) || matchmakingManager == null || roomManager == null)
+            {
+                SetBusy(false);
+                ShowMenuView();
+                return;
+            }
+
+            queueWaitSeconds = 0f;
+            lastQueueLabelTick = -1f;
+            lastQueuedCount = 0;
+            bool success = await matchmakingManager.JoinQueueAsync(roomManager.BackendUrl, displayName);
+            if (!success && currentView == MenuScreenView.Queue)
+            {
+                ShowMenuView();
+            }
+        }
+
         private void HandleMatchmakingError(string message)
         {
+            isQuickMatchLaunch = false;
+            quickMatchRetries = 0;
+            ClearQuickMatchLaunchWatchdog();
             SetBusy(false);
             if (currentView == MenuScreenView.Queue)
             {
                 ShowMenuView();
             }
             ShowErrorMessage(message);
+        }
+
+        private void ArmQuickMatchLaunchWatchdog()
+        {
+            ClearQuickMatchLaunchWatchdog();
+            quickMatchLaunchWatchdog = StartCoroutine(QuickMatchLaunchWatchdogRoutine());
+        }
+
+        private void ClearQuickMatchLaunchWatchdog()
+        {
+            if (quickMatchLaunchWatchdog != null)
+            {
+                StopCoroutine(quickMatchLaunchWatchdog);
+                quickMatchLaunchWatchdog = null;
+            }
+        }
+
+        private IEnumerator QuickMatchLaunchWatchdogRoutine()
+        {
+            yield return new WaitForSecondsRealtime(18f);
+            quickMatchLaunchWatchdog = null;
+
+            // Still "launching" with no connect under way => the auto-start never happened (e.g. the
+            // server launch failed and the room was left WAITING). Reveal the all-ready lobby so the host
+            // can start it manually - a one-click fallback, not a dead end.
+            if (isQuickMatchLaunch && isBusy && directConnectTimeoutCoroutine == null
+                && currentView == MenuScreenView.RoomLobby)
+            {
+                isQuickMatchLaunch = false;
+                SetBusy(false);
+                ShowErrorMessage(L("Tự khởi chạy lâu hơn dự kiến — chủ phòng có thể bắt đầu thủ công.",
+                    "Auto-start is taking longer than expected — the host can start the match manually."));
+            }
         }
 
         private void HandleErrorReceived(string errorMessage)
@@ -1762,10 +1891,12 @@ namespace TheLastSignal.UI
             if (queueStatusText == null) return;
             int totalSec = Mathf.Max(0, Mathf.FloorToInt(queueWaitSeconds));
             string timerText = $"{totalSec / 60:00}:{totalSec % 60:00}";
+            int found = Mathf.Clamp(lastQueuedCount, 0, QuickMatchRequiredCrew);
+            string crewText = L($"Phi hành đoàn: {found}/{QuickMatchRequiredCrew}", $"Crew found: {found}/{QuickMatchRequiredCrew}");
             string name = ResolveDisplayNameInput();
             queueStatusText.text = string.IsNullOrWhiteSpace(name)
-                ? L($"Đang tìm & ghép vào phòng chờ cùng phi hành đoàn...\nThời gian chờ: {timerText}", $"Finding & matching into a crew lobby...\nElapsed: {timerText}")
-                : L($"Đang tìm & ghép phòng chờ cho \"{name}\"...\nThời gian chờ: {timerText}", $"Finding & matching a lobby for \"{name}\"...\nElapsed: {timerText}");
+                ? L($"Đang tìm & ghép vào phòng chờ cùng phi hành đoàn...\n{crewText} • Thời gian chờ: {timerText}", $"Finding & matching into a crew lobby...\n{crewText} • Elapsed: {timerText}")
+                : L($"Đang tìm & ghép phòng chờ cho \"{name}\"...\n{crewText} • Thời gian chờ: {timerText}", $"Finding & matching a lobby for \"{name}\"...\n{crewText} • Elapsed: {timerText}");
         }
 
         /// <summary>WF-01 F-04: opens the skin store - requires login same as Online, and kicks off a
