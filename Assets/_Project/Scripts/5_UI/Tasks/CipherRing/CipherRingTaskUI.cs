@@ -358,35 +358,16 @@ namespace TheLastSignal.UI.Tasks
 
         #endregion
 
-        #region Gear-Coupled Rotation Logic
+        #region Independent Ring Rotation Logic
 
         /// <summary>
-        /// Rotates the manipulated ring by delta, driving both remaining rings via full 3-way cascading gear linkage!
+        /// Rotates only the selected/manipulated ring independently (coupled ring rule removed).
         /// </summary>
         private void ApplyGearCoupledRotation(int ringIndex, float delta)
         {
             if (isFinished) return;
 
-            switch (ringIndex)
-            {
-                case 0: // Outer Ring Manipulated (1.0x) -> Drives Mid (+0.65x) & Inner (-0.35x)
-                    RotateRing(0, delta);
-                    RotateRing(1, delta * 0.65f);
-                    RotateRing(2, -delta * 0.35f);
-                    break;
-
-                case 1: // Mid Ring Manipulated (1.0x) -> Drives Outer (-0.50x) & Inner (+0.60x)
-                    RotateRing(1, delta);
-                    RotateRing(0, -delta * 0.50f);
-                    RotateRing(2, delta * 0.60f);
-                    break;
-
-                case 2: // Inner Ring Manipulated (1.0x) -> Drives Mid (-0.45x) & Outer (+0.30x)
-                    RotateRing(2, delta);
-                    RotateRing(1, -delta * 0.45f);
-                    RotateRing(0, delta * 0.30f);
-                    break;
-            }
+            RotateRing(ringIndex, delta);
 
             // Audio Ratchet Tick Accumulation
             accumulatedRatchetAngle += Mathf.Abs(delta);
@@ -563,6 +544,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.CipherRingAlignment);
+            }
             else
             {
                 CloseMinigame();
@@ -575,7 +560,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void Open(PlayerController player, TaskLocation taskLocation)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -597,12 +582,9 @@ namespace TheLastSignal.UI.Tasks
 
             RefreshHeaderLabel();
 
-            // Scramble initial angles with non-aligned offsets
-            int seed = 42;
-            if (taskLocation != null)
-            {
-                seed = taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f);
-            }
+            int seed = taskLocation != null
+                ? taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f)
+                : UnityEngine.Random.Range(1, 99999);
             System.Random rng = new System.Random(seed);
 
             // Randomize starting angles between 45° and 315° (away from 0° alignment)
@@ -625,6 +607,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
@@ -720,14 +703,6 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (telemBayT.Find("LockCard/Row_0/Label")?.TryGetComponent(out TextMeshProUGUI lr0) == true)
                     lr0.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI CHỐT:", "LOCK STATUS:");
-                if (telemBayT.Find("LegendCard/LegendText")?.TryGetComponent(out TextMeshProUGUI leg) == true)
-                {
-                    leg.text = TheLastSignal.Core.GameLocalization.Text(
-                        "<b>CƠ CHẾ KHỚP NỐI:</b>\n" +
-                        "Các vòng liên kết bánh răng với nhau — xoay một vòng sẽ kéo hai vòng còn lại. Căn lần lượt <b>Ngoài -> Giữa -> Trong</b> lên tia laser phía trên.",
-                        "<b>COUPLED RING RULE:</b>\n" +
-                        "All three rings are linked — rotating one turns the others. Align <b>Outer -> Mid -> Inner</b> to the top laser beam.");
-                }
                 if (telemBayT.Find("ControlsCard/CtrlText")?.TryGetComponent(out TextMeshProUGUI ctrl) == true)
                 {
                     ctrl.text = TheLastSignal.Core.GameLocalization.Text(
@@ -774,6 +749,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         #endregion
@@ -1273,44 +1249,15 @@ namespace TheLastSignal.UI.Tasks
             barTxt.alignment = TextAlignmentOptions.Center;
             barTxt.color = Color.white;
 
-            // Gear Ratio Coupling Legend Card
-            GameObject legendCardGo = new GameObject("LegendCard", typeof(RectTransform), typeof(Image));
-            legendCardGo.transform.SetParent(telemBayGo.transform, false);
-            RectTransform legcRect = legendCardGo.GetComponent<RectTransform>();
-            legcRect.anchorMin = new Vector2(0f, 1f);
-            legcRect.anchorMax = new Vector2(1f, 1f);
-            legcRect.pivot = new Vector2(0.5f, 1f);
-            legcRect.anchoredPosition = new Vector2(0, -278);
-            legcRect.sizeDelta = new Vector2(-28, 86);
-            Image legcImg = legendCardGo.GetComponent<Image>();
-            legcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
-
-            GameObject legendTextGo = new GameObject("LegendText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            legendTextGo.transform.SetParent(legendCardGo.transform, false);
-            RectTransform ltRect = legendTextGo.GetComponent<RectTransform>();
-            ltRect.anchorMin = Vector2.zero;
-            ltRect.anchorMax = Vector2.one;
-            ltRect.offsetMin = new Vector2(10, 6);
-            ltRect.offsetMax = new Vector2(-10, -6);
-            TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
-            legTxt.text = TheLastSignal.Core.GameLocalization.Text(
-                          "<b>CƠ CHẾ KHỚP NỐI:</b>\n" +
-                          "Các vòng liên kết bánh răng với nhau — xoay một vòng sẽ kéo hai vòng còn lại. Căn lần lượt <b>Ngoài -> Giữa -> Trong</b> lên tia laser phía trên.",
-                          "<b>COUPLED RING RULE:</b>\n" +
-                          "All three rings are linked — rotating one turns the others. Align <b>Outer -> Mid -> Inner</b> to the top laser beam.");
-            legTxt.fontSize = 11.5f;
-            legTxt.lineSpacing = 4f;
-            legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
-
-            // Controls Guideline Plate
+            // Controls Guideline Plate (expanded cleanly after removing Coupled Ring Rule)
             GameObject controlsCardGo = new GameObject("ControlsCard", typeof(RectTransform), typeof(Image));
             controlsCardGo.transform.SetParent(telemBayGo.transform, false);
             RectTransform ccardRect = controlsCardGo.GetComponent<RectTransform>();
             ccardRect.anchorMin = new Vector2(0f, 0f);
             ccardRect.anchorMax = new Vector2(1f, 0f);
             ccardRect.pivot = new Vector2(0.5f, 0f);
-            ccardRect.anchoredPosition = new Vector2(0, 8);
-            ccardRect.sizeDelta = new Vector2(-28, 102);
+            ccardRect.anchoredPosition = new Vector2(0, 14);
+            ccardRect.sizeDelta = new Vector2(-28, 178);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 

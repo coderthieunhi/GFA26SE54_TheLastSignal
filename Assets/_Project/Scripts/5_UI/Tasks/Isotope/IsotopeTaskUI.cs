@@ -592,6 +592,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.IsotopeDecryption);
+            }
             else
             {
                 CloseMinigame();
@@ -768,7 +772,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void Open(PlayerController player, TaskLocation taskLocation)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -789,12 +793,9 @@ namespace TheLastSignal.UI.Tasks
 
             RefreshHeaderLabel();
 
-            // Generate secret code
-            int seed = 42;
-            if (taskLocation != null)
-            {
-                seed = taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f);
-            }
+            int seed = taskLocation != null
+                ? taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f)
+                : UnityEngine.Random.Range(1, 99999);
             GenerateSecretCode(seed);
 
             // Reset Board State
@@ -847,6 +848,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
@@ -980,28 +982,14 @@ namespace TheLastSignal.UI.Tasks
                 if (telemBayT.Find("LegendCard/LegendText")?.TryGetComponent(out TextMeshProUGUI leg) == true)
                 {
                     leg.text = TheLastSignal.Core.GameLocalization.Text(
-                        "<b>PHẢN HỒI TỪNG Ô ĐỒNG VỊ:</b>\n" +
-                        "<color=#00FF7F>ĐÈN XANH LÁ</color> : Đúng đồng vị & ĐÚNG ô này\n" +
-                        "<color=#FFD700>ĐÈN VÀNG</color>    : Có trong mã nhưng SAI ô\n" +
-                        "<color=#607080>ĐÈN TỐI</color>     : KHÔNG có trong chuỗi mã",
-                        "<b>PER-SLOT SENSOR FEEDBACK:</b>\n" +
-                        "<color=#00FF7F>GREEN PIN</color> : Correct isotope in THIS slot\n" +
-                        "<color=#FFD700>YELLOW PIN</color>: In code, WRONG slot\n" +
-                        "<color=#607080>DARK PIN</color>  : NOT in secret code");
+                        "<color=#00FF7F>● XANH</color> Đúng ô   •   <color=#FFD700>● VÀNG</color> Sai ô\n<color=#607080>● TỐI</color> Không có trong mã",
+                        "<color=#00FF7F>● GREEN</color> Exact   •   <color=#FFD700>● YELLOW</color> Wrong slot\n<color=#607080>● DARK</color> Not in code");
                 }
                 if (telemBayT.Find("ControlsCard/CtrlText")?.TryGetComponent(out TextMeshProUGUI ctrl) == true)
                 {
                     ctrl.text = TheLastSignal.Core.GameLocalization.Text(
-                        "<b>ĐIỀU KHIỂN GIẢI MÃ:</b>\n" +
-                        "- <b>[1 - 6]</b>: Chọn đồng vị (hoặc bấm nút ở bảng bên trái)\n" +
-                        "- <b>[BACKSPACE / DEL]</b>: Xóa ô hiện tại\n" +
-                        "- <b>[ENTER / SPACE]</b>: Gửi & Kiểm tra chuỗi\n" +
-                        "- <b>[ESC / BẤM X]</b>: Ngắt khẩn cấp & Đóng bảng",
-                        "<b>DECRYPTION CONTROLS:</b>\n" +
-                        "- <b>[1 - 6]</b>: Select isotope (or click buttons on the left panel)\n" +
-                        "- <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
-                        "- <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
-                        "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close");
+                        "<b>[1–6]</b> Chọn   •   <b>[BACKSPACE]</b> Xóa\n<b>[ENTER]</b> Gửi   •   <b>[ESC]</b> Thoát",
+                        "<b>[1–6]</b> Pick   •   <b>[BACKSPACE]</b> Clear\n<b>[ENTER]</b> Send   •   <b>[ESC]</b> Exit");
                 }
             }
         }
@@ -1036,6 +1024,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         #endregion
@@ -1546,7 +1535,7 @@ namespace TheLastSignal.UI.Tasks
             lcRect.anchorMax = new Vector2(1f, 1f);
             lcRect.pivot = new Vector2(0.5f, 1f);
             lcRect.anchoredPosition = new Vector2(0, -298);
-            lcRect.sizeDelta = new Vector2(-24, 120);
+            lcRect.sizeDelta = new Vector2(-24, 78);
             Image lcImg = legendCardGo.GetComponent<Image>();
             lcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
 
@@ -1559,16 +1548,11 @@ namespace TheLastSignal.UI.Tasks
             ltRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
             legTxt.text = TheLastSignal.Core.GameLocalization.Text(
-                          "<b>PHẢN HỒI TỪNG Ô ĐỒNG VỊ:</b>\n" +
-                          "<color=#00FF7F>ĐÈN XANH LÁ</color> : Đúng đồng vị & ĐÚNG ô này\n" +
-                          "<color=#FFD700>ĐÈN VÀNG</color>    : Có trong mã nhưng SAI ô\n" +
-                          "<color=#607080>ĐÈN TỐI</color>     : KHÔNG có trong chuỗi mã",
-                          "<b>PER-SLOT SENSOR FEEDBACK:</b>\n" +
-                          "<color=#00FF7F>GREEN PIN</color> : Correct isotope in THIS slot\n" +
-                          "<color=#FFD700>YELLOW PIN</color>: In code, WRONG slot\n" +
-                          "<color=#607080>DARK PIN</color>  : NOT in secret code");
-            legTxt.fontSize = 13;
-            legTxt.lineSpacing = 14f;
+                          "<color=#00FF7F>● XANH</color> Đúng ô   •   <color=#FFD700>● VÀNG</color> Sai ô\n<color=#607080>● TỐI</color> Không có trong mã",
+                          "<color=#00FF7F>● GREEN</color> Exact   •   <color=#FFD700>● YELLOW</color> Wrong slot\n<color=#607080>● DARK</color> Not in code");
+            legTxt.fontSize = 13.5f;
+            legTxt.lineSpacing = 12f;
+            legTxt.alignment = TextAlignmentOptions.Center;
             legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
 
             // Controls Guideline Plate
@@ -1579,7 +1563,7 @@ namespace TheLastSignal.UI.Tasks
             ccRect.anchorMax = new Vector2(1f, 0f);
             ccRect.pivot = new Vector2(0.5f, 0f);
             ccRect.anchoredPosition = new Vector2(0, 14);
-            ccRect.sizeDelta = new Vector2(-24, 125);
+            ccRect.sizeDelta = new Vector2(-24, 72);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 
@@ -1592,18 +1576,11 @@ namespace TheLastSignal.UI.Tasks
             ctRect.offsetMax = new Vector2(-12, -8);
             TextMeshProUGUI ctrlTxt = ctrlTextGo.GetComponent<TextMeshProUGUI>();
             ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
-                           "<b>ĐIỀU KHIỂN GIẢI MÃ:</b>\n" +
-                           "- <b>[1 - 6]</b>: Chọn đồng vị (hoặc bấm nút ở bảng bên trái)\n" +
-                           "- <b>[BACKSPACE / DEL]</b>: Xóa ô hiện tại\n" +
-                           "- <b>[ENTER / SPACE]</b>: Gửi & Kiểm tra chuỗi\n" +
-                           "- <b>[ESC / BẤM X]</b>: Ngắt khẩn cấp & Đóng bảng",
-                           "<b>DECRYPTION CONTROLS:</b>\n" +
-                           "- <b>[1 - 6]</b>: Select isotope (or click buttons on the left panel)\n" +
-                           "- <b>[BACKSPACE / DEL]</b>: Clear Current Slot\n" +
-                           "- <b>[ENTER / SPACE]</b>: Transmit & Evaluate Attempt\n" +
-                           "- <b>[ESC / CLICK X]</b>: Emergency Disengage & Close");
-            ctrlTxt.fontSize = 12.5f;
-            ctrlTxt.lineSpacing = 14f;
+                           "<b>[1–6]</b> Chọn   •   <b>[BACKSPACE]</b> Xóa\n<b>[ENTER]</b> Gửi   •   <b>[ESC]</b> Thoát",
+                           "<b>[1–6]</b> Pick   •   <b>[BACKSPACE]</b> Clear\n<b>[ENTER]</b> Send   •   <b>[ESC]</b> Exit");
+            ctrlTxt.fontSize = 13f;
+            ctrlTxt.lineSpacing = 12f;
+            ctrlTxt.alignment = TextAlignmentOptions.Center;
             ctrlTxt.color = new Color(0.7f, 0.82f, 0.92f, 1f);
 
             // ==========================================

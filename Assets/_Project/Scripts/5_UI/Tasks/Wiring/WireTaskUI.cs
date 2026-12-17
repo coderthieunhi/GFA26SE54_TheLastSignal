@@ -1026,7 +1026,7 @@ namespace TheLastSignal.UI.Tasks
         /// </summary>
         public void Open(PlayerController player, TaskLocation station)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -1070,6 +1070,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
         }
@@ -1490,6 +1491,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.WireBridging);
+            }
             else
             {
                 CloseMinigame();
@@ -1539,6 +1544,7 @@ namespace TheLastSignal.UI.Tasks
             }
             activePlayer = null;
             activeTaskLocation = null;
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         #region Audio Synthesis

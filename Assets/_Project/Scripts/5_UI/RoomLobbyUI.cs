@@ -11,7 +11,9 @@ using TMPro;
 using TheLastSignal.Core;
 using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.UI.Tasks;
 
 namespace TheLastSignal.UI
 {
@@ -119,6 +121,15 @@ namespace TheLastSignal.UI
         private int selectedGuideTabIndex = 0;
         private readonly List<(Button btn, Image bg)> guideTabButtons = new List<(Button, Image)>();
         private readonly List<GameObject> guideTabContents = new List<GameObject>();
+        private TextMeshProUGUI guideMinigameProgressText;
+        private TextMeshProUGUI guideMinigamePopupToggleText;
+        private Image guideMinigamePopupToggleBg;
+        private Image guideSlideshowToggleBg;
+        private TextMeshProUGUI guideSlideshowToggleText;
+        private Image settingsSlideshowToggleBg;
+        private TextMeshProUGUI settingsSlideshowToggleText;
+        private readonly List<(TaskMinigameType type, TextMeshProUGUI statusText, Image statusBg, Outline cardOutline)> guideMinigameCards
+            = new List<(TaskMinigameType, TextMeshProUGUI, Image, Outline)>();
         private GameObject topUtilityLayer;
 
         private bool isRegisterMode;
@@ -382,6 +393,11 @@ namespace TheLastSignal.UI
                 BuildRuntimeUi();
             }
 
+            MinigameTutorialUI.OnProgressChanged -= HandleMinigameTutorialProgressChanged;
+            MinigameTutorialUI.OnProgressChanged += HandleMinigameTutorialProgressChanged;
+            MatchOnboardingSlideshowUI.OnPreferenceChanged -= RefreshOnboardingSlideshowControls;
+            MatchOnboardingSlideshowUI.OnPreferenceChanged += RefreshOnboardingSlideshowControls;
+
             LoadSavedDisplayName();
 
             if (!suppressShowOnNextAwake)
@@ -551,6 +567,8 @@ namespace TheLastSignal.UI
                 NetworkManager.Singleton.OnClientConnectedCallback -= HandleNetcodeConnected;
                 NetworkManager.Singleton.OnClientDisconnectCallback -= HandleNetcodeDisconnected;
             }
+            MinigameTutorialUI.OnProgressChanged -= HandleMinigameTutorialProgressChanged;
+            MatchOnboardingSlideshowUI.OnPreferenceChanged -= RefreshOnboardingSlideshowControls;
 
             runtimeUiFont = null;
             if (runtimeGradientSprite != null)
@@ -651,6 +669,8 @@ namespace TheLastSignal.UI
             }
 
             if (BugReportUI.IsAnyOpen || Time.frameCount == BugReportUI.LastCloseFrame) return;
+            if (MinigameTutorialUI.IsAnyOverlayOpenStatic || MinigameTutorialUI.WasClosedThisFrame) return;
+            if (MatchOnboardingSlideshowUI.IsOpenStatic || MatchOnboardingSlideshowUI.WasClosedThisFrame) return;
             if (isBusy) return;
 
             Keyboard kb = Keyboard.current;
@@ -1820,6 +1840,8 @@ namespace TheLastSignal.UI
         private void ShowGuideView()
         {
             lastSelectedMainMenuIndex = 3;
+            RefreshGuideMinigameTab();
+            RefreshOnboardingSlideshowControls();
             ShowView(MenuScreenView.Guide);
         }
         private void ShowQuitConfirmView()
@@ -1860,6 +1882,7 @@ namespace TheLastSignal.UI
                 storeFilterButtons.Clear();
                 guideTabButtons.Clear();
                 guideTabContents.Clear();
+                guideMinigameCards.Clear();
                 spawnedPlayerRows.Clear();
                 spawnedSkinRows.Clear();
                 spawnedSkinCards.Clear();
@@ -5554,7 +5577,7 @@ namespace TheLastSignal.UI
 
         private void BuildGuidePanel(Color cardSurface, Color subCardSurface, Color borderCyan, Color borderSubtle, Color accentCyan, Color textPrimary, Color textMuted)
         {
-            guidePanel = CreateModalCard("GuideModalPanel", transform, 860f, cardSurface, borderCyan);
+            guidePanel = CreateModalCard("GuideModalPanel", transform, 960f, cardSurface, borderCyan);
             ConfigureVerticalGroup(guidePanel, new RectOffset(26, 26, 20, 18), 10f);
 
             GameObject hdr = CreateVerticalBlock("GuideHeader", guidePanel.transform, 3f);
@@ -5564,7 +5587,7 @@ namespace TheLastSignal.UI
             guideHdrTxt.fontSizeMin = 15f;
             guideHdrTxt.fontSizeMax = 22f;
 
-            // 3 Tabs gọn mắt
+            // 4 Tabs
             GameObject tabRow = new GameObject("GuideTabRow", typeof(RectTransform), typeof(LayoutElement));
             tabRow.transform.SetParent(guidePanel.transform, false);
             tabRow.GetComponent<LayoutElement>().minHeight = 36f;
@@ -5577,16 +5600,18 @@ namespace TheLastSignal.UI
 
             guideTabButtons.Clear();
             guideTabContents.Clear();
+            guideMinigameCards.Clear();
             string[] tabTitles =
             {
                 L("1. MỤC TIÊU SINH TỒN", "1. OBJECTIVES"),
                 L("2. ĐIỀU KHIỂN", "2. CONTROLS"),
-                L("3. VAI TRÒ & THE SHADE", "3. ROLES & SHADE")
+                L("3. VAI TRÒ & THE SHADE", "3. ROLES & SHADE"),
+                L("4. HỌC MINIGAME (8)", "4. MINIGAME LAB (8)")
             };
             for (int i = 0; i < tabTitles.Length; i++)
             {
                 int idx = i;
-                Button tBtn = CreateStyledButton(tabRow.transform, tabTitles[i], new Color(0.06f, 0.08f, 0.13f, 1f), 0f, 36f, 13f);
+                Button tBtn = CreateStyledButton(tabRow.transform, tabTitles[i], new Color(0.06f, 0.08f, 0.13f, 1f), 0f, 36f, 12.5f);
                 guideTabButtons.Add((tBtn, tBtn.GetComponent<Image>()));
                 tBtn.onClick.AddListener(() => SetGuideTab(idx));
             }
@@ -5603,6 +5628,14 @@ namespace TheLastSignal.UI
             CreateLabel(sanityBox.transform, L("SINH TỒN & LÝ TRÍ (SANITY)", "HEALTH & SANITY"), 0f, new Color(0.98f, 0.78f, 0.28f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             CreateLabel(sanityBox.transform, L("• Bóng tối làm Sanity tụt nhanh (+30%); hãy đi cùng đồng đội hoặc đứng dưới vùng sáng / đèn Drone để hồi phục.", "• Darkness drains Sanity rapidly; stay near teammates, station lights, or Drone spotlight to recover."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
             CreateLabel(sanityBox.transform, L("• Bạn chịu được tối đa 5 nhát chém từ The Shade trước khi gục (Downed) — giữ [E] bên đồng đội gục để cứu dậy.", "• Survivors withstand up to 5 Shade slashes before going Downed — hold [E] near downed allies to revive."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+
+            GameObject slideshowBox = CreateSubCard("OnboardingSlideshowBox", tab1.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 10, 10), 0f);
+            CreateOnboardingSlideshowRow(
+                slideshowBox.transform,
+                L("Hướng dẫn tổng quan & vai trò khi vào trận:", "Match Overview & Role Briefing:"),
+                13.5f,
+                out guideSlideshowToggleBg,
+                out guideSlideshowToggleText);
             guideTabContents.Add(tab1);
 
             // Tab 2: Điều khiển
@@ -5637,6 +5670,123 @@ namespace TheLastSignal.UI
             CreateLabel(rShade.transform, L("THE SHADE (QUÁI VẬT SĂN MỒI)", "THE SHADE (HUNTER)"), 0f, new Color(0.96f, 0.30f, 0.32f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
             CreateLabel(rShade.transform, L("[Chuột Trái/F] Chém 20 HP (5 nhát gục) • [Chuột Phải/Space] Lướt • Giữ [E] ở cửa Node B đóng để cạy mở 8s hoặc đập trạm điện Node B.", "[LMB/F] 20 DMG Slash (5-hit down) • [RMB/Space] Shadow Dash • Hold [E] to pry closed Node B doors (8s) or sabotage Node B Power Hub."), 0f, textPrimary, 13f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
             guideTabContents.Add(tab3);
+
+            // Tab 4: Minigame Tutorial & Practice Lab
+            GameObject tab4 = CreateVerticalBlock("GuideTab4_MinigameLab", guidePanel.transform, 8f);
+            GameObject labHeaderCard = CreateSubCard("MinigameLabHeaderCard", tab4.transform, subCardSurface, borderSubtle, new RectOffset(14, 14, 10, 10), 6f);
+            GameObject labTopRow = new GameObject("LabTopRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            labTopRow.transform.SetParent(labHeaderCard.transform, false);
+            labTopRow.GetComponent<LayoutElement>().preferredHeight = 32f;
+            HorizontalLayoutGroup labTopHlg = labTopRow.GetComponent<HorizontalLayoutGroup>();
+            labTopHlg.spacing = 8f;
+            labTopHlg.childControlWidth = true;
+            labTopHlg.childControlHeight = true;
+
+            guideMinigameProgressText = CreateLabel(labTopRow.transform, string.Empty, 0f, accentCyan, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
+            guideMinigameProgressText.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+
+            Button popupToggleBtn = CreateStyledButton(labTopRow.transform, L("Gợi ý trong trận: BẬT", "In-Match Popups: ON"), new Color(0.08f, 0.14f, 0.22f, 1f), 0f, 30f, 11.5f);
+            popupToggleBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 185f;
+            guideMinigamePopupToggleBg = popupToggleBtn.GetComponent<Image>();
+            guideMinigamePopupToggleText = popupToggleBtn.GetComponentInChildren<TextMeshProUGUI>();
+            popupToggleBtn.onClick.AddListener(() =>
+            {
+                bool nextDisabled = !MinigameTutorialCatalog.AreInMatchPopupsDisabled();
+                MinigameTutorialCatalog.SetInMatchPopupsDisabled(nextDisabled);
+                RefreshGuideMinigameTab();
+            });
+
+            Button resetLabBtn = CreateStyledButton(labTopRow.transform, L("Đặt lại", "Reset"), new Color(0.14f, 0.12f, 0.16f, 1f), 0f, 30f, 11.5f);
+            resetLabBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 82f;
+            resetLabBtn.onClick.AddListener(() =>
+            {
+                MinigameTutorialCatalog.ResetAllProgress();
+                RefreshGuideMinigameTab();
+            });
+
+            Button tourBtn = CreateStyledButton(labTopRow.transform, L("HỌC TUẦN TỰ (1→8)", "GUIDED TOUR (1→8)"), new Color(0.08f, 0.41f, 0.46f, 1f), 0f, 30f, 12f);
+            tourBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 178f;
+            tourBtn.onClick.AddListener(() =>
+            {
+                MinigameTutorialUI.OpenPracticeMinigame(MinigameTutorialCatalog.GetFirstUnlearnedOrFirst());
+            });
+
+            CreateLabel(labHeaderCard.transform,
+                L("Chọn bất kỳ minigame nào bên dưới để thực hành trực tiếp với hướng dẫn từng bước (không sợ The Shade).",
+                  "Launch any minigame below for hands-on interactive practice with step-by-step guidance (safe from The Shade)."),
+                0f, textMuted, 12f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 18f);
+
+            IReadOnlyList<MinigameTutorialCatalog.Entry> mgEntries = MinigameTutorialCatalog.Entries;
+            for (int rowIdx = 0; rowIdx < mgEntries.Count; rowIdx += 2)
+            {
+                GameObject gridRow = new GameObject($"MinigameGridRow_{rowIdx / 2}", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+                gridRow.transform.SetParent(tab4.transform, false);
+                gridRow.GetComponent<LayoutElement>().preferredHeight = 76f;
+                HorizontalLayoutGroup gHlg = gridRow.GetComponent<HorizontalLayoutGroup>();
+                gHlg.spacing = 8f;
+                gHlg.childControlWidth = true;
+                gHlg.childControlHeight = true;
+                gHlg.childForceExpandWidth = true;
+
+                for (int col = 0; col < 2 && rowIdx + col < mgEntries.Count; col++)
+                {
+                    MinigameTutorialCatalog.Entry entry = mgEntries[rowIdx + col];
+                    GameObject card = CreateSubCard($"MgCard_{entry.Type}", gridRow.transform, subCardSurface, borderSubtle, new RectOffset(12, 12, 8, 8), 4f);
+                    Outline cardOl = card.GetComponent<Outline>();
+
+                    GameObject topLine = new GameObject("TopLine", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+                    topLine.transform.SetParent(card.transform, false);
+                    topLine.GetComponent<LayoutElement>().preferredHeight = 24f;
+                    HorizontalLayoutGroup topHlg = topLine.GetComponent<HorizontalLayoutGroup>();
+                    topHlg.spacing = 6f;
+                    topHlg.childControlWidth = true;
+                    topHlg.childControlHeight = true;
+
+                    TextMeshProUGUI titleLbl = CreateLabel(topLine.transform, entry.LocalizedTitle, 0f, textPrimary, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
+                    titleLbl.enableAutoSizing = true;
+                    titleLbl.fontSizeMin = 11f;
+                    titleLbl.fontSizeMax = 13f;
+                    titleLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+
+                    GameObject badgeGo = new GameObject("StatusBadge", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                    badgeGo.transform.SetParent(topLine.transform, false);
+                    badgeGo.GetComponent<LayoutElement>().preferredWidth = 98f;
+                    badgeGo.GetComponent<LayoutElement>().preferredHeight = 20f;
+                    Image badgeImg = badgeGo.GetComponent<Image>();
+                    badgeImg.sprite = SciFiUiTheme.GetBeveledPillSprite();
+                    badgeImg.type = Image.Type.Sliced;
+                    TextMeshProUGUI badgeTxt = CreateLabel(badgeGo.transform, string.Empty, 0f, Color.white, 10.5f, FontStyles.Bold, TextAlignmentOptions.Center, 20f);
+                    RectTransform bTxtRt = badgeTxt.GetComponent<RectTransform>();
+                    bTxtRt.anchorMin = Vector2.zero;
+                    bTxtRt.anchorMax = Vector2.one;
+                    bTxtRt.offsetMin = Vector2.zero;
+                    bTxtRt.offsetMax = Vector2.zero;
+
+                    GameObject botLine = new GameObject("BotLine", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+                    botLine.transform.SetParent(card.transform, false);
+                    botLine.GetComponent<LayoutElement>().preferredHeight = 32f;
+                    HorizontalLayoutGroup botHlg = botLine.GetComponent<HorizontalLayoutGroup>();
+                    botHlg.spacing = 8f;
+                    botHlg.childControlWidth = true;
+                    botHlg.childControlHeight = true;
+
+                    TextMeshProUGUI descLbl = CreateLabel(botLine.transform, entry.LocalizedShortDesc, 0f, textMuted, 11.5f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, 30f);
+                    descLbl.enableAutoSizing = true;
+                    descLbl.fontSizeMin = 9.5f;
+                    descLbl.fontSizeMax = 11.5f;
+                    descLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+
+                    Button playBtn = CreateStyledButton(botLine.transform, L("THỰC HÀNH", "PRACTICE"), new Color(0.11f, 0.23f, 0.38f, 1f), 0f, 28f, 11.5f);
+                    playBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 104f;
+                    TaskMinigameType capturedType = entry.Type;
+                    playBtn.onClick.AddListener(() => MinigameTutorialUI.OpenPracticeMinigame(capturedType));
+
+                    guideMinigameCards.Add((capturedType, badgeTxt, badgeImg, cardOl));
+                }
+            }
+
+            guideTabContents.Add(tab4);
+            RefreshGuideMinigameTab();
 
             SetGuideTab(selectedGuideTabIndex);
 
@@ -5674,6 +5824,62 @@ namespace TheLastSignal.UI
                 RectTransform rt = guidePanel.GetComponent<RectTransform>();
                 float safeScale = GetSafeModalScale(rt);
                 rt.localScale = new Vector3(safeScale, safeScale, 1f);
+            }
+        }
+
+        private void HandleMinigameTutorialProgressChanged()
+        {
+            RefreshGuideMinigameTab();
+        }
+
+        private void RefreshGuideMinigameTab()
+        {
+            if (guideMinigameProgressText != null)
+            {
+                int learned = MinigameTutorialCatalog.GetLearnedCount();
+                int total = MinigameTutorialCatalog.TotalCount;
+                guideMinigameProgressText.text = L(
+                    $"PHÒNG TẬP MINIGAME  •  ĐÃ THÀNH THẠO: <color=#22C55E>{learned}/{total}</color>",
+                    $"MINIGAME LAB  •  MASTERED: <color=#22C55E>{learned}/{total}</color>");
+            }
+
+            if (guideMinigamePopupToggleText != null)
+            {
+                bool popupsOn = !MinigameTutorialCatalog.AreInMatchPopupsDisabled();
+                guideMinigamePopupToggleText.text = popupsOn
+                    ? L("Gợi ý lần đầu: BẬT", "First-Time Popups: ON")
+                    : L("Gợi ý lần đầu: TẮT", "First-Time Popups: OFF");
+                if (guideMinigamePopupToggleBg != null)
+                {
+                    guideMinigamePopupToggleBg.color = popupsOn
+                        ? new Color(0.08f, 0.34f, 0.28f, 1f)
+                        : new Color(0.18f, 0.14f, 0.16f, 1f);
+                }
+            }
+
+            for (int i = 0; i < guideMinigameCards.Count; i++)
+            {
+                var card = guideMinigameCards[i];
+                bool learned = MinigameTutorialCatalog.IsMinigameLearned(card.type);
+                if (card.statusText != null)
+                {
+                    card.statusText.text = learned
+                        ? L("✓ ĐÃ HỌC", "✓ LEARNED")
+                        : L("CHƯA HỌC", "NEW");
+                    card.statusText.color = learned ? Color.white : new Color(0.96f, 0.78f, 0.32f, 1f);
+                }
+                if (card.statusBg != null)
+                {
+                    card.statusBg.color = learned
+                        ? new Color(0.12f, 0.56f, 0.38f, 0.96f)
+                        : new Color(0.18f, 0.16f, 0.10f, 0.90f);
+                }
+                if (card.cardOutline != null)
+                {
+                    card.cardOutline.effectColor = learned
+                        ? new Color(0.18f, 0.76f, 0.52f, 0.55f)
+                        : new Color(0.32f, 0.40f, 0.52f, 0.36f);
+                }
             }
         }
 
@@ -5781,6 +5987,14 @@ namespace TheLastSignal.UI
             settingsMicValueText.textWrappingMode = TextWrappingModes.NoWrap;
             settingsMicValueText.overflowMode = TextOverflowModes.Ellipsis;
 
+            CreateOnboardingSlideshowRow(
+                avCard.transform,
+                L("Hướng dẫn tổng quan khi vào trận:", "Match Overview Briefing:"),
+                13f,
+                out settingsSlideshowToggleBg,
+                out settingsSlideshowToggleText);
+            RefreshOnboardingSlideshowControls();
+
             // Profile card
             GameObject netCard = CreateSubCard("ProfileNetCard", settingsPanel.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 8f);
             CreateLabel(netCard.transform, L("Tên hiển thị trong phòng (không đổi tên tài khoản):", "Room Display Name (does not change account username):"), 0f, textPrimary, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
@@ -5879,6 +6093,65 @@ namespace TheLastSignal.UI
             {
                 settingsNameInputField.text = nameInputField.text;
             }
+            RefreshOnboardingSlideshowControls();
+        }
+
+        private void CreateOnboardingSlideshowRow(
+            Transform parent,
+            string labelText,
+            float labelFontSize,
+            out Image toggleBg,
+            out TextMeshProUGUI toggleText)
+        {
+            GameObject row = new GameObject("OnboardingSlideshowRow", typeof(RectTransform), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+            row.GetComponent<LayoutElement>().minHeight = 36f;
+            row.GetComponent<LayoutElement>().preferredHeight = 36f;
+            HorizontalLayoutGroup hlg = row.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 8f;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childAlignment = TextAnchor.MiddleLeft;
+
+            TextMeshProUGUI lbl = CreateLabel(row.transform, labelText, 0f, Color.white, labelFontSize, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 24f);
+            SetFlexibleWidth(lbl.gameObject, 1f);
+
+            Button toggleBtn = CreateStyledButton(row.transform, string.Empty,
+                new Color(0.08f, 0.34f, 0.28f, 1f), 170f, 34f, 12f);
+            SetFlexibleWidth(toggleBtn.gameObject, 0f);
+            toggleBg = toggleBtn.GetComponent<Image>();
+            toggleText = toggleBtn.GetComponentInChildren<TextMeshProUGUI>();
+            toggleBtn.onClick.AddListener(() =>
+            {
+                bool nextDisabled = !MatchOnboardingSlideshowUI.IsDisabledByPreference();
+                MatchOnboardingSlideshowUI.SetDisabledByPreference(nextDisabled);
+                RefreshOnboardingSlideshowControls();
+            });
+
+            Button previewBtn = CreateStyledButton(row.transform, L("XEM HƯỚNG DẪN", "VIEW BRIEFING"),
+                new Color(0.08f, 0.36f, 0.44f, 1f), 156f, 34f, 12f);
+            SetFlexibleWidth(previewBtn.gameObject, 0f);
+            previewBtn.onClick.AddListener(() =>
+            {
+                MatchOnboardingSlideshowUI.OpenPreview(selectedSoloRole);
+            });
+        }
+
+        private void RefreshOnboardingSlideshowControls()
+        {
+            bool autoShow = !MatchOnboardingSlideshowUI.IsDisabledByPreference();
+            string label = autoShow
+                ? L("Tự hiện vào trận: BẬT", "Auto-Show: ON")
+                : L("Tự hiện vào trận: TẮT", "Auto-Show: OFF");
+            Color bgCol = autoShow
+                ? new Color(0.08f, 0.34f, 0.28f, 1f)
+                : new Color(0.22f, 0.14f, 0.16f, 1f);
+
+            if (settingsSlideshowToggleText != null) settingsSlideshowToggleText.text = label;
+            if (settingsSlideshowToggleBg != null) settingsSlideshowToggleBg.color = bgCol;
+            if (guideSlideshowToggleText != null) guideSlideshowToggleText.text = label;
+            if (guideSlideshowToggleBg != null) guideSlideshowToggleBg.color = bgCol;
         }
 
         private void RefreshFullscreenLabel(bool isFullscreen)

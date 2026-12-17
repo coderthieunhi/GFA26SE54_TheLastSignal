@@ -487,6 +487,10 @@ namespace TheLastSignal.Entities.Player
 
         private void OnDisable()
         {
+            if (!IsNetworkSessionActive || IsOwner)
+            {
+                GameAudioDirector.StopLocalMovementAudio();
+            }
             TheLastSignal.Core.Backend.StoreManager store = TheLastSignal.Core.Backend.StoreManager.Instance;
             if (store != null)
             {
@@ -668,6 +672,10 @@ namespace TheLastSignal.Entities.Player
 
         public override void OnDestroy()
         {
+            if (!IsNetworkSessionActive || IsOwner)
+            {
+                GameAudioDirector.StopLocalMovementAudio();
+            }
             CancelActiveReviveChannel();
             if (playerHealth != null)
             {
@@ -1096,6 +1104,10 @@ namespace TheLastSignal.Entities.Player
             controlEnabled = enabled;
             if (!enabled)
             {
+                if (!IsNetworkSessionActive || IsOwner)
+                {
+                    GameAudioDirector.StopLocalMovementAudio();
+                }
                 CancelActiveReviveChannel();
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
@@ -1255,6 +1267,7 @@ namespace TheLastSignal.Entities.Player
 
             if (playerHealth != null && playerHealth.IsEscaped)
             {
+                GameAudioDirector.StopLocalMovementAudio();
                 CancelActiveReviveChannel();
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
@@ -1282,6 +1295,7 @@ namespace TheLastSignal.Entities.Player
 
             if (!controlEnabled || (playerHealth != null && playerHealth.IsDead))
             {
+                GameAudioDirector.StopLocalMovementAudio();
                 CancelActiveReviveChannel();
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
@@ -1325,6 +1339,15 @@ namespace TheLastSignal.Entities.Player
             }
             UpdateFootstepAudio(Time.deltaTime, true);
 
+            bool canPlayMovementAudio = !IsMonster &&
+                (playerHealth == null || playerHealth.IsAlive) &&
+                IsMoving &&
+                !UI.RoomLobbyUI.IsLobbyVisible &&
+                !UI.PauseMenuUI.IsPaused &&
+                (GameManager.Instance == null || GameManager.Instance.IsPlaying);
+            GameAudioDirector.SetLocalSprintAudioActive(canPlayMovementAudio && IsSprinting);
+            GameAudioDirector.SetLocalWalkAudioActive(canPlayMovementAudio && !IsSprinting);
+
             if (IsSprinting)
             {
                 sprintNoiseTimer -= Time.deltaTime;
@@ -1336,7 +1359,7 @@ namespace TheLastSignal.Entities.Player
                     TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
                         noisePos,
                         sprintRadius,
-                        true,
+                        false,
                         new Color(0.55f, 0.85f, 1.0f, 0.40f));
                     if (IsNetworkSessionActive && IsOwner && !IsMonster)
                     {
@@ -1389,6 +1412,13 @@ namespace TheLastSignal.Entities.Player
             }
 
             bool sprinting = IsSprinting;
+            bool usingCustomLoop = isLocalPlayer &&
+                (sprinting ? GameAudioDirector.HasCustomSprintLoop() : GameAudioDirector.HasCustomWalkLoop());
+            if (usingCustomLoop)
+            {
+                footstepTimer = 0.1f;
+                return;
+            }
             footstepTimer -= dt;
             if (footstepTimer <= 0f)
             {

@@ -628,6 +628,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.PowerGridRouting);
+            }
             else
             {
                 CloseMinigame();
@@ -1100,7 +1104,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void Open(PlayerController player, TaskLocation taskLocation)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -1120,12 +1124,9 @@ namespace TheLastSignal.UI.Tasks
 
             RefreshHeaderLabel();
 
-            // Generate puzzle using stable seed
-            int seed = 42;
-            if (taskLocation != null)
-            {
-                seed = taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f);
-            }
+            int seed = taskLocation != null
+                ? taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f)
+                : UnityEngine.Random.Range(1, 99999);
             GenerateGridPuzzle(seed);
 
             // Reset UI
@@ -1152,6 +1153,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
@@ -1338,6 +1340,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         #endregion

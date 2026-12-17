@@ -582,6 +582,10 @@ namespace TheLastSignal.Entities.Environment
             {
                 CloseMinigame(uiToClose);
             }
+            if (MinigameTutorialUI.Instance != null && MinigameTutorialUI.Instance.IsPreMinigamePromptOpen)
+            {
+                MinigameTutorialUI.Instance.CloseAll();
+            }
             if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen)
             {
                 TaskIntermissionUI.Instance.TriggerExit();
@@ -609,62 +613,42 @@ namespace TheLastSignal.Entities.Environment
             if (player == null || player.IsMonster) return;
             if (player.TryGetComponent(out PlayerHealth h) && !h.IsAlive) return;
 
-            TaskMinigameType activeType = GetCurrentSubTaskType();
-            MonoBehaviour openedUI = null;
-
-            switch (activeType)
+            TaskMinigameType activeType = MinigameTutorialCatalog.NormalizeType(GetCurrentSubTaskType());
+            if (MinigameTutorialUI.ShouldShowPreMinigamePrompt(activeType))
             {
-                case TaskMinigameType.TimingCalibration:
-                    var calibUI = CalibrationTaskUI.Instance ?? CalibrationTaskUI.GetOrCreateInstance();
-                    calibUI?.Open(player, this);
-                    openedUI = calibUI;
-                    break;
-
-                case TaskMinigameType.WaveformTuning:
-                    var waveUI = WaveformTaskUI.Instance ?? WaveformTaskUI.GetOrCreateInstance();
-                    waveUI?.Open(player, this);
-                    openedUI = waveUI;
-                    break;
-
-                case TaskMinigameType.MemorySequence:
-                    var memUI = MemoryTaskUI.Instance ?? MemoryTaskUI.GetOrCreateInstance();
-                    memUI?.Open(player, this);
-                    openedUI = memUI;
-                    break;
-
-                case TaskMinigameType.ValveBalancing:
-                    var valveUI = ValveTaskUI.Instance ?? ValveTaskUI.GetOrCreateInstance();
-                    valveUI?.Open(player, this);
-                    openedUI = valveUI;
-                    break;
-
-                case TaskMinigameType.PowerGridRouting:
-                    var gridUI = PowerGridTaskUI.GetOrCreateInstance();
-                    gridUI?.Open(player, this);
-                    openedUI = gridUI;
-                    break;
-
-                case TaskMinigameType.IsotopeDecryption:
-                    var isoUI = IsotopeTaskUI.GetOrCreateInstance();
-                    isoUI?.Open(player, this);
-                    openedUI = isoUI;
-                    break;
-
-                case TaskMinigameType.CipherRingAlignment:
-                    var cipherUI = CipherRingTaskUI.GetOrCreateInstance();
-                    cipherUI?.Open(player, this);
-                    openedUI = cipherUI;
-                    break;
-
-                case TaskMinigameType.WireBridging:
-                default:
-                    var wireUI = WireTaskUI.Instance ?? WireTaskUI.GetOrCreateInstance();
-                    wireUI?.Open(player, this);
-                    openedUI = wireUI;
-                    break;
+                StartLifeStateMonitor(player, null);
+                MinigameTutorialUI.ShowPreMinigameBriefing(
+                    activeType,
+                    player,
+                    onProceed: () =>
+                    {
+                        if (player == null ||
+                            (player.TryGetComponent(out PlayerHealth hp) && !hp.IsAlive) ||
+                            (Core.GameManager.Instance != null && !Core.GameManager.Instance.IsPlaying) ||
+                            Vector2.Distance(player.transform.position, transform.position) > 3.5f)
+                        {
+                            CancelSubTaskLock(player);
+                            return;
+                        }
+                        MonoBehaviour opened = MinigameTutorialUI.OpenMinigameUi(activeType, player, this);
+                        StartLifeStateMonitor(player, opened);
+                    },
+                    onCancel: () => CancelSubTaskLock(player));
+                return;
             }
 
+            MonoBehaviour openedUI = MinigameTutorialUI.OpenMinigameUi(activeType, player, this);
             StartLifeStateMonitor(player, openedUI);
+        }
+
+        private void CancelSubTaskLock(PlayerController player)
+        {
+            StopLifeStateMonitor();
+            NotifyMinigameClosed();
+            if (TryGetComponent(out StationRepair repair) && player != null)
+            {
+                repair.ReleaseRepairLock(player);
+            }
         }
 
         private void StartLifeStateMonitor(PlayerController player, MonoBehaviour minigameUI)
@@ -718,6 +702,10 @@ namespace TheLastSignal.Entities.Environment
             if (uiToClose != null)
             {
                 CloseMinigame(uiToClose);
+            }
+            if (MinigameTutorialUI.Instance != null && MinigameTutorialUI.Instance.IsPreMinigamePromptOpen)
+            {
+                MinigameTutorialUI.Instance.CloseAll();
             }
 
             if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen)
@@ -866,14 +854,7 @@ namespace TheLastSignal.Entities.Environment
         /// </summary>
         public void CloseMinigame(MonoBehaviour minigameUI)
         {
-            if (minigameUI is WireTaskUI wire) wire.CloseMinigame();
-            else if (minigameUI is ValveTaskUI valve) valve.CloseMinigame();
-            else if (minigameUI is MemoryTaskUI mem) mem.CloseMinigame();
-            else if (minigameUI is WaveformTaskUI wave) wave.CloseMinigame();
-            else if (minigameUI is CalibrationTaskUI calib) calib.CloseMinigame();
-            else if (minigameUI is PowerGridTaskUI grid) grid.CloseMinigame();
-            else if (minigameUI is IsotopeTaskUI iso) iso.CloseMinigame();
-            else if (minigameUI is CipherRingTaskUI cipher) cipher.CloseMinigame();
+            MinigameTutorialUI.CloseMinigameUi(minigameUI);
         }
 
         public string GetMinigameDisplayName(TaskMinigameType type)
