@@ -41,7 +41,12 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _AutoEmissiveLumThreshold: 0.36
+    - _AutoEmissiveSatThreshold: 0.44
+    - _AutoEmissiveStrength: 0
+    - _AutoNormalStrength: 1.35
     - _EnableExternalAlpha: 0
+    - _GlassSheenStrength: 0
     - _ZWrite: 0
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}

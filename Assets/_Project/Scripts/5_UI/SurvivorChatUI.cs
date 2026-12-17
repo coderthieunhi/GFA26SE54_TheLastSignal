@@ -840,7 +840,7 @@ namespace TheLastSignal.UI
                 bool isVoiceActive = (Time.time - lastActivityTime) < 1.0f;
                 bool isRecent = (Time.time - lastActivityTime) < FadeDelaySeconds;
 
-                float targetAlpha = (isTyping || isVoiceActive || isRecent) ? 1.0f : 0.35f;
+                float targetAlpha = (isTyping || isVoiceActive || isRecent) ? 1.0f : 0.26f;
                 chatCanvasGroup.alpha = Mathf.MoveTowards(chatCanvasGroup.alpha, targetAlpha, Time.deltaTime * 3f);
             }
         }

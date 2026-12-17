@@ -241,7 +241,8 @@ namespace TheLastSignal.UI
                 Transform existing = transform.Find("Terminal_Panel");
                 if (existing == null)
                 {
-                    Canvas parentCanvas = GetComponentInParent<Canvas>() ?? FindAnyObjectByType<Canvas>();
+                    Canvas parentCanvas = GetComponentInParent<Canvas>();
+                    if (parentCanvas == null) parentCanvas = FindAnyObjectByType<Canvas>();
                     if (parentCanvas != null)
                     {
                         existing = parentCanvas.transform.Find("Terminal_Panel");

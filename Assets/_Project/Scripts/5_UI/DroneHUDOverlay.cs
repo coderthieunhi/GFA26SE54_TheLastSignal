@@ -813,7 +813,9 @@ namespace TheLastSignal.UI
             topBarRt.anchoredPosition = Vector2.zero;
             topBarRt.sizeDelta = new Vector2(0f, 68f);
             Image topBarBg = topBar.GetComponent<Image>();
-            topBarBg.color = new Color(0.05f, 0.09f, 0.13f, 0.90f);
+            Color droneBarBg = SciFiUiTheme.PanelBgDark;
+            droneBarBg.a = 0.88f;
+            topBarBg.color = droneBarBg;
 
             // Bottom accent border line for TopBar
             GameObject topBorder = new GameObject("BorderLine", typeof(RectTransform), typeof(Image));
@@ -821,10 +823,10 @@ namespace TheLastSignal.UI
             RectTransform tbRt = topBorder.GetComponent<RectTransform>();
             tbRt.anchorMin = new Vector2(0f, 0f);
             tbRt.anchorMax = new Vector2(1f, 0f);
-            tbRt.sizeDelta = new Vector2(0f, 2f);
+            tbRt.sizeDelta = new Vector2(0f, 1.5f);
             tbRt.anchoredPosition = Vector2.zero;
             Image tbImg = topBorder.GetComponent<Image>();
-            tbImg.color = new Color(0.0f, 0.9f, 0.8f, 0.5f);
+            tbImg.color = SciFiUiTheme.AccentCyan;
 
             // Left: Header Title & Uplink Telemetry
             GameObject titleGo = new GameObject("TitleText", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -1125,7 +1127,7 @@ namespace TheLastSignal.UI
             botBarRt.anchoredPosition = Vector2.zero;
             botBarRt.sizeDelta = new Vector2(0f, 54f);
             Image botBarBg = bottomBar.GetComponent<Image>();
-            botBarBg.color = new Color(0.05f, 0.09f, 0.13f, 0.90f);
+            botBarBg.color = droneBarBg;
 
             // Top accent border line for BottomBar
             GameObject botBorder = new GameObject("BorderLine", typeof(RectTransform), typeof(Image));
@@ -1133,10 +1135,10 @@ namespace TheLastSignal.UI
             RectTransform bbRt = botBorder.GetComponent<RectTransform>();
             bbRt.anchorMin = new Vector2(0f, 1f);
             bbRt.anchorMax = new Vector2(1f, 1f);
-            bbRt.sizeDelta = new Vector2(0f, 2f);
+            bbRt.sizeDelta = new Vector2(0f, 1.5f);
             bbRt.anchoredPosition = Vector2.zero;
             Image bbImg = botBorder.GetComponent<Image>();
-            bbImg.color = new Color(0.0f, 0.9f, 0.8f, 0.5f);
+            bbImg.color = SciFiUiTheme.AccentCyan;
 
             // Left: Operator Body Status
             GameObject opGo = new GameObject("OperatorStatusText", typeof(RectTransform), typeof(TextMeshProUGUI));

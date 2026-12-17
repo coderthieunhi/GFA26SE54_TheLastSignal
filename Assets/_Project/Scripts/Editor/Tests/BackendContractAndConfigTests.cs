@@ -1,8 +1,10 @@
 using System;
+using System.IO;
 using NUnit.Framework;
 using TheLastSignal.Core;
 using TheLastSignal.Core.Backend;
 using TheLastSignal.Core.Bootstrap;
+using TheLastSignal.Juice;
 using UnityEngine;
 
 namespace TheLastSignal.Editor.Tests
@@ -298,6 +300,218 @@ namespace TheLastSignal.Editor.Tests
             finally
             {
                 GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
+            }
+        }
+
+        [Test]
+        public void GraphicsUpgrade_UrpAssetsAndMaterials_StayConfiguredAndLoadable()
+        {
+            string urpAssetPath = Path.Combine(Application.dataPath, "Settings/UniversalRP.asset");
+            Assert.IsTrue(File.Exists(urpAssetPath), "UniversalRP.asset must exist.");
+            string urpYaml = File.ReadAllText(urpAssetPath);
+            StringAssert.Contains("m_Light2DPrefilteringMode: 0", urpYaml);
+            StringAssert.Contains("m_ColorGradingMode: 1", urpYaml);
+
+            Material pixelSmoothMat = Resources.Load<Material>("Materials/M_Sprite_Lit_PixelSmooth_Runtime");
+            Material emissiveMat = Resources.Load<Material>("Materials/M_Sprite_Lit_Emissive");
+            Material unlitMat = Resources.Load<Material>("Materials/M_Sprite_Unlit_Runtime");
+            Assert.IsNotNull(pixelSmoothMat, "M_Sprite_Lit_PixelSmooth_Runtime must load from Resources.");
+            Assert.IsNotNull(emissiveMat, "M_Sprite_Lit_Emissive must load from Resources.");
+            Assert.IsNotNull(unlitMat, "M_Sprite_Unlit_Runtime must load from Resources.");
+            Assert.AreNotEqual("Hidden/InternalErrorShader", pixelSmoothMat.shader.name);
+            Assert.AreNotEqual("Hidden/InternalErrorShader", emissiveMat.shader.name);
+            Assert.Greater(emissiveMat.GetFloat("_AutoEmissiveStrength"), 0.5f);
+            Assert.Greater(emissiveMat.GetFloat("_GlassSheenStrength"), 0.2f);
+            Assert.AreEqual(0f, pixelSmoothMat.GetFloat("_GlassSheenStrength"));
+        }
+
+        [Test]
+        public void FacilityGraphicsDirector_NoOpsInDedicatedServerMode()
+        {
+            var prevMode = GameBootstrap.CurrentMode;
+            var prevConfig = GameBootstrap.Config;
+            bool prevStandby = GameBootstrap.IsStandbyAwaitingAssignment;
+            try
+            {
+                GameBootstrap.RestoreForTests(LaunchMode.DedicatedServer, prevConfig, false);
+                Assert.IsNull(FacilityGraphicsDirector.GetOrCreate());
+                Assert.IsNull(FacilityPropAnimator.AttachToRoot(new GameObject("TempServerRootCheck"), null));
+                Assert.IsNull(GameObject.Find("FacilityGraphicsDirector_SceneRoot"));
+            }
+            finally
+            {
+                var leftover = GameObject.Find("TempServerRootCheck");
+                if (leftover != null) UnityEngine.Object.DestroyImmediate(leftover);
+                GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
+            }
+        }
+
+        [Test]
+        public void TaskLocation_LegacyMarkerSprite_StaysHiddenOnActivationAndCompletion()
+        {
+            var go = new GameObject("TempTaskLoc_LegacyMarker");
+            var tex = new Texture2D(8, 8);
+            var sp = Sprite.Create(tex, new Rect(0, 0, 8, 8), new Vector2(0.5f, 0.5f));
+            sp.name = "Marker_TestPlaceholder";
+            try
+            {
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = sp;
+                sr.enabled = true;
+                var tl = go.AddComponent<TheLastSignal.Entities.Environment.TaskLocation>();
+
+                tl.ApplyMatchConfiguration(true, 42);
+                Assert.IsFalse(sr.enabled, "Legacy Marker_* sprite must remain disabled when active.");
+
+                tl.SetCompleted(true);
+                Assert.IsFalse(sr.enabled, "Legacy Marker_* sprite must remain disabled when completed.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                UnityEngine.Object.DestroyImmediate(sp);
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        [Test]
+        public void TaskLocation_PhysicalConsoleSprite_StaysVisibleWhenInactive_AndIconsAreCrisp()
+        {
+            var go = new GameObject("TempTaskLoc_PhysicalConsole");
+            var tex = new Texture2D(8, 8);
+            var sp = Sprite.Create(tex, new Rect(0, 0, 8, 8), new Vector2(0.5f, 0.5f));
+            sp.name = "Console_Technical_Active";
+            try
+            {
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = sp;
+                var tl = go.AddComponent<TheLastSignal.Entities.Environment.TaskLocation>();
+
+                tl.ApplyMatchConfiguration(false, 0);
+                Assert.IsTrue(sr.enabled, "Physical console sprite must remain visible when inactive so colliders never look invisible.");
+
+                Sprite wrench = TheLastSignal.Entities.Environment.TaskLocation.GetWrenchIconSprite();
+                Sprite check = TheLastSignal.Entities.Environment.TaskLocation.GetCheckIconSprite();
+                Assert.IsNotNull(wrench);
+                Assert.IsNotNull(check);
+                Assert.AreEqual(48, wrench.texture.width);
+                Assert.AreEqual(48, wrench.texture.height);
+                Assert.AreEqual(48, check.texture.width);
+                Assert.AreEqual(48, check.texture.height);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                UnityEngine.Object.DestroyImmediate(sp);
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        [Test]
+        public void CharacterSprites_DroneOperatorUniformUncompressed_ShadeScaled_PlayerPixelSmooth()
+        {
+            Sprite[] idleSprites = Resources.LoadAll<Sprite>("DroneOperator_Idle_8Dir");
+            Sprite idleSouth = Array.Find(idleSprites, s => s != null && s.name == "DroneOperator_Idle_South");
+            Assert.IsNotNull(idleSouth, "DroneOperator_Idle_South must exist with exact directional name.");
+            Assert.AreEqual(96f, idleSouth.rect.width, 0.01f);
+            Assert.AreEqual(96f, idleSouth.rect.height, 0.01f);
+            Assert.AreEqual(67f, idleSouth.pixelsPerUnit, 0.01f);
+
+            Sprite[] runEast = Resources.LoadAll<Sprite>("DroneOperator_Run_East");
+            Assert.AreEqual(8, runEast.Length, "DroneOperator_Run_East must have 8 uniform frames.");
+            for (int i = 0; i < runEast.Length; i++)
+            {
+                Assert.AreEqual(96f, runEast[i].rect.width, 0.01f);
+                Assert.AreEqual(96f, runEast[i].rect.height, 0.01f);
+                Assert.AreEqual(67f, runEast[i].pixelsPerUnit, 0.01f);
+            }
+
+            Sprite[] shadeIdles = Resources.LoadAll<Sprite>("Monster/Shade_Idle_8Dir");
+            Assert.Greater(shadeIdles.Length, 0);
+            Assert.AreEqual(55f, shadeIdles[0].pixelsPerUnit, 0.01f);
+
+            GameObject playerPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Player.prefab");
+            Assert.IsNotNull(playerPrefab);
+            SpriteRenderer psr = playerPrefab.GetComponent<SpriteRenderer>();
+            Assert.IsNotNull(psr);
+            Assert.IsNotNull(psr.sharedMaterial);
+            StringAssert.Contains("PixelSmooth", psr.sharedMaterial.shader.name);
+        }
+
+        [Test]
+        public void CharacterContactShadow_AttachesCleanlyWithoutMissingComponentException()
+        {
+            var prevMode = GameBootstrap.CurrentMode;
+            var prevConfig = GameBootstrap.Config;
+            bool prevStandby = GameBootstrap.IsStandbyAwaitingAssignment;
+            var go = new GameObject("TempCharacterShadowHost");
+            try
+            {
+                GameBootstrap.RestoreForTests(LaunchMode.Client, prevConfig, false);
+                var bodySr = go.AddComponent<SpriteRenderer>();
+                bodySr.sortingLayerName = "Characters";
+                var shadowComp = go.AddComponent<CharacterContactShadow>();
+
+                var awakeMethod = typeof(CharacterContactShadow).GetMethod(
+                    "Awake",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.IsNotNull(awakeMethod);
+                awakeMethod.Invoke(shadowComp, null);
+
+                Transform shadowT = go.transform.Find("Runtime_CharacterShadow");
+                Assert.IsNotNull(shadowT, "Runtime_CharacterShadow child must be created.");
+                var shadowSr = shadowT.GetComponent<SpriteRenderer>();
+                Assert.IsNotNull(shadowSr, "Runtime_CharacterShadow must have a valid SpriteRenderer.");
+                Assert.IsNotNull(shadowSr.sprite, "Runtime_CharacterShadow SpriteRenderer must have an oval sprite.");
+                Assert.AreEqual("Floor", shadowSr.sortingLayerName);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
+            }
+        }
+
+        [Test]
+        public void UiPolish_CanvasScalersConsistent_AndIntermissionOrderBelowOverlays()
+        {
+            GameObject hudCanvasGo = GameObject.Find("HUD_Canvas");
+            GameObject lobbyCanvasGo = GameObject.Find("LobbyCanvas");
+            if (hudCanvasGo != null)
+            {
+                var hudScaler = hudCanvasGo.GetComponent<UnityEngine.UI.CanvasScaler>();
+                Assert.IsNotNull(hudScaler);
+                Assert.AreEqual(0.5f, hudScaler.matchWidthOrHeight, 0.001f);
+            }
+            if (lobbyCanvasGo != null)
+            {
+                var lobbyScaler = lobbyCanvasGo.GetComponent<UnityEngine.UI.CanvasScaler>();
+                Assert.IsNotNull(lobbyScaler);
+                Assert.AreEqual(0.5f, lobbyScaler.matchWidthOrHeight, 0.001f);
+            }
+
+            GameObject tempCanvasGo = new GameObject("TempTestUiCanvas", typeof(Canvas));
+            TheLastSignal.UI.Tasks.TaskIntermissionUI intermission = null;
+            try
+            {
+                Canvas tempCanvas = tempCanvasGo.GetComponent<Canvas>();
+                intermission = TheLastSignal.UI.Tasks.TaskIntermissionUI.CreateIntermissionUIHierarchy(tempCanvas);
+                Assert.IsNotNull(intermission);
+                Canvas[] canvases = intermission.GetComponentsInChildren<Canvas>(true);
+                Assert.Greater(canvases.Length, 0);
+                foreach (Canvas c in canvases)
+                {
+                    Assert.LessOrEqual(c.sortingOrder, 150,
+                        "TaskIntermissionUI sortingOrder must stay <= 150 so PauseMenuUI (185) and ShadeTerrorHUD (210) render above it.");
+                }
+            }
+            finally
+            {
+                if (intermission != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(intermission.gameObject);
+                }
+                UnityEngine.Object.DestroyImmediate(tempCanvasGo);
             }
         }
     }

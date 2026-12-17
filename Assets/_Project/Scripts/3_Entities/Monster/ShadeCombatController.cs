@@ -639,7 +639,8 @@ namespace TheLastSignal.Entities.Monster
                 Collider2D col = hits[i];
                 if (col.gameObject == gameObject) continue;
 
-                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
+                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>();
+                if (targetHealth == null) targetHealth = col.GetComponentInParent<PlayerHealth>();
 
                 if (targetHealth != null && !targetHealth.IsDead && !targetHealth.IsEscaped && hitTargets.Add(targetHealth))
                 {
@@ -698,7 +699,8 @@ namespace TheLastSignal.Entities.Monster
             {
                 Collider2D col = hits[i];
                 if (col == null || col.gameObject == gameObject) continue;
-                DroneController drone = col.GetComponent<DroneController>() ?? col.GetComponentInParent<DroneController>();
+                DroneController drone = col.GetComponent<DroneController>();
+                if (drone == null) drone = col.GetComponentInParent<DroneController>();
                 if (drone == null || !hitDrones.Add(drone)) continue;
                 if ((!drone.IsFlightActive && drone.IsAtDockStation) || drone.IsJammed) continue;
                 if (IsSlashOccluded(origin, drone.transform.position)) continue;
@@ -905,7 +907,8 @@ namespace TheLastSignal.Entities.Monster
                 Collider2D col = colliders[i];
                 if (col.gameObject == gameObject) continue;
 
-                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
+                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>();
+                if (targetHealth == null) targetHealth = col.GetComponentInParent<PlayerHealth>();
                 if (targetHealth != null && !targetHealth.IsDead && !targetHealth.IsEscaped && hitTargets.Add(targetHealth))
                 {
                     if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster)

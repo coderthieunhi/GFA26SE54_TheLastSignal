@@ -152,6 +152,7 @@ namespace TheLastSignal.UI
             bool isMatchActive =
                 local != null &&
                 isPlaying &&
+                !PauseMenuUI.IsPaused &&
                 !RoomLobbyUI.IsLobbyVisible &&
                 !HUDManager.IsEndMatchVisible;
 
