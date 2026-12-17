@@ -46,14 +46,21 @@ namespace TheLastSignal.UI.Tasks
         #region Constants & Structs
 
         public const int NumRings = 3; // 0 = Outer, 1 = Mid, 2 = Inner
-        public const float AlignmentTolerance = 6.5f; // Degrees
+        public const float AlignmentTolerance = 3.5f; // Tightened degrees window around 0°
         public const float RequiredHoldDuration = 1.2f; // Seconds to stabilize lock
+
+        private const float KeyboardMaxSpeed = 120f;     // Deg/sec
+        private const float KeyboardAccel = 440f;        // Deg/sec^2
+        private const float MaxMouseDragSpeed = 165f;    // Heavy-gear angular drag cap (Deg/sec)
+        private const float InertiaDecel = 380f;         // Coasting deceleration when released (Deg/sec^2)
+        private static readonly float[] RingDriftRates = { 1.20f, -1.00f, 1.35f }; // Subtle magnetic drift (Deg/sec)
 
         public class RingData
         {
             public int index;
             public string name;
             public float currentAngle; // 0 to 360 deg. 0 deg = top vertical laser baseline!
+            public float angularVelocity; // Current momentum in deg/sec
             public bool isAligned;
 
             // UI Elements
@@ -213,13 +220,17 @@ namespace TheLastSignal.UI.Tasks
         }
 
         private int _lastAlignedCount;
+        private readonly bool[] ringDrivenThisFrame = new bool[NumRings];
 
         private void Update()
         {
             if (!IsOpen || isFinished) return;
 
+            for (int i = 0; i < NumRings; i++) ringDrivenThisFrame[i] = false;
+
             HandleKeyboardInput();
             HandleMouseDrag();
+            StepPassiveInertiaAndDrift(Time.deltaTime);
             UpdateAlignmentState();
         }
 
@@ -255,22 +266,21 @@ namespace TheLastSignal.UI.Tasks
                 SelectRing((activeRingIndex - 1 + NumRings) % NumRings);
             }
 
-            // Continuous rotation with A / D or Left / Right
-            float rotateSpeed = 65f; // Deg/sec
-            float delta = 0f;
+            // Smooth weighted rotation with A / D or Left / Right
+            float dir = 0f;
+            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) dir -= 1f;
+            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) dir += 1f;
 
-            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed)
+            if (Mathf.Abs(dir) > 0.01f && (!isDragging || draggedRingIndex != activeRingIndex))
             {
-                delta -= rotateSpeed * Time.deltaTime;
-            }
-            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed)
-            {
-                delta += rotateSpeed * Time.deltaTime;
-            }
-
-            if (Mathf.Abs(delta) > 0.0001f)
-            {
-                ApplyGearCoupledRotation(activeRingIndex, delta);
+                RingData active = rings[activeRingIndex];
+                if (active != null)
+                {
+                    float dt = Time.deltaTime;
+                    active.angularVelocity = Mathf.MoveTowards(active.angularVelocity, dir * KeyboardMaxSpeed, KeyboardAccel * dt);
+                    ApplyRingDeltaWithRatchet(activeRingIndex, active.angularVelocity * dt);
+                    ringDrivenThisFrame[activeRingIndex] = true;
+                }
             }
         }
 
@@ -299,13 +309,32 @@ namespace TheLastSignal.UI.Tasks
                 if (chamberCenter != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(
                     chamberCenter, mousePos, null, out Vector2 localPoint))
                 {
+                    float dt = Mathf.Max(Time.deltaTime, 0.0001f);
                     float currentAngle = Mathf.Atan2(localPoint.x, localPoint.y) * Mathf.Rad2Deg;
-                    float deltaAngle = Mathf.DeltaAngle(previousMouseAngle, currentAngle);
+                    float rawDelta = Mathf.DeltaAngle(previousMouseAngle, currentAngle);
+                    float maxStep = MaxMouseDragSpeed * dt;
+                    float appliedDelta = Mathf.Clamp(rawDelta, -maxStep, maxStep);
 
-                    if (Mathf.Abs(deltaAngle) > 0.01f)
+                    if (Mathf.Abs(appliedDelta) > 0.001f)
                     {
-                        ApplyGearCoupledRotation(draggedRingIndex, deltaAngle);
-                        previousMouseAngle = currentAngle;
+                        ApplyRingDeltaWithRatchet(draggedRingIndex, appliedDelta);
+                        previousMouseAngle = Mathf.Repeat(previousMouseAngle + appliedDelta + 180f, 360f) - 180f;
+
+                        RingData dragged = rings[draggedRingIndex];
+                        if (dragged != null)
+                        {
+                            // Store moderate residual velocity for slight heavy-gear momentum on fast flicks
+                            dragged.angularVelocity = (appliedDelta / dt) * 0.35f;
+                        }
+                    }
+                    else if (draggedRingIndex >= 0 && draggedRingIndex < NumRings && rings[draggedRingIndex] != null)
+                    {
+                        rings[draggedRingIndex].angularVelocity = Mathf.MoveTowards(rings[draggedRingIndex].angularVelocity, 0f, InertiaDecel * dt);
+                    }
+
+                    if (draggedRingIndex >= 0 && draggedRingIndex < NumRings)
+                    {
+                        ringDrivenThisFrame[draggedRingIndex] = true;
                     }
                 }
             }
@@ -320,6 +349,11 @@ namespace TheLastSignal.UI.Tasks
         {
             isDragging = true;
             draggedRingIndex = ringIdx;
+            if (ringIdx >= 0 && ringIdx < NumRings && rings[ringIdx] != null)
+            {
+                rings[ringIdx].angularVelocity = 0f;
+                ringDrivenThisFrame[ringIdx] = true;
+            }
             SelectRing(ringIdx);
             previousMouseAngle = Mathf.Atan2(localPoint.x, localPoint.y) * Mathf.Rad2Deg;
         }
@@ -358,12 +392,12 @@ namespace TheLastSignal.UI.Tasks
 
         #endregion
 
-        #region Independent Ring Rotation Logic
+        #region Independent Ring Rotation, Inertia & Drift Logic
 
         /// <summary>
-        /// Rotates only the selected/manipulated ring independently (coupled ring rule removed).
+        /// Rotates only the selected/manipulated ring independently and updates ratchet audio.
         /// </summary>
-        private void ApplyGearCoupledRotation(int ringIndex, float delta)
+        private void ApplyRingDeltaWithRatchet(int ringIndex, float delta)
         {
             if (isFinished) return;
 
@@ -375,6 +409,36 @@ namespace TheLastSignal.UI.Tasks
             {
                 accumulatedRatchetAngle %= AnglePerRatchetClick;
                 PlayRatchetSound(0.32f);
+            }
+        }
+
+        private void StepPassiveInertiaAndDrift(float dt)
+        {
+            if (dt <= 0f || isFinished) return;
+
+            bool allAligned = (_lastAlignedCount == NumRings);
+            for (int i = 0; i < NumRings; i++)
+            {
+                RingData ring = rings[i];
+                if (ring == null || ringDrivenThisFrame[i]) continue;
+
+                // Coasting inertia when keys/mouse are released
+                if (Mathf.Abs(ring.angularVelocity) > 0.01f)
+                {
+                    RotateRing(i, ring.angularVelocity * dt);
+                    ring.angularVelocity = Mathf.MoveTowards(ring.angularVelocity, 0f, InertiaDecel * dt);
+                }
+                else
+                {
+                    ring.angularVelocity = 0f;
+                }
+
+                // Gentle alternating magnetic drift while fewer than 3 rings are aligned
+                if (!allAligned)
+                {
+                    float drift = RingDriftRates[i % RingDriftRates.Length] * dt;
+                    RotateRing(i, drift);
+                }
             }
         }
 
@@ -587,14 +651,16 @@ namespace TheLastSignal.UI.Tasks
                 : UnityEngine.Random.Range(1, 99999);
             System.Random rng = new System.Random(seed);
 
-            // Randomize starting angles between 45° and 315° (away from 0° alignment)
+            // Randomize starting angles between 60° and 300° (away from 0° alignment)
             rings[0].currentAngle = rng.Next(60, 300);
             rings[1].currentAngle = rng.Next(60, 300);
             rings[2].currentAngle = rng.Next(60, 300);
 
             for (int i = 0; i < NumRings; i++)
             {
-                if (rings[i]?.ringRect != null)
+                if (rings[i] == null) continue;
+                rings[i].angularVelocity = 0f;
+                if (rings[i].ringRect != null)
                 {
                     rings[i].ringRect.localEulerAngles = new Vector3(0, 0, -rings[i].currentAngle);
                 }
