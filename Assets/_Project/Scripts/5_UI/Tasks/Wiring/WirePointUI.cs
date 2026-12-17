@@ -46,6 +46,7 @@ namespace TheLastSignal.UI.Tasks
             wireLine = line;
             if (label != null) terminalLabel = label;
             EnsureWireParenting();
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
         }
 
         private void EnsureWireParenting()
@@ -93,6 +94,7 @@ namespace TheLastSignal.UI.Tasks
 
             if (terminalLabel != null)
             {
+                VietnameseUiFontUtility.EnsureValidFonts(terminalLabel.gameObject);
                 terminalLabel.text = isLeft ? $"[A-{index + 1}]  {vText}" : $"{vText}  [B-{index + 1}]";
                 terminalLabel.color = isLeft ? new Color(0.85f, 0.92f, 1f, 1f) : new Color(0.75f, 0.85f, 0.95f, 1f);
             }

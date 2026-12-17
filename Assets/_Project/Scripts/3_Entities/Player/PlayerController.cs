@@ -429,8 +429,8 @@ namespace TheLastSignal.Entities.Player
             {
                 if (!TryGetComponent(out cachedBodyRenderer)) return;
             }
-            // Foot anchor ~ (transform.position.y - 0.30f) gives clean 2.5D top-down occlusion against crates
-            int nextOrder = Mathf.RoundToInt(-(transform.position.y - 0.30f) * 100f);
+            // Foot anchor ~ (transform.position.y - 0.46f) matches measured sprite feet (-0.49m..-0.50m) for crisp 2.5D occlusion
+            int nextOrder = Mathf.RoundToInt(-(transform.position.y - 0.46f) * 100f);
             if (nextOrder != lastDepthSortOrder)
             {
                 lastDepthSortOrder = nextOrder;
@@ -1420,7 +1420,11 @@ namespace TheLastSignal.Entities.Player
                 if (CurrentInteractable != lastCachedReviveCollider)
                 {
                     lastCachedReviveCollider = CurrentInteractable;
-                    cachedReviveTargetHealth = CurrentInteractable.GetComponent<PlayerHealth>() ?? CurrentInteractable.GetComponentInParent<PlayerHealth>();
+                    cachedReviveTargetHealth = CurrentInteractable.GetComponent<PlayerHealth>();
+                    if (cachedReviveTargetHealth == null)
+                    {
+                        cachedReviveTargetHealth = CurrentInteractable.GetComponentInParent<PlayerHealth>();
+                    }
                 }
                 reviveTarget = cachedReviveTargetHealth;
                 if (reviveTarget != null && !reviveTarget.CanInteract(this))
@@ -1478,7 +1482,8 @@ namespace TheLastSignal.Entities.Player
 
             // If this object is an active TaskLocation repair station (e.g. TaskLoc_ReactorCore also carrying a legacy ReactorCoreConsole),
             // prioritize TaskLocation minigame repair over instant reactor activation.
-            TaskLocation taskLoc = CurrentInteractable.GetComponent<TaskLocation>() ?? CurrentInteractable.GetComponentInParent<TaskLocation>();
+            TaskLocation taskLoc = CurrentInteractable.GetComponent<TaskLocation>();
+            if (taskLoc == null) taskLoc = CurrentInteractable.GetComponentInParent<TaskLocation>();
             if (taskLoc != null && taskLoc.CanInteract(this))
             {
                 taskLoc.Interact(this);
@@ -1811,9 +1816,10 @@ namespace TheLastSignal.Entities.Player
                     continue;
                 }
 
-                var coreInteractable = hit.GetComponent<IInteractable>() ?? hit.GetComponentInParent<IInteractable>();
-                var entityInteractable = hit.GetComponent<TheLastSignal.Entities.Interaction.IInteractable>()
-                    ?? hit.GetComponentInParent<TheLastSignal.Entities.Interaction.IInteractable>();
+                var coreInteractable = hit.GetComponent<IInteractable>();
+                if (coreInteractable == null) coreInteractable = hit.GetComponentInParent<IInteractable>();
+                var entityInteractable = hit.GetComponent<TheLastSignal.Entities.Interaction.IInteractable>();
+                if (entityInteractable == null) entityInteractable = hit.GetComponentInParent<TheLastSignal.Entities.Interaction.IInteractable>();
                 bool isDoor = hit.TryGetComponent(out DoorController door) || (door = hit.GetComponentInParent<DoorController>()) != null;
 
                 if (coreInteractable == null && entityInteractable == null && !isDoor)

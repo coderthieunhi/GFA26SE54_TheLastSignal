@@ -20,6 +20,7 @@ namespace TheLastSignal.Core.Backend
         public string status; // QUEUED, MATCHED, CANCELLED, EXPIRED
         public string createdAt;
         public string roomCode;
+        public int queuedCount; // WF-01 F-03: players currently in the queue, for a live "N/4 found" counter
 
         public bool IsQueued => string.Equals(status, "QUEUED", StringComparison.OrdinalIgnoreCase);
         public bool IsMatched => string.Equals(status, "MATCHED", StringComparison.OrdinalIgnoreCase);

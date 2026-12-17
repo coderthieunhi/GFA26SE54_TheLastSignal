@@ -31,8 +31,11 @@ namespace TheLastSignal.Juice
         private static UnityEngine.Camera cachedMainCamera;
         private static bool hooksRegistered;
 
+        private const float RescanIntervalSeconds = 2.0f;
+
         private readonly List<ManagedLight> staticLights = new List<ManagedLight>(160);
         private float nextCullTime;
+        private float nextRescanTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void InitAfterSceneLoad()
@@ -108,6 +111,7 @@ namespace TheLastSignal.Juice
         {
             staticLights.Clear();
             nextCullTime = 0f;
+            nextRescanTime = Time.unscaledTime + RescanIntervalSeconds;
 
             Light2D[] allLights = FindObjectsByType<Light2D>(FindObjectsInactive.Include);
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer)
@@ -142,6 +146,14 @@ namespace TheLastSignal.Juice
             }
         }
 
+        /// <summary>
+        /// Only lights attached to something whose Transform moves independently of the camera are
+        /// exempt from viewport culling — everything else (flicker/pulse/terminal/state-driven fixtures)
+        /// just animates color/intensity in place and is perfectly safe to disable off-screen, same as
+        /// any other static light. Being off-screen already means invisible either way, so this list
+        /// being short does not change what the player sees — it only widens how many lights the existing
+        /// 0.15s viewport cull (see Update() below) actually gets to manage.
+        /// </summary>
         private static bool IsDynamicOrScriptControlled(Light2D l)
         {
             return l.GetComponentInParent<PlayerController>() != null ||
@@ -149,28 +161,62 @@ namespace TheLastSignal.Juice
                    l.GetComponentInParent<DroneDockStation>() != null ||
                    l.GetComponentInParent<DroneStation>() != null ||
                    l.name == "Light_Console_Radar" ||
-                   l.GetComponentInParent<ShadeVisualView>() != null ||
-                   l.GetComponentInParent<SafeLightJunction>() != null ||
-                   l.GetComponentInParent<DoorIndicatorLight>() != null ||
-                   l.GetComponentInParent<TaskLocation>() != null ||
-                   l.GetComponentInParent<ReactorCoreVisualController>() != null ||
-                   l.GetComponentInParent<FacilityPowerBrownout>() != null ||
-                   l.GetComponent<GameplayLightSource>() != null ||
-                   l.GetComponent<FlickeringLight>() != null ||
-                   l.GetComponent<PulsingLight2D>() != null ||
-                   l.GetComponent<VP_FlickerLight>() != null ||
-                   l.GetComponent<VP_ConsoleProximityPulse>() != null ||
-                   l.GetComponent<VP_SparkFX>() != null ||
-                   l.GetComponent<VP_TerminalStateManager>() != null ||
-                   l.GetComponentInParent<NodeBRedConduitChaser>() != null;
+                   l.GetComponentInParent<ShadeVisualView>() != null;
+        }
+
+        /// <summary>
+        /// Picks up lights that were off (and so skipped by RebuildSceneLights) at scene load or last
+        /// rescan and have since been switched on by gameplay logic (task icons, door/junction/power
+        /// lights as the facility powers up over a match) — otherwise they'd render uncontrolled,
+        /// on-screen or not, for the rest of the match. Only ever adds: never re-evaluates or drops a
+        /// light already in staticLights, so a light this component currently has disabled for being
+        /// off-screen is never mistaken for "authored off" and permanently abandoned.
+        /// </summary>
+        private void DiscoverNewlyEnabledLights()
+        {
+            Light2D[] allLights = FindObjectsByType<Light2D>(FindObjectsInactive.Include);
+            for (int i = 0; i < allLights.Length; i++)
+            {
+                Light2D l = allLights[i];
+                if (l == null || !l.enabled || !l.gameObject.activeInHierarchy) continue;
+                if (l.lightType == Light2D.LightType.Global) continue;
+                if (IsDynamicOrScriptControlled(l)) continue;
+                if (IsTracked(l)) continue;
+
+                float radius = l.lightType == Light2D.LightType.Point
+                    ? Mathf.Max(1.0f, l.pointLightOuterRadius)
+                    : 6.0f;
+
+                staticLights.Add(new ManagedLight
+                {
+                    Light = l,
+                    Position = l.transform.position,
+                    Radius = radius
+                });
+            }
+        }
+
+        private bool IsTracked(Light2D l)
+        {
+            for (int i = 0; i < staticLights.Count; i++)
+            {
+                if (staticLights[i].Light == l) return true;
+            }
+            return false;
         }
 
         private void Update()
         {
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
-            if (staticLights.Count == 0) return;
 
             float now = Time.unscaledTime;
+            if (now >= nextRescanTime)
+            {
+                nextRescanTime = now + RescanIntervalSeconds;
+                DiscoverNewlyEnabledLights();
+            }
+
+            if (staticLights.Count == 0) return;
             if (now < nextCullTime) return;
             nextCullTime = now + 0.15f;
 

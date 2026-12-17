@@ -50,12 +50,15 @@ namespace TheLastSignal.Entities.Drone
         private DroneController controller;
         private Rigidbody2D rb;
         private Transform[] rotorProps;
+        private SpriteRenderer[] rotorRenderers;
         private Vector3 baseVisualLocalPos;
         private float lastPingTime;
         private float lastLowBatteryWarnTime;
         private Sprite proceduralDroneSprite;
         private bool hasInitializedFlightAudio;
         private bool lastFlightAudioActive;
+        private int lastDroneSortOrder = int.MinValue;
+        private bool lastDroneFlightLayerState;
 
         private void Awake()
         {
@@ -103,10 +106,10 @@ namespace TheLastSignal.Entities.Drone
                 if (shadowRenderer == null)
                 {
                     shadowRenderer = shadowRoot.gameObject.AddComponent<SpriteRenderer>();
-                    shadowRenderer.sortingLayerName = "Characters";
-                    shadowRenderer.sortingOrder = 3; // Below dock and drone
                 }
             }
+            shadowRenderer.sortingLayerName = "Floor";
+            shadowRenderer.sortingOrder = 14;
 
             if (shadowSprite == null)
             {
@@ -148,6 +151,12 @@ namespace TheLastSignal.Entities.Drone
                 }
             }
 
+            Material pixelSmoothMat = Resources.Load<Material>("Materials/M_Sprite_Lit_PixelSmooth_Runtime");
+            if (pixelSmoothMat != null)
+            {
+                chassisRenderer.sharedMaterial = pixelSmoothMat;
+            }
+
             CreateRotorProps();
             EnsureSpotlightLight2D();
         }
@@ -176,6 +185,8 @@ namespace TheLastSignal.Entities.Drone
         private void CreateRotorProps()
         {
             rotorProps = new Transform[4];
+            rotorRenderers = new SpriteRenderer[4];
+            Material pixelSmoothMat = Resources.Load<Material>("Materials/M_Sprite_Lit_PixelSmooth_Runtime");
             Vector2[] rotorOffsets = new Vector2[]
             {
                 new Vector2(-0.25f, 0.25f),  // Front Left (aligned with ducted fan shroud)
@@ -198,6 +209,9 @@ namespace TheLastSignal.Entities.Drone
                 if (existing != null)
                 {
                     rotorProps[i] = existing;
+                    SpriteRenderer existingSr = existing.GetComponent<SpriteRenderer>();
+                    if (existingSr != null && pixelSmoothMat != null) existingSr.sharedMaterial = pixelSmoothMat;
+                    rotorRenderers[i] = existingSr;
                 }
                 else
                 {
@@ -206,10 +220,12 @@ namespace TheLastSignal.Entities.Drone
                     propGo.transform.localPosition = new Vector3(rotorOffsets[i].x, rotorOffsets[i].y, -0.05f);
                     SpriteRenderer sr = propGo.AddComponent<SpriteRenderer>();
                     sr.sprite = bladeSprite;
+                    if (pixelSmoothMat != null) sr.sharedMaterial = pixelSmoothMat;
                     sr.sortingLayerName = "Characters";
                     sr.sortingOrder = 11;
                     sr.color = new Color(1f, 1f, 1f, 0.90f);
                     rotorProps[i] = propGo.transform;
+                    rotorRenderers[i] = sr;
                 }
             }
         }
@@ -613,6 +629,36 @@ namespace TheLastSignal.Entities.Drone
                     if (rotorProps[i] != null)
                     {
                         rotorProps[i].Rotate(0f, 0f, (i % 2 == 0 ? 1f : -1f) * rotorDelta);
+                    }
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer || chassisRenderer == null) return;
+
+            bool isFlying = controller != null && controller.IsFlightActive;
+            int nextOrder = isFlying ? 180 : (Mathf.RoundToInt(-(transform.position.y - 0.30f) * 100f) + 20);
+            bool firstInit = lastDroneSortOrder == int.MinValue;
+
+            if (!firstInit && nextOrder == lastDroneSortOrder && isFlying == lastDroneFlightLayerState) return;
+
+            lastDroneSortOrder = nextOrder;
+            lastDroneFlightLayerState = isFlying;
+
+            string targetLayer = isFlying && SortingLayer.NameToID("OverheadUI") != 0 ? "OverheadUI" : "Characters";
+            chassisRenderer.sortingLayerName = targetLayer;
+            chassisRenderer.sortingOrder = nextOrder;
+
+            if (rotorRenderers != null)
+            {
+                for (int i = 0; i < rotorRenderers.Length; i++)
+                {
+                    if (rotorRenderers[i] != null)
+                    {
+                        rotorRenderers[i].sortingLayerName = targetLayer;
+                        rotorRenderers[i].sortingOrder = nextOrder + 1;
                     }
                 }
             }

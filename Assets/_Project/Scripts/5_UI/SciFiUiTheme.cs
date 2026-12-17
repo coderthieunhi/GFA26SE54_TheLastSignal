@@ -244,7 +244,8 @@ namespace TheLastSignal.UI
                 go.transform.SetParent(parent, false);
             }
 
-            LayoutElement le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (le == null) le = go.AddComponent<LayoutElement>();
             le.ignoreLayout = true;
 
             RectTransform rt = go.GetComponent<RectTransform>();
@@ -253,7 +254,8 @@ namespace TheLastSignal.UI
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            Image img = go.GetComponent<Image>() ?? go.AddComponent<Image>();
+            Image img = go.GetComponent<Image>();
+            if (img == null) img = go.AddComponent<Image>();
             img.sprite = borderSprite;
             img.type = Image.Type.Sliced;
             img.fillCenter = true;
@@ -275,7 +277,8 @@ namespace TheLastSignal.UI
                 go.transform.SetParent(parent, false);
             }
 
-            LayoutElement le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
+            LayoutElement le = go.GetComponent<LayoutElement>();
+            if (le == null) le = go.AddComponent<LayoutElement>();
             le.ignoreLayout = true;
 
             RectTransform rt = go.GetComponent<RectTransform>();
@@ -286,7 +289,8 @@ namespace TheLastSignal.UI
             rt.offsetMin = new Vector2(10f, -height);
             rt.offsetMax = new Vector2(-5f, 0f);
 
-            Image img = go.GetComponent<Image>() ?? go.AddComponent<Image>();
+            Image img = go.GetComponent<Image>();
+            if (img == null) img = go.AddComponent<Image>();
             img.color = color;
             img.raycastTarget = false;
         }

@@ -549,7 +549,9 @@ namespace TheLastSignal.UI
             topRt.pivot = new Vector2(0.5f, 1f);
             topRt.sizeDelta = new Vector2(0f, 58f);
             Image topBg = topBar.GetComponent<Image>();
-            topBg.color = new Color(0.08f, 0.04f, 0.05f, 0.90f);
+            Color shadeBarBg = SciFiUiTheme.PanelBgDark;
+            shadeBarBg.a = 0.88f;
+            topBg.color = shadeBarBg;
 
             // Red accent border
             GameObject border = new GameObject("BorderLine", typeof(RectTransform), typeof(Image));
@@ -557,9 +559,9 @@ namespace TheLastSignal.UI
             RectTransform bRt = border.GetComponent<RectTransform>();
             bRt.anchorMin = new Vector2(0f, 0f);
             bRt.anchorMax = new Vector2(1f, 0f);
-            bRt.sizeDelta = new Vector2(0f, 2f);
+            bRt.sizeDelta = new Vector2(0f, 1.5f);
             Image bImg = border.GetComponent<Image>();
-            bImg.color = new Color(1.0f, 0.15f, 0.20f, 0.75f);
+            bImg.color = SciFiUiTheme.AccentCrimson;
 
             // Header Title
             GameObject titleGo = new GameObject("HeaderTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -649,7 +651,7 @@ namespace TheLastSignal.UI
             botRt.pivot = new Vector2(0.5f, 0f);
             botRt.sizeDelta = new Vector2(0f, 54f);
             Image botBg = bottomBar.GetComponent<Image>();
-            botBg.color = new Color(0.08f, 0.04f, 0.05f, 0.90f);
+            botBg.color = shadeBarBg;
 
             // Red accent top border
             GameObject botBorder = new GameObject("BorderLine", typeof(RectTransform), typeof(Image));
@@ -657,9 +659,9 @@ namespace TheLastSignal.UI
             RectTransform bbRt = botBorder.GetComponent<RectTransform>();
             bbRt.anchorMin = new Vector2(0f, 1f);
             bbRt.anchorMax = new Vector2(1f, 1f);
-            bbRt.sizeDelta = new Vector2(0f, 2f);
+            bbRt.sizeDelta = new Vector2(0f, 1.5f);
             Image bbImg = botBorder.GetComponent<Image>();
-            bbImg.color = new Color(1.0f, 0.15f, 0.20f, 0.75f);
+            bbImg.color = SciFiUiTheme.AccentCrimson;
 
             // Left: Environmental Light & Stun Status
             GameObject statGo = new GameObject("StatusText", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -972,7 +974,11 @@ namespace TheLastSignal.UI
 
             if (faultAlertAudioSource == null)
             {
-                faultAlertAudioSource = gameObject.GetComponent<AudioSource>() ?? gameObject.AddComponent<AudioSource>();
+                faultAlertAudioSource = gameObject.GetComponent<AudioSource>();
+                if (faultAlertAudioSource == null)
+                {
+                    faultAlertAudioSource = gameObject.AddComponent<AudioSource>();
+                }
                 faultAlertAudioSource.playOnAwake = false;
                 faultAlertAudioSource.spatialBlend = 0f;
             }

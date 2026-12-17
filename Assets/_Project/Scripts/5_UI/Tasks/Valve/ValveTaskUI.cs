@@ -622,7 +622,8 @@ namespace TheLastSignal.UI.Tasks
                 lbImg.color = new Color(0.04f, 0.07f, 0.10f, 0.95f);
                 lbImg.raycastTarget = false;
 
-                Outline lbOutline = leftBay.GetComponent<Outline>() ?? leftBay.gameObject.AddComponent<Outline>();
+                Outline lbOutline = leftBay.GetComponent<Outline>();
+                if (lbOutline == null) lbOutline = leftBay.gameObject.AddComponent<Outline>();
                 lbOutline.effectColor = new Color(0.18f, 0.28f, 0.40f, 0.85f);
                 lbOutline.effectDistance = new Vector2(2, -2);
 
@@ -714,7 +715,8 @@ namespace TheLastSignal.UI.Tasks
                 Image rpImg = readoutPlate.GetComponent<Image>();
                 rpImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
                 rpImg.raycastTarget = false;
-                Outline rpOutline = readoutPlate.GetComponent<Outline>() ?? readoutPlate.gameObject.AddComponent<Outline>();
+                Outline rpOutline = readoutPlate.GetComponent<Outline>();
+                if (rpOutline == null) rpOutline = readoutPlate.gameObject.AddComponent<Outline>();
                 rpOutline.effectColor = new Color(0.15f, 0.28f, 0.42f, 0.70f);
                 rpOutline.effectDistance = new Vector2(1, -1);
 
@@ -758,7 +760,8 @@ namespace TheLastSignal.UI.Tasks
                 rbImg.color = new Color(0.04f, 0.07f, 0.10f, 0.95f);
                 rbImg.raycastTarget = false;
 
-                Outline rbOutline = rightBay.GetComponent<Outline>() ?? rightBay.gameObject.AddComponent<Outline>();
+                Outline rbOutline = rightBay.GetComponent<Outline>();
+                if (rbOutline == null) rbOutline = rightBay.gameObject.AddComponent<Outline>();
                 rbOutline.effectColor = new Color(0.18f, 0.28f, 0.40f, 0.85f);
                 rbOutline.effectDistance = new Vector2(2, -2);
 
@@ -810,7 +813,8 @@ namespace TheLastSignal.UI.Tasks
                     }
 
                     // Attach dedicated DragProxy directly on ValveWheel to guarantee pointer capture
-                    var wheelProxy = valveWheel.GetComponent<ValveWheelDragProxy>() ?? valveWheel.gameObject.AddComponent<ValveWheelDragProxy>();
+                    var wheelProxy = valveWheel.GetComponent<ValveWheelDragProxy>();
+                    if (wheelProxy == null) wheelProxy = valveWheel.gameObject.AddComponent<ValveWheelDragProxy>();
                     wheelProxy.targetUI = this;
 
                     // Deactivate legacy spokes or knob children
@@ -823,7 +827,8 @@ namespace TheLastSignal.UI.Tasks
                 // Also attach DragProxy to rightBay so dragging near the wheel is captured seamlessly
                 if (rightBay != null)
                 {
-                    var bayProxy = rightBay.GetComponent<ValveWheelDragProxy>() ?? rightBay.gameObject.AddComponent<ValveWheelDragProxy>();
+                    var bayProxy = rightBay.GetComponent<ValveWheelDragProxy>();
+                    if (bayProxy == null) bayProxy = rightBay.gameObject.AddComponent<ValveWheelDragProxy>();
                     bayProxy.targetUI = this;
                 }
 
@@ -841,7 +846,8 @@ namespace TheLastSignal.UI.Tasks
                 Image cpImg = controlPlate.GetComponent<Image>();
                 cpImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
                 cpImg.raycastTarget = false;
-                Outline cpOutline = controlPlate.GetComponent<Outline>() ?? controlPlate.gameObject.AddComponent<Outline>();
+                Outline cpOutline = controlPlate.GetComponent<Outline>();
+                if (cpOutline == null) cpOutline = controlPlate.gameObject.AddComponent<Outline>();
                 cpOutline.effectColor = new Color(0.15f, 0.28f, 0.42f, 0.70f);
                 cpOutline.effectDistance = new Vector2(1, -1);
 
@@ -887,7 +893,8 @@ namespace TheLastSignal.UI.Tasks
                 bbImg.color = new Color(0.04f, 0.07f, 0.10f, 0.95f);
                 bbImg.raycastTarget = false;
 
-                Outline bbOutline = bottomBay.GetComponent<Outline>() ?? bottomBay.gameObject.AddComponent<Outline>();
+                Outline bbOutline = bottomBay.GetComponent<Outline>();
+                if (bbOutline == null) bbOutline = bottomBay.gameObject.AddComponent<Outline>();
                 bbOutline.effectColor = new Color(0.18f, 0.28f, 0.40f, 0.85f);
                 bbOutline.effectDistance = new Vector2(2, -2);
 
@@ -927,7 +934,8 @@ namespace TheLastSignal.UI.Tasks
                     {
                         bfImg.color = new Color(0.02f, 0.04f, 0.06f, 1f);
                     }
-                    Outline bfOutline = barFrameT.GetComponent<Outline>() ?? barFrameT.gameObject.AddComponent<Outline>();
+                    Outline bfOutline = barFrameT.GetComponent<Outline>();
+                    if (bfOutline == null) bfOutline = barFrameT.gameObject.AddComponent<Outline>();
                     bfOutline.effectColor = new Color(0.20f, 0.30f, 0.40f, 0.80f);
                     bfOutline.effectDistance = new Vector2(1, -1);
                 }

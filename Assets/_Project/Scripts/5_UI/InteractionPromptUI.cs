@@ -26,6 +26,9 @@ namespace TheLastSignal.UI
         private TheLastSignal.Core.Interaction.IInteractable[] cachedInteractables;
         private TheLastSignal.Entities.Environment.ReactorCoreConsole cachedReactor;
         private string lastDisplayedPrompt;
+        private CanvasGroup promptCanvasGroup;
+        private bool wantPromptVisible;
+        private Color lastBorderColor;
 
         private void Start()
         {
@@ -59,6 +62,17 @@ namespace TheLastSignal.UI
                 {
                     bgImg.raycastTarget = false;
                 }
+                SciFiUiTheme.ApplyChamferedCard(promptContainer, SciFiUiTheme.HudCardBg, SciFiUiTheme.BorderCyan, 1.5f, SciFiUiTheme.AccentCyan);
+                lastBorderColor = SciFiUiTheme.BorderCyan;
+
+                promptCanvasGroup = promptContainer.GetComponent<CanvasGroup>();
+                if (promptCanvasGroup == null)
+                {
+                    promptCanvasGroup = promptContainer.AddComponent<CanvasGroup>();
+                }
+                promptCanvasGroup.blocksRaycasts = false;
+                promptCanvasGroup.interactable = false;
+                promptCanvasGroup.alpha = 0f;
                 promptContainer.SetActive(false);
             }
         }
@@ -92,6 +106,8 @@ namespace TheLastSignal.UI
 
             if (blockedByOverlay)
             {
+                wantPromptVisible = false;
+                if (promptCanvasGroup != null) promptCanvasGroup.alpha = 0f;
                 if (promptContainer != null && promptContainer.activeSelf)
                 {
                     promptContainer.SetActive(false);
@@ -99,26 +115,34 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            string prompt = null;
             var hit = localPlayer.CurrentInteractable;
             if (hit != null)
             {
                 if (hit != cachedHitCollider)
                 {
                     cachedHitCollider = hit;
-                    cachedTaskLoc = hit.GetComponent<TheLastSignal.Entities.Environment.TaskLocation>()
-                        ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.TaskLocation>();
+                    cachedTaskLoc = hit.GetComponent<TheLastSignal.Entities.Environment.TaskLocation>();
+                    if (cachedTaskLoc == null)
+                    {
+                        cachedTaskLoc = hit.GetComponentInParent<TheLastSignal.Entities.Environment.TaskLocation>();
+                    }
                     cachedInteractables = cachedTaskLoc == null
                         ? hit.GetComponentsInParent<TheLastSignal.Core.Interaction.IInteractable>()
                         : null;
-                    cachedReactor = cachedTaskLoc == null
-                        ? (hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>()
-                           ?? hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>()?.TargetReactor)
-                        : null;
+                    cachedReactor = null;
+                    if (cachedTaskLoc == null)
+                    {
+                        cachedReactor = hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreConsole>();
+                        if (cachedReactor == null)
+                        {
+                            var proxy = hit.GetComponentInParent<TheLastSignal.Entities.Environment.ReactorCoreInteractionProxy>();
+                            if (proxy != null) cachedReactor = proxy.TargetReactor;
+                        }
+                    }
                 }
 
-                string prompt = null;
-
-                if (cachedTaskLoc != null && cachedTaskLoc.CanInteract(localPlayer))
+                if (cachedTaskLoc != null && cachedTaskLoc.HasStationRepair && cachedTaskLoc.IsActiveForMatch)
                 {
                     prompt = cachedTaskLoc.InteractionPrompt;
                 }
@@ -146,27 +170,6 @@ namespace TheLastSignal.UI
                         }
                     }
                 }
-
-                if (!string.IsNullOrEmpty(prompt))
-                {
-                    if (promptContainer != null && !promptContainer.activeSelf)
-                    {
-                        promptContainer.SetActive(true);
-                    }
-
-                    if (!string.Equals(lastDisplayedPrompt, prompt, System.StringComparison.Ordinal))
-                    {
-                        lastDisplayedPrompt = prompt;
-                        promptText.text = prompt;
-                    }
-                }
-                else
-                {
-                    if (promptContainer != null && promptContainer.activeSelf)
-                    {
-                        promptContainer.SetActive(false);
-                    }
-                }
             }
             else
             {
@@ -174,10 +177,61 @@ namespace TheLastSignal.UI
                 cachedTaskLoc = null;
                 cachedInteractables = null;
                 cachedReactor = null;
-                if (promptContainer != null && promptContainer.activeSelf)
+            }
+
+            wantPromptVisible = !string.IsNullOrEmpty(prompt);
+            if (wantPromptVisible && !string.Equals(lastDisplayedPrompt, prompt, System.StringComparison.Ordinal))
+            {
+                lastDisplayedPrompt = prompt;
+                string badge = localPlayer.IsMonster ? "<color=#F87171><b>[E]</b></color>" : "<color=#38BDF8><b>[E]</b></color>";
+                promptText.text = prompt.Contains("[E]") ? prompt.Replace("[E]", badge) : prompt;
+
+                if (promptContainer != null)
+                {
+                    Color borderCol = SciFiUiTheme.BorderCyan;
+                    if (localPlayer.IsMonster || prompt.Contains("Khóa") || prompt.Contains("Locked"))
+                    {
+                        borderCol = SciFiUiTheme.BorderCrimson;
+                    }
+                    else if (prompt.Contains("Đã hoàn thành") || prompt.Contains("Completed"))
+                    {
+                        borderCol = SciFiUiTheme.HealthyBarColor;
+                    }
+                    else if (prompt.Contains("Đang có người sửa") || prompt.Contains("In Use"))
+                    {
+                        borderCol = SciFiUiTheme.AccentAmber;
+                    }
+
+                    if (borderCol != lastBorderColor)
+                    {
+                        lastBorderColor = borderCol;
+                        SciFiUiTheme.UpdateBorderColor(promptContainer, borderCol);
+                    }
+                }
+            }
+
+            if (promptContainer == null) return;
+
+            if (promptCanvasGroup != null)
+            {
+                if (wantPromptVisible && !promptContainer.activeSelf)
+                {
+                    promptContainer.SetActive(true);
+                }
+
+                promptCanvasGroup.alpha = Mathf.MoveTowards(
+                    promptCanvasGroup.alpha,
+                    wantPromptVisible ? 1f : 0f,
+                    Time.unscaledDeltaTime * 12f);
+
+                if (!wantPromptVisible && promptCanvasGroup.alpha <= 0.01f && promptContainer.activeSelf)
                 {
                     promptContainer.SetActive(false);
                 }
+            }
+            else if (promptContainer.activeSelf != wantPromptVisible)
+            {
+                promptContainer.SetActive(wantPromptVisible);
             }
         }
     }

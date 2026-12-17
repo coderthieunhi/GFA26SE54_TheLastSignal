@@ -29,6 +29,9 @@ namespace TheLastSignal.UI
         private ChromaticAberration chromaticAberration;
         private FilmGrain filmGrain;
         private ColorAdjustments colorAdjustments;
+        private Bloom bloom;
+        private Tonemapping tonemapping;
+        private SplitToning splitToning;
 
         private float terrorIntensity;
         private float terrorPulse;
@@ -48,6 +51,7 @@ namespace TheLastSignal.UI
         private float smoothedChromatic = 0.02f;
         private float smoothedGrain = 0.08f;
         private float smoothedSaturation = 0f;
+        private float smoothedBloom = 0.34f;
         private float zoomScaleApplied = 1f;
         private bool wasZoomActive;
 
@@ -160,8 +164,23 @@ namespace TheLastSignal.UI
             filmGrain.response.value = 0.72f;
 
             colorAdjustments = runtimeProfile.Add<ColorAdjustments>(true);
+            colorAdjustments.postExposure.value = 0.32f;
             colorAdjustments.saturation.value = 0f;
-            colorAdjustments.contrast.value = 6f;
+            colorAdjustments.contrast.value = 5f;
+
+            tonemapping = runtimeProfile.Add<Tonemapping>(true);
+            tonemapping.mode.value = TonemappingMode.ACES;
+
+            bloom = runtimeProfile.Add<Bloom>(true);
+            bloom.threshold.value = 0.92f;
+            bloom.intensity.value = 0.34f;
+            bloom.scatter.value = 0.62f;
+            bloom.highQualityFiltering.value = true;
+
+            splitToning = runtimeProfile.Add<SplitToning>(true);
+            splitToning.shadows.value = new Color(0.44f, 0.49f, 0.55f, 1f);
+            splitToning.highlights.value = new Color(0.53f, 0.51f, 0.48f, 1f);
+            splitToning.balance.value = -8f;
 
             postVolume.sharedProfile = runtimeProfile;
         }
@@ -181,6 +200,8 @@ namespace TheLastSignal.UI
                 light.pointLightOuterRadius = 8.8f;
                 light.pointLightInnerRadius = 1.2f;
                 light.falloffIntensity = 0.45f;
+                light.volumetricEnabled = true;
+                light.volumeIntensity = 0.06f;
                 light.enabled = false;
                 emergencyStrobes.Add(light);
             }
@@ -320,12 +341,17 @@ namespace TheLastSignal.UI
 
             float targetGrain = Mathf.Clamp(0.08f + sanityStress * 0.24f + combinedTerror * 0.14f, 0.08f, 0.44f);
             float targetSat = -Mathf.Clamp(sanityStress * 18f + (isDowned ? 20f : healthStress * 10f), 0f, 30f);
-            float targetContrast = 6f + hitFrac * 18f + (tier >= 2 ? 6f : 0f);
+            float targetContrast = 5f + hitFrac * 18f + (tier >= 2 ? 6f : 0f);
+            bool strobesActive = gm.IsEvacuating || tier >= 2;
+            float targetBloom = Mathf.Clamp(0.34f + hitFrac * 0.16f + (tier >= 3 ? 0.06f : (tier >= 2 ? 0.03f : 0f)) + (strobesActive ? 0.03f : 0f), 0.30f, 0.54f);
+            Color splitShadow = Color.Lerp(
+                new Color(0.44f, 0.49f, 0.55f, 1f),
+                new Color(0.52f, 0.36f, 0.38f, 1f),
+                Mathf.Clamp01(Mathf.Max(healthStress * 0.65f, hitFrac)));
 
-            ApplyPostFx(targetVig, targetChroma, targetGrain, targetSat, vigColor, targetContrast);
+            ApplyPostFx(targetVig, targetChroma, targetGrain, targetSat, vigColor, targetContrast, targetBloom, splitShadow);
 
             // 2. 2D URP Red Emergency Strobes & Power Flickers
-            bool strobesActive = gm.IsEvacuating || tier >= 2;
             UpdateEmergencyStrobes(strobesActive, tier);
             UpdatePowerFlicker(tier >= 1, tier);
 
@@ -348,13 +374,14 @@ namespace TheLastSignal.UI
             UpdateCameraTensionZoom(allowZoom, desiredZoomScale);
         }
 
-        private void ApplyPostFx(float targetVig, float targetChroma, float targetGrain, float targetSat, Color vigColor, float targetContrast)
+        private void ApplyPostFx(float targetVig, float targetChroma, float targetGrain, float targetSat, Color vigColor, float targetContrast, float targetBloom = 0.34f, Color? targetSplitShadows = null)
         {
             float dt = Time.unscaledDeltaTime;
             smoothedVignette = Mathf.MoveTowards(smoothedVignette, targetVig, dt * 1.4f);
             smoothedChromatic = Mathf.MoveTowards(smoothedChromatic, targetChroma, dt * (targetChroma > smoothedChromatic ? 4.5f : 1.8f));
             smoothedGrain = Mathf.MoveTowards(smoothedGrain, targetGrain, dt * 1.1f);
             smoothedSaturation = Mathf.MoveTowards(smoothedSaturation, targetSat, dt * 32f);
+            smoothedBloom = Mathf.MoveTowards(smoothedBloom, targetBloom, dt * 1.6f);
 
             if (vignette != null)
             {
@@ -373,6 +400,14 @@ namespace TheLastSignal.UI
             {
                 colorAdjustments.saturation.value = smoothedSaturation;
                 colorAdjustments.contrast.value = Mathf.MoveTowards(colorAdjustments.contrast.value, targetContrast, dt * 40f);
+            }
+            if (bloom != null)
+            {
+                bloom.intensity.value = smoothedBloom;
+            }
+            if (splitToning != null)
+            {
+                splitToning.shadows.value = targetSplitShadows ?? new Color(0.44f, 0.49f, 0.55f, 1f);
             }
         }
 

@@ -411,8 +411,7 @@ namespace TheLastSignal.Entities.Environment.Interactables
                     if (IsSpawned)
                     {
                         if (localTimer <= 0f ||
-                            Mathf.Abs(networkTimer.Value - localTimer) >= 0.25f ||
-                            CurrentState == SafeLightJunctionState.Brownout)
+                            Mathf.Abs(networkTimer.Value - localTimer) >= 0.25f)
                         {
                             networkTimer.Value = localTimer;
                         }

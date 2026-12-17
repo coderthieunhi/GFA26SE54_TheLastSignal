@@ -905,13 +905,20 @@ namespace TheLastSignal.Entities.Environment
             return TheLastSignal.Core.Audio.ProceduralAudioUtility.BuildClip("DoorCloseSFX", data, sampleRate, 0.004f, 0.015f, 0.80f);
         }
 
+        private static int cachedWallMask = -1;
+        private static readonly Collider2D[] clearOfWallsBuffer = new Collider2D[8];
+
+        private static int WallMask => cachedWallMask != -1
+            ? cachedWallMask
+            : (cachedWallMask = LayerMask.GetMask("Obstacle", "Default"));
+
         private void PushOverlappingActorsOutOfDoorway()
         {
             if (physicalCollider == null || !Application.isPlaying) return;
 
             Bounds b = physicalCollider.bounds;
             bool isHorizontalDoor = b.size.x >= b.size.y;
-            int wallMask = LayerMask.GetMask("Obstacle", "Default");
+            int wallMask = WallMask;
             Collider2D[] hits = Physics2D.OverlapBoxAll(b.center, b.size, 0f);
             for (int i = 0; i < hits.Length; i++)
             {
@@ -974,13 +981,13 @@ namespace TheLastSignal.Entities.Environment
                 useLayerMask = true,
                 layerMask = wallMask
             };
-            Collider2D[] buf = new Collider2D[8];
-            int cnt = Physics2D.OverlapCircle(point, radius, filter, buf);
+            int cnt = Physics2D.OverlapCircle(point, radius, filter, clearOfWallsBuffer);
             for (int i = 0; i < cnt; i++)
             {
-                if (buf[i] == null || buf[i] == physicalCollider) continue;
-                if (ignoreRoot != null && buf[i].transform.IsChildOf(ignoreRoot)) continue;
-                if (buf[i].GetComponentInParent<PlayerController>() != null) continue;
+                Collider2D hit = clearOfWallsBuffer[i];
+                if (hit == null || hit == physicalCollider) continue;
+                if (ignoreRoot != null && hit.transform.IsChildOf(ignoreRoot)) continue;
+                if (hit.GetComponentInParent<PlayerController>() != null) continue;
                 return false;
             }
             return true;
@@ -997,37 +1004,58 @@ namespace TheLastSignal.Entities.Environment
 
             for (int i = 0; i < count; i++)
             {
-                GameObject vapor = new GameObject("DoorVaporParticle");
                 float side = (i % 2 == 0) ? 1f : -1f;
                 float along = (i - 1) * 0.32f + Random.Range(-0.08f, 0.08f);
                 Vector3 offset = isHorizontalDoor
                     ? new Vector3(along, side * 0.12f, 0f)
                     : new Vector3(side * 0.12f, along, 0f);
-                vapor.transform.position = transform.position + offset;
-                vapor.transform.localScale = new Vector3(0.24f, 0.24f, 1f);
-
-                SpriteRenderer sr = vapor.AddComponent<SpriteRenderer>();
-                sr.sprite = vaporSprite;
-                sr.color = tint;
-                sr.sortingLayerName = "Obstacles";
-                sr.sortingOrder = 10;
 
                 Vector3 vel = isHorizontalDoor
                     ? new Vector3(Random.Range(-0.12f, 0.12f), side * Random.Range(0.32f, 0.55f), 0f)
                     : new Vector3(side * Random.Range(0.32f, 0.55f), Random.Range(-0.12f, 0.12f), 0f);
 
-                VaporParticle mover = vapor.AddComponent<VaporParticle>();
+                VaporParticle mover = VaporParticle.Acquire();
+                mover.transform.position = transform.position + offset;
+                mover.transform.localScale = new Vector3(0.24f, 0.24f, 1f);
+                mover.SpriteRenderer.sprite = vaporSprite;
+                mover.SpriteRenderer.color = tint;
+                mover.SpriteRenderer.sortingLayerName = "Obstacles";
+                mover.SpriteRenderer.sortingOrder = 10;
                 mover.Configure(vel, 0.38f, tint.a);
             }
         }
 
+        /// <summary>
+        /// Pooled instead of Instantiate/Destroy per door toggle — same GC-churn fix category as the
+        /// flashlight-aim fix in 754f052, just applied to door vapor FX instead.
+        /// </summary>
         public class VaporParticle : MonoBehaviour
         {
-            private SpriteRenderer sr;
+            private static readonly Stack<VaporParticle> pool = new Stack<VaporParticle>();
+
+            public SpriteRenderer SpriteRenderer { get; private set; }
             private float life = 0.38f;
             private float maxLife = 0.38f;
             private float startAlpha = 0.24f;
             private Vector3 velocity;
+
+            public static VaporParticle Acquire()
+            {
+                while (pool.Count > 0)
+                {
+                    VaporParticle candidate = pool.Pop();
+                    if (candidate != null)
+                    {
+                        candidate.gameObject.SetActive(true);
+                        return candidate;
+                    }
+                }
+
+                GameObject go = new GameObject("DoorVaporParticle");
+                VaporParticle mover = go.AddComponent<VaporParticle>();
+                mover.SpriteRenderer = go.AddComponent<SpriteRenderer>();
+                return mover;
+            }
 
             public void Configure(Vector3 vel, float lifetime, float alpha)
             {
@@ -1037,28 +1065,24 @@ namespace TheLastSignal.Entities.Environment
                 startAlpha = alpha;
             }
 
-            private void Awake()
-            {
-                sr = GetComponent<SpriteRenderer>();
-            }
-
             private void Update()
             {
                 life -= Time.deltaTime;
                 if (life <= 0f)
                 {
-                    Destroy(gameObject);
+                    gameObject.SetActive(false);
+                    pool.Push(this);
                     return;
                 }
 
                 float norm = life / maxLife;
                 transform.position += velocity * (norm * Time.deltaTime);
                 transform.localScale += Vector3.one * (Time.deltaTime * 0.45f);
-                if (sr != null)
+                if (SpriteRenderer != null)
                 {
-                    Color c = sr.color;
+                    Color c = SpriteRenderer.color;
                     c.a = startAlpha * norm * norm;
-                    sr.color = c;
+                    SpriteRenderer.color = c;
                 }
             }
         }

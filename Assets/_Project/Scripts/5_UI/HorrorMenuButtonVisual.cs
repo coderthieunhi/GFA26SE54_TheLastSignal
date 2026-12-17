@@ -159,6 +159,7 @@ namespace TheLastSignal.UI
             }
 
             configured = true;
+            VietnameseUiFontUtility.EnsureValidFonts(gameObject);
             ApplyVisuals(0f, 0f, 0f, 0f, 1f, 0f);
         }
 

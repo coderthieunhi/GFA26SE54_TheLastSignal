@@ -277,14 +277,9 @@ namespace TheLastSignal.UI
             rtPanel.pivot = new Vector2(0.5f, 0.5f);
             rtPanel.sizeDelta = new Vector2(1280, 720);
 
-            // Dark semi-transparent sci-fi backdrop
-            Image panelImg = panelGo.AddComponent<Image>();
-            panelImg.color = new Color(0.04f, 0.07f, 0.11f, 0.95f);
-
-            // Subtle border outline
-            Outline outline = panelGo.AddComponent<Outline>();
-            outline.effectColor = new Color(0.22f, 0.74f, 0.97f, 0.5f);
-            outline.effectDistance = new Vector2(2, -2);
+            // Dark semi-transparent sci-fi backdrop + chamfered border
+            panelGo.AddComponent<Image>();
+            SciFiUiTheme.ApplyChamferedCard(panelGo, SciFiUiTheme.PanelBgDark, SciFiUiTheme.BorderCyan, 2.5f, SciFiUiTheme.AccentCyan);
 
             // 2. Header Bar
             GameObject headerTitle = CreateText(panelGo.transform, "Text_MainTitle",

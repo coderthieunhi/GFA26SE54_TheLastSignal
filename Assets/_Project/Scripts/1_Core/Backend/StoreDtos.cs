@@ -14,10 +14,14 @@ namespace TheLastSignal.Core.Backend
         public string code;
         public string name;
         public string characterRole;
-        public double price;
+        public double price;          // what the player pays (already discounted)
+        public double originalPrice;  // list price before discount
+        public int discountPercent;   // 0-100; for a strikethrough / "-X%" badge
         public string imageUrl;
         public bool owned;
         public bool equipped;
+
+        public bool HasDiscount => discountPercent > 0 && originalPrice > price;
     }
 
     [Serializable]

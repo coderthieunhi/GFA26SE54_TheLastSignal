@@ -57,6 +57,7 @@ namespace TheLastSignal.UI
             public int lastDistMeters = -1;
             public int lastKind = -1;
             public GameLanguage lastLang;
+            public string lastLabel;
         }
         private readonly List<WaypointMarker> waypointPool = new List<WaypointMarker>();
         private Transform waypointContainer;
@@ -449,7 +450,7 @@ namespace TheLastSignal.UI
                     {
                         continue;
                     }
-                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, st.transform.position, isExit: false, isReactor: false);
+                    PlaceWaypointIfOffscreen(usedMarkers++, cam, playerPos, st.transform.position, isExit: false, isReactor: false, label: FormatStationNameForHud(st.StationDisplayName));
                 }
             }
 
@@ -457,9 +458,64 @@ namespace TheLastSignal.UI
             {
                 if (waypointPool[i].root.activeSelf) waypointPool[i].root.SetActive(false);
             }
+
+            if (usedMarkers > 1)
+            {
+                SeparateOverlappingWaypoints(usedMarkers);
+            }
         }
 
-        private void PlaceWaypointIfOffscreen(int poolIndex, UnityEngine.Camera cam, Vector2 playerPos, Vector3 worldPos, bool isExit, bool isReactor)
+        private void SeparateOverlappingWaypoints(int activeCount)
+        {
+            int limit = Mathf.Min(activeCount, waypointPool.Count);
+            const float minDx = 0.068f;
+            const float minDy = 0.088f;
+
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < limit; i++)
+                {
+                    WaypointMarker mi = waypointPool[i];
+                    if (!mi.root.activeSelf) continue;
+
+                    for (int j = i + 1; j < limit; j++)
+                    {
+                        WaypointMarker mj = waypointPool[j];
+                        if (!mj.root.activeSelf) continue;
+
+                        Vector2 a = mi.rect.anchorMin;
+                        Vector2 b = mj.rect.anchorMin;
+                        float dx = b.x - a.x;
+                        float dy = b.y - a.y;
+
+                        if (Mathf.Abs(dx) >= minDx || Mathf.Abs(dy) >= minDy) continue;
+
+                        bool onSideEdge = a.x < 0.12f || a.x > 0.88f || b.x < 0.12f || b.x > 0.88f;
+                        if (onSideEdge)
+                        {
+                            float push = (minDy - Mathf.Abs(dy)) * 0.52f;
+                            float sign = dy >= 0f ? 1f : -1f;
+                            a.y = Mathf.Clamp(a.y - sign * push, 0.10f, 0.88f);
+                            b.y = Mathf.Clamp(b.y + sign * push, 0.10f, 0.88f);
+                        }
+                        else
+                        {
+                            float push = (minDx - Mathf.Abs(dx)) * 0.52f;
+                            float sign = dx >= 0f ? 1f : -1f;
+                            a.x = Mathf.Clamp(a.x - sign * push, 0.045f, 0.955f);
+                            b.x = Mathf.Clamp(b.x + sign * push, 0.045f, 0.955f);
+                        }
+
+                        mi.rect.anchorMin = a;
+                        mi.rect.anchorMax = a;
+                        mj.rect.anchorMin = b;
+                        mj.rect.anchorMax = b;
+                    }
+                }
+            }
+        }
+
+        private void PlaceWaypointIfOffscreen(int poolIndex, UnityEngine.Camera cam, Vector2 playerPos, Vector3 worldPos, bool isExit, bool isReactor, string label = null)
         {
             Vector3 vp = cam.WorldToViewportPoint(worldPos);
             bool inFront = vp.z > 0f;
@@ -486,13 +542,13 @@ namespace TheLastSignal.UI
             Vector2 dirFromCenter = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
             if (dirFromCenter.sqrMagnitude < 0.0001f) dirFromCenter = Vector2.up;
 
-            // Project ray onto clamped viewport box [0.04..0.96, 0.09..0.88]
+            // Project ray onto clamped viewport box [0.045..0.955, 0.10..0.88]
             float scaleX = Mathf.Abs(dirFromCenter.x) > 0.0001f ? 0.45f / Mathf.Abs(dirFromCenter.x) : 99f;
             float scaleY = Mathf.Abs(dirFromCenter.y) > 0.0001f ? 0.38f / Mathf.Abs(dirFromCenter.y) : 99f;
             float scale = Mathf.Min(scaleX, scaleY);
             Vector2 clampedVp = new Vector2(
-                Mathf.Clamp(0.5f + dirFromCenter.x * scale, 0.04f, 0.96f),
-                Mathf.Clamp(0.5f + dirFromCenter.y * scale, 0.09f, 0.88f)
+                Mathf.Clamp(0.5f + dirFromCenter.x * scale, 0.045f, 0.955f),
+                Mathf.Clamp(0.5f + dirFromCenter.y * scale, 0.10f, 0.88f)
             );
 
             marker.rect.anchorMin = clampedVp;
@@ -502,7 +558,8 @@ namespace TheLastSignal.UI
             int kind = isExit ? 1 : (isReactor ? 2 : 0);
             int distMeters = Mathf.RoundToInt(Vector2.Distance(playerPos, worldPos));
             GameLanguage lang = GameLocalization.CurrentLanguage;
-            bool needTextUpdate = marker.lastDistMeters != distMeters || marker.lastKind != kind || marker.lastLang != lang;
+            bool needTextUpdate = marker.lastDistMeters != distMeters || marker.lastKind != kind || marker.lastLang != lang ||
+                                  !string.Equals(marker.lastLabel, label, StringComparison.Ordinal);
 
             if (isExit)
             {
@@ -532,7 +589,7 @@ namespace TheLastSignal.UI
                 marker.iconImage.color = new Color(1f, 0.92f, 0.7f, pulse);
                 if (needTextUpdate)
                 {
-                    marker.distanceText.text = $"{distMeters}m";
+                    marker.distanceText.text = string.IsNullOrEmpty(label) ? $"{distMeters}m" : $"{label}\n{distMeters}m";
                     marker.distanceText.color = new Color(1.0f, 0.82f, 0.30f, 1f);
                 }
             }
@@ -542,6 +599,7 @@ namespace TheLastSignal.UI
                 marker.lastDistMeters = distMeters;
                 marker.lastKind = kind;
                 marker.lastLang = lang;
+                marker.lastLabel = label;
             }
         }
 
@@ -573,11 +631,15 @@ namespace TheLastSignal.UI
                 dRt.anchorMax = new Vector2(0.5f, 0f);
                 dRt.pivot = new Vector2(0.5f, 0f);
                 dRt.anchoredPosition = Vector2.zero;
-                dRt.sizeDelta = new Vector2(82f, 32f);
+                dRt.sizeDelta = new Vector2(106f, 34f);
                 TextMeshProUGUI txt = distGo.GetComponent<TextMeshProUGUI>();
                 TMP_FontAsset sharedFont = VietnameseUiFontUtility.GetSharedFont();
                 if (sharedFont != null) txt.font = sharedFont;
-                txt.fontSize = 12f;
+                txt.fontSize = 10.5f;
+                txt.enableAutoSizing = true;
+                txt.fontSizeMin = 8.5f;
+                txt.fontSizeMax = 11f;
+                txt.lineSpacing = -8f;
                 txt.fontStyle = FontStyles.Bold;
                 txt.alignment = TextAlignmentOptions.Center;
                 txt.raycastTarget = false;
