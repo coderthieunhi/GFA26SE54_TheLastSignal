@@ -25,6 +25,7 @@ namespace TheLastSignal.Core.Backend
         public event Action<MatchmakingTicketDto> OnTicketUpdated;
         public event Action<string> OnMatched;
         public event Action OnCancelled;
+        public event Action OnTimedOut; // WF-01 F-03: ticket EXPIRED (no match in time) - UI offers "search again"
         public event Action<string> OnError;
 
         private MatchmakingApiClient apiClient;
@@ -108,24 +109,36 @@ namespace TheLastSignal.Core.Backend
 
             StopPolling();
             string ticketId = CurrentTicket.ticketId;
-            CurrentTicket = null;
 
             try
             {
                 await apiClient.CancelTicketAsync(ticketId);
+                // Only now, with the server's confirmation, do we treat the ticket as gone.
+                CurrentTicket = null;
                 OnCancelled?.Invoke();
                 return true;
             }
             catch (RoomApiException ex)
             {
-                Debug.LogWarning($"[MatchmakingManager] Hủy vé thất bại: {ex.Message}");
+                // The server responded with an error (e.g. TICKET_NOT_FOUND / TICKET_NOT_CANCELLABLE):
+                // the ticket is already terminal/gone server-side, so claiming "cancelled" is safe.
+                Debug.LogWarning($"[MatchmakingManager] Hủy vé bị từ chối (vé đã kết thúc): {ex.Message}");
+                CurrentTicket = null;
                 OnCancelled?.Invoke();
-                return false;
+                return true;
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[MatchmakingManager] Hủy vé gặp lỗi: {ex.Message}");
-                OnCancelled?.Invoke();
+                // We never reached the server (network/timeout): the ticket may still be QUEUED, so we must
+                // NOT claim a cancel we can't confirm (that would strand a ghost ticket + risk a surprise
+                // match). Resume polling instead - the next poll observes the true state (CANCELLED -> back
+                // out, still QUEUED -> stays queued) and self-heals, and the Cancel button stays available.
+                Debug.LogWarning($"[MatchmakingManager] Hủy vé không xác nhận được, tiếp tục theo dõi: {ex.Message}");
+                if (CurrentTicket != null)
+                {
+                    OnTicketUpdated?.Invoke(CurrentTicket);
+                    StartPolling();
+                }
                 return false;
             }
         }
@@ -194,13 +207,19 @@ namespace TheLastSignal.Core.Backend
                     yield break;
                 }
 
-                if (fresh.IsCancelled || fresh.IsExpired)
+                if (fresh.IsExpired)
                 {
                     StopPolling();
                     CurrentTicket = null;
-                    OnError?.Invoke(fresh.IsExpired
-                        ? GameLocalization.Text("Đã hết thời gian tìm trận. Vui lòng thử lại.", "Matchmaking timed out. Please try again.")
-                        : GameLocalization.Text("Đã hủy tìm trận.", "Matchmaking cancelled."));
+                    OnTimedOut?.Invoke();
+                    yield break;
+                }
+
+                if (fresh.IsCancelled)
+                {
+                    StopPolling();
+                    CurrentTicket = null;
+                    OnCancelled?.Invoke();
                     yield break;
                 }
             }

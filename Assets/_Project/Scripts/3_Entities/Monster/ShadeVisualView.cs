@@ -301,10 +301,14 @@ namespace TheLastSignal.Entities.Monster
                     predatorEyeLight.pointLightInnerRadius = 0.2f;
                     predatorEyeLight.pointLightOuterRadius = 1.8f;
                     predatorEyeLight.falloffIntensity = 0.75f;
+                    predatorEyeLight.volumetricEnabled = true;
+                    predatorEyeLight.volumeIntensity = 0.08f;
                 }
                 else
                 {
                     predatorEyeLight.color = skinEyeColor;
+                    predatorEyeLight.volumetricEnabled = true;
+                    predatorEyeLight.volumeIntensity = 0.08f;
                 }
             }
             else
@@ -326,6 +330,8 @@ namespace TheLastSignal.Entities.Monster
                 predatorEyeLight.pointLightInnerRadius = 0.2f;
                 predatorEyeLight.pointLightOuterRadius = 1.8f;
                 predatorEyeLight.falloffIntensity = 0.75f;
+                predatorEyeLight.volumetricEnabled = true;
+                predatorEyeLight.volumeIntensity = 0.08f;
             }
 
             redEyesObject.SetActive(false);

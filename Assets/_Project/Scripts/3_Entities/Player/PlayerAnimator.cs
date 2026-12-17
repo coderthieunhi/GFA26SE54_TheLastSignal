@@ -105,12 +105,21 @@ namespace TheLastSignal.Entities.Player
             {
                 spriteRenderer.color = Color.white;
 
-                if (spriteRenderer.sharedMaterial == null)
+                if (spriteRenderer.sharedMaterial == null ||
+                    spriteRenderer.sharedMaterial.name.StartsWith("Sprite-Lit-Default", System.StringComparison.OrdinalIgnoreCase))
                 {
-                    Shader litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default") ?? Shader.Find("Sprites/Default");
-                    if (litShader != null)
+                    Material pixelSmoothMat = Resources.Load<Material>("Materials/M_Sprite_Lit_PixelSmooth_Runtime");
+                    if (pixelSmoothMat != null)
                     {
-                        spriteRenderer.material = new Material(litShader);
+                        spriteRenderer.sharedMaterial = pixelSmoothMat;
+                    }
+                    else if (spriteRenderer.sharedMaterial == null)
+                    {
+                        Shader litShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default") ?? Shader.Find("Sprites/Default");
+                        if (litShader != null)
+                        {
+                            spriteRenderer.material = new Material(litShader);
+                        }
                     }
                 }
 
@@ -254,14 +263,25 @@ namespace TheLastSignal.Entities.Player
             if (tex != null)
             {
                 Sprite[] frames = new Sprite[8];
-                frames[0] = Sprite.Create(tex, new Rect(0, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[1] = Sprite.Create(tex, new Rect(cellSize, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[2] = Sprite.Create(tex, new Rect(cellSize * 2, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[3] = Sprite.Create(tex, new Rect(cellSize * 3, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[4] = Sprite.Create(tex, new Rect(cellSize * 4, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[5] = Sprite.Create(tex, new Rect(0, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[6] = Sprite.Create(tex, new Rect(cellSize, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
-                frames[7] = Sprite.Create(tex, new Rect(cellSize * 2, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                bool isHorizontalStrip = tex.height <= cellSize && tex.width >= cellSize * 8;
+                if (isHorizontalStrip)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        frames[i] = Sprite.Create(tex, new Rect(cellSize * i, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    }
+                }
+                else
+                {
+                    frames[0] = Sprite.Create(tex, new Rect(0, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[1] = Sprite.Create(tex, new Rect(cellSize, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[2] = Sprite.Create(tex, new Rect(cellSize * 2, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[3] = Sprite.Create(tex, new Rect(cellSize * 3, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[4] = Sprite.Create(tex, new Rect(cellSize * 4, cellSize, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[5] = Sprite.Create(tex, new Rect(0, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[6] = Sprite.Create(tex, new Rect(cellSize, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                    frames[7] = Sprite.Create(tex, new Rect(cellSize * 2, 0, cellSize, cellSize), new Vector2(0.5f, 0.5f), ppu);
+                }
                 return frames;
             }
 

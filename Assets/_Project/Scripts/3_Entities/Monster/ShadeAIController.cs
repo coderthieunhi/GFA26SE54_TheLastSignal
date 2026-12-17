@@ -272,8 +272,10 @@ namespace TheLastSignal.Entities.Monster
             col.offset = Vector2.zero;
 
             SpriteRenderer sr = GetComponent<SpriteRenderer>();
+            cachedBodyRenderer = sr;
             sr.sortingLayerName = "Characters";
-            sr.sortingOrder = -994;
+            lastDepthSortOrder = Mathf.RoundToInt(-(transform.position.y - 0.45f) * 100f);
+            sr.sortingOrder = lastDepthSortOrder;
             ApplyCharacterLitMaterial(sr);
 
             visualView = GetComponent<ShadeVisualView>();
@@ -297,14 +299,39 @@ namespace TheLastSignal.Entities.Monster
             visualView.SetAiState(facingDir, false, false);
         }
 
+        private SpriteRenderer cachedBodyRenderer;
+        private int lastDepthSortOrder = int.MinValue;
+
         private static void ApplyCharacterLitMaterial(SpriteRenderer targetRenderer)
         {
             if (targetRenderer == null) return;
+            Material pixelSmoothMat = Resources.Load<Material>("Materials/M_Sprite_Lit_PixelSmooth_Runtime");
+            if (pixelSmoothMat != null)
+            {
+                targetRenderer.sharedMaterial = pixelSmoothMat;
+                return;
+            }
             PlayerController anyPlayer = FindAnyObjectByType<PlayerController>(FindObjectsInactive.Include);
             SpriteRenderer playerSr = anyPlayer != null ? anyPlayer.GetComponentInChildren<SpriteRenderer>() : null;
             if (playerSr != null && playerSr.sharedMaterial != null)
             {
                 targetRenderer.sharedMaterial = playerSr.sharedMaterial;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer) return;
+            if (cachedBodyRenderer == null)
+            {
+                cachedBodyRenderer = GetComponent<SpriteRenderer>();
+                if (cachedBodyRenderer == null) return;
+            }
+            int nextOrder = Mathf.RoundToInt(-(transform.position.y - 0.45f) * 100f);
+            if (nextOrder != lastDepthSortOrder)
+            {
+                lastDepthSortOrder = nextOrder;
+                cachedBodyRenderer.sortingOrder = nextOrder;
             }
         }
 
@@ -1153,7 +1180,8 @@ namespace TheLastSignal.Entities.Monster
                 Collider2D col = hits[i];
                 if (col == null || col.gameObject == gameObject) continue;
 
-                DroneController drone = col.GetComponent<DroneController>() ?? col.GetComponentInParent<DroneController>();
+                DroneController drone = col.GetComponent<DroneController>();
+                if (drone == null) drone = col.GetComponentInParent<DroneController>();
                 if (drone != null && hitDrones.Add(drone) &&
                     (drone.IsFlightActive || !drone.IsAtDockStation) &&
                     !drone.IsJammed &&
@@ -1164,7 +1192,8 @@ namespace TheLastSignal.Entities.Monster
                     continue;
                 }
 
-                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
+                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>();
+                if (targetHealth == null) targetHealth = col.GetComponentInParent<PlayerHealth>();
                 if (targetHealth == null || targetHealth.IsDead || targetHealth.IsEscaped || !hitTargets.Add(targetHealth)) continue;
 
                 if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster) continue;
@@ -1279,7 +1308,8 @@ namespace TheLastSignal.Entities.Monster
                 Collider2D col = colliders[i];
                 if (col == null || col.gameObject == gameObject) continue;
 
-                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>() ?? col.GetComponentInParent<PlayerHealth>();
+                PlayerHealth targetHealth = col.GetComponent<PlayerHealth>();
+                if (targetHealth == null) targetHealth = col.GetComponentInParent<PlayerHealth>();
                 if (targetHealth == null || !targetHealth.IsAlive || !hitTargets.Add(targetHealth)) continue;
 
                 if (targetHealth.TryGetComponent(out PlayerController targetCtrl) && targetCtrl.IsMonster) continue;

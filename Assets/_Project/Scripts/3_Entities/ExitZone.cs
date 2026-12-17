@@ -98,7 +98,8 @@ namespace TheLastSignal.Entities
                 return;
             }
 
-            PlayerController player = other.GetComponent<PlayerController>() ?? other.GetComponentInParent<PlayerController>();
+            PlayerController player = other.GetComponent<PlayerController>();
+            if (player == null) player = other.GetComponentInParent<PlayerController>();
             if (player == null || player.IsMonster)
             {
                 return;

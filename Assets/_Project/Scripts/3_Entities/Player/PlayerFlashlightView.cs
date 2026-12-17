@@ -19,7 +19,7 @@ namespace TheLastSignal.Entities.Player
         [SerializeField] private PlayerFlashlight flashlight;
         private PlayerSanityState sanityState;
         private Light2D light2D;
-        private float baseIntensity = 1.65f;
+        private float baseIntensity = 1.22f;
         private float nextFlickerTime = 4f;
         private float flickerEndTime = -1f;
         private float currentAngleDegrees;
@@ -46,7 +46,7 @@ namespace TheLastSignal.Entities.Player
             }
 
             SyncLight2DWithConfig();
-            baseIntensity = light2D != null ? light2D.intensity : 1.65f;
+            baseIntensity = light2D != null ? light2D.intensity : 1.22f;
         }
 
         private void SyncLight2DWithConfig()
@@ -61,10 +61,14 @@ namespace TheLastSignal.Entities.Player
             light2D.pointLightInnerRadius = 0.45f;
             light2D.pointLightOuterAngle = angle + 2.0f;
             light2D.pointLightInnerAngle = Mathf.Max(14f, angle * 0.55f);
-            light2D.intensity = Mathf.Max(light2D.intensity, 1.65f);
-            light2D.falloffIntensity = 0.45f;
+            light2D.intensity = Mathf.Max(light2D.intensity, 1.22f);
+            light2D.falloffIntensity = 0.62f;
             light2D.shadowsEnabled = true;
             light2D.shadowIntensity = 0.80f;
+            light2D.volumetricEnabled = true;
+            light2D.volumeIntensity = 0.045f;
+            light2D.volumetricShadowsEnabled = true;
+            light2D.shadowVolumeIntensity = 0.85f;
         }
 
         private void OnEnable()

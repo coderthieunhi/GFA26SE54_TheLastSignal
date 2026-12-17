@@ -516,14 +516,11 @@ namespace TheLastSignal.UI
             panelRoot.GetComponent<Image>().color = new Color(0.01f, 0.02f, 0.04f, 0.72f);
 
             // Card container
-            GameObject card = new GameObject("Card", typeof(RectTransform), typeof(Image), typeof(Outline));
+            GameObject card = new GameObject("Card", typeof(RectTransform), typeof(Image));
             card.transform.SetParent(panelRoot.transform, false);
             RectTransform cardRt = card.GetComponent<RectTransform>();
             cardRt.sizeDelta = new Vector2(720f, 560f);
-            card.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.11f, 0.97f);
-            Outline cardOutline = card.GetComponent<Outline>();
-            cardOutline.effectColor = new Color(0.18f, 0.75f, 0.95f, 0.65f);
-            cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
+            SciFiUiTheme.ApplyChamferedCard(card, SciFiUiTheme.PanelBgDark, SciFiUiTheme.BorderCyan, 2.5f, SciFiUiTheme.AccentCyan);
 
             // Header (centered symmetrically over the schematic, no top cyan eyebrow line)
             TextMeshProUGUI titleText = CreateText(card.transform, "Title", GameLocalization.Text("BẢNG ĐIỀU KHIỂN ĐIỆN NODE B", "NODE B POWER CONTROL"), new Vector2(0f, 232f), new Vector2(440f, 36f), 24f, FontStyles.Bold, Color.white);

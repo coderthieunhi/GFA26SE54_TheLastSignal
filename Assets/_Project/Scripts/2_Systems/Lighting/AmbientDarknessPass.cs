@@ -21,8 +21,9 @@ namespace TheLastSignal.Systems.Lighting
     /// </summary>
     public static class AmbientDarknessPass
     {
-        private const float GlobalLightMaxIntensity = 0.015f;
-        private const float StaticFacilityLightMultiplier = 0.30f;
+        private const float GlobalLightMaxIntensity = 0.085f;
+        private const float StaticFacilityLightMultiplier = 0.62f;
+        private static readonly Color GlobalAmbientCoolTint = new Color(0.76f, 0.85f, 0.96f, 1f);
 
         private static readonly HashSet<Light2D> dimmedLights = new HashSet<Light2D>();
 
@@ -63,6 +64,7 @@ namespace TheLastSignal.Systems.Lighting
                 if (light.lightType == Light2D.LightType.Global)
                 {
                     light.intensity = Mathf.Min(light.intensity, GlobalLightMaxIntensity);
+                    light.color = GlobalAmbientCoolTint;
                     continue;
                 }
 
@@ -76,6 +78,12 @@ namespace TheLastSignal.Systems.Lighting
                 }
 
                 if (ShouldPreserveIntensity(light))
+                {
+                    ApplyPreservedVolumetricHighlights(light);
+                    continue;
+                }
+
+                if (ApplySectorVisualTuning(light, ref addedDynamicFx))
                 {
                     continue;
                 }
@@ -159,11 +167,19 @@ namespace TheLastSignal.Systems.Lighting
             {
                 case "Light_Bedroom_Ambient_Fill":
                 case "Light_Bedroom_Corridor_Exit":
-                case "Light_Airlock_Ambient":
                     light.intensity = Mathf.Max(light.intensity, 0.85f);
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.045f;
+                    return false;
+                case "Light_Airlock_Ambient":
+                    light.intensity = Mathf.Clamp(light.intensity, 0.65f, 0.70f);
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.045f;
                     return false;
                 case "Light_Console_Radar":
-                    light.intensity = Mathf.Max(light.intensity, 1.05f);
+                    light.intensity = Mathf.Min(light.intensity, 0.78f);
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.045f;
                     return false;
                 case "Light_Malfunction_Alarm":
                     return EnsurePulse(light, 0.45f, 1.60f, 4.2f, 0.0f);
@@ -206,6 +222,147 @@ namespace TheLastSignal.Systems.Lighting
             pulse.phaseOffset = phase;
             light.intensity = maxI;
             return added;
+        }
+
+        private static void ApplyPreservedVolumetricHighlights(Light2D light)
+        {
+            string n = light.name;
+            if (n == "Light_NodeB_Datapad_LED" || n == "Light_NodeB_East_Cylinder_Bulkhead" || n == "Light_NodeB_RedNeonStrip_00")
+            {
+                light.volumetricEnabled = true;
+                light.volumeIntensity = 0.04f;
+            }
+            else if (n == "Light_Corridor_North" || n == "Light_Corridor_South")
+            {
+                light.volumetricEnabled = true;
+                light.volumeIntensity = 0.035f;
+            }
+        }
+
+        private static bool ApplySectorVisualTuning(Light2D light, ref bool addedDynamicFx)
+        {
+            string n = light.name;
+
+            // MedBay: high contrast surgical center spotlight vs moody perimeter
+            if (n.StartsWith("Light_MedBay_"))
+            {
+                if (n == "Light_MedBay_Surgical_Lamp" || n == "Light_MedBay_Inspection_Surg" || n == "Light_MedBay_Inspection_Oper")
+                {
+                    light.intensity *= 0.72f;
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.045f;
+                    light.volumetricShadowsEnabled = true;
+                }
+                else if (n == "Light_MedBay_Room_Ambient" || n == "Light_MedBay_Ceiling_West")
+                {
+                    light.intensity *= 0.40f;
+                }
+                else
+                {
+                    light.intensity *= 0.68f;
+                }
+                return true;
+            }
+
+            // Xeno-Bio Archive / Lab: preserve Cryo-Bio-Xeno accent contrast
+            if (n.StartsWith("Light_Lab_"))
+            {
+                light.intensity *= 0.85f;
+                if (n == "Light_Lab_Ambient_CeilingWash" || n == "Light_Lab_Workbench_Breach_Alert")
+                {
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.04f;
+                }
+                return true;
+            }
+
+            // Cargo Hold: lift crushed bays slightly so DIV-4 & hazard tracks read cleanly
+            if (n.StartsWith("Light_CargoHold_") || n.StartsWith("Light_MessCargo_") || IsUnderParentNamed(light.transform, "CargoHold_Decorations"))
+            {
+                light.intensity *= 0.76f;
+                if (n == "Light_CargoHold_Bay_North")
+                {
+                    light.intensity = Mathf.Max(light.intensity, 0.40f);
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.045f;
+                }
+                else if (n == "Light_CargoHold_Bay_South")
+                {
+                    light.intensity = Mathf.Max(light.intensity, 0.36f);
+                }
+                return true;
+            }
+
+            // Mess Hall: warm amber readability without corridor doorway dominating interior
+            if (n.StartsWith("Light_MH_"))
+            {
+                if (n == "Light_MH_Door_CorridorEnd")
+                {
+                    light.intensity *= 0.32f;
+                    return true;
+                }
+                light.intensity *= 0.68f;
+                if (n == "Light_MH_Dining_Fill")
+                {
+                    light.intensity = Mathf.Max(light.intensity, 0.36f);
+                }
+                else if (n == "Light_MH_Ceiling_West" || n == "Light_MH_West_Amber")
+                {
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.04f;
+                }
+                return true;
+            }
+
+            // VentShaft: crisp shafts for dropped flashlight & fan spot
+            if (n.StartsWith("Light_VS_") || n == "VP_Light_Flashlight_Beam" || n == "VP_Light_Fan_Spot" || n == "VP_Light_Fan_Blade_Projector")
+            {
+                light.intensity *= 0.60f;
+                if (n == "VP_Light_Flashlight_Beam" || n == "VP_Light_Fan_Spot")
+                {
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.055f;
+                }
+                return true;
+            }
+
+            // Reactor Core & Power Relay: Cherenkov volumetric breathing glow
+            if (n.StartsWith("Light_ReactorCore_") || n.StartsWith("Light_PowerRelay_"))
+            {
+                light.intensity *= 0.78f;
+                if (n == "Light_ReactorCore_Abyss_Cherenkov")
+                {
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.06f;
+                    float baseI = Mathf.Max(0.45f, light.intensity);
+                    if (EnsurePulse(light, baseI * 0.80f, baseI * 1.15f, 1.6f, 0.0f))
+                    {
+                        addedDynamicFx = true;
+                    }
+                }
+                return true;
+            }
+
+            // Console Alpha
+            if (n.StartsWith("Light_ConsoleAlpha_"))
+            {
+                light.intensity *= 0.60f;
+                if (n == "Light_ConsoleAlpha_CRT_Glow")
+                {
+                    light.volumetricEnabled = true;
+                    light.volumeIntensity = 0.04f;
+                }
+                return true;
+            }
+
+            // Crew Quarters
+            if (n == "Light_CommunalTable" || n == "12_Prop_WallLight")
+            {
+                light.intensity *= 0.60f;
+                return true;
+            }
+
+            return false;
         }
     }
 }

@@ -98,7 +98,7 @@ TextureImporter:
     maxTextureSize: 2048
     resizeAlgorithm: 0
     textureFormat: -1
-    textureCompression: 1
+    textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
     allowsAlphaSplitting: 0
@@ -139,19 +139,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_0
       rect:
         serializedVersion: 2
-        x: 34
-        y: 13
-        width: 35
-        height: 67
+        x: 0
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: 1f3fc949f9b884e80800000000000000
+      spriteID: 9e63e6f41902b4f3ebd5c37f27272419
       internalID: -8194146004491242511
       vertices: []
       indices: 
@@ -161,19 +161,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_1
       rect:
         serializedVersion: 2
-        x: 126
-        y: 13
-        width: 39
-        height: 67
+        x: 96
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: 18f7b837a221efc70800000000000000
+      spriteID: bee040eb925a44ac5b3e89a169b7bad7
       internalID: 9006656278324019073
       vertices: []
       indices: 
@@ -183,19 +183,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_2
       rect:
         serializedVersion: 2
-        x: 222
-        y: 17
-        width: 40
-        height: 63
+        x: 192
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: ee68210f141407020800000000000000
+      spriteID: 64ed1ae097963464cb56b421993956e7
       internalID: 2337439958061713134
       vertices: []
       indices: 
@@ -205,19 +205,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_3
       rect:
         serializedVersion: 2
-        x: 322
-        y: 14
-        width: 35
-        height: 66
+        x: 288
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: 48617b4ce68717050800000000000000
+      spriteID: 919d9378fa1de4bfc80d19030369b5cc
       internalID: 5796546612544607876
       vertices: []
       indices: 
@@ -227,19 +227,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_4
       rect:
         serializedVersion: 2
-        x: 416
-        y: 11
-        width: 39
-        height: 69
+        x: 384
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: 3897def00ab7c99f0800000000000000
+      spriteID: ae42c6f51bdef406aac47779ff26c0af
       internalID: -460357134506428029
       vertices: []
       indices: 
@@ -249,19 +249,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_5
       rect:
         serializedVersion: 2
-        x: 510
-        y: 13
-        width: 39
-        height: 67
+        x: 480
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: ca4420cc6e5cc9ae0800000000000000
+      spriteID: 4370c6a0522af4631b24cbe487c43c91
       internalID: -1541139377411701588
       vertices: []
       indices: 
@@ -271,19 +271,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_6
       rect:
         serializedVersion: 2
-        x: 608
-        y: 19
-        width: 37
-        height: 61
+        x: 576
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: f2117a0d832d9b3e0800000000000000
+      spriteID: 5bfaf8fdeeef440bd90376b6086e3012
       internalID: -2037366214947827409
       vertices: []
       indices: 
@@ -293,19 +293,19 @@ TextureImporter:
       name: DroneOperator_Run_NorthEast_7
       rect:
         serializedVersion: 2
-        x: 706
-        y: 15
-        width: 34
-        height: 65
+        x: 672
+        y: 0
+        width: 96
+        height: 96
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
-      tessellationDetail: -1
+      tessellationDetail: 0
       bones: []
-      spriteID: 72fef30676da65ca0800000000000000
+      spriteID: d8b9ea4413d7249ef8bdefb7eea8c02a
       internalID: -6028440391680790745
       vertices: []
       indices: 
@@ -315,7 +315,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 
+    spriteID: c93f71d3f8ea64a178678489d79461da
     internalID: 0
     vertices: []
     indices: 

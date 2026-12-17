@@ -447,10 +447,10 @@ namespace TheLastSignal.UI.Tasks
             rootRect.offsetMin = Vector2.zero;
             rootRect.offsetMax = Vector2.zero;
 
-            // Enforce top-level canvas sorting order so 2D world sprites can never draw over UI
+            // Enforce top-level canvas sorting order below PauseMenuUI (185) and ShadeTerrorHUD (210)
             Canvas panelCanvas = root.AddComponent<Canvas>();
             panelCanvas.overrideSorting = true;
-            panelCanvas.sortingOrder = 1000;
+            panelCanvas.sortingOrder = 150;
             root.AddComponent<GraphicRaycaster>();
 
             Image bgOverlay = root.AddComponent<Image>();
@@ -472,10 +472,7 @@ namespace TheLastSignal.UI.Tasks
             }
             else
             {
-                boxImg.color = new Color(0.10f, 0.13f, 0.17f, 1f);
-                Outline outline = box.AddComponent<Outline>();
-                outline.effectColor = new Color(0.2f, 0.35f, 0.5f, 1f);
-                outline.effectDistance = new Vector2(3, -3);
+                SciFiUiTheme.ApplyChamferedCard(box, SciFiUiTheme.PanelBgDark, SciFiUiTheme.BorderCyan, 2.5f, SciFiUiTheme.AccentCyan);
             }
 
             // Header Title
@@ -509,12 +506,7 @@ namespace TheLastSignal.UI.Tasks
             RectTransform chRect = centerHousing.GetComponent<RectTransform>();
             chRect.sizeDelta = new Vector2(760, 200);
             chRect.anchoredPosition = new Vector2(0, 30);
-            Image chImg = centerHousing.GetComponent<Image>();
-            chImg.color = new Color(0.04f, 0.07f, 0.10f, 1f);
-
-            Outline cho = centerHousing.AddComponent<Outline>();
-            cho.effectColor = new Color(0.18f, 0.28f, 0.38f, 1f);
-            cho.effectDistance = new Vector2(2, -2);
+            SciFiUiTheme.ApplyChamferedCard(centerHousing, SciFiUiTheme.SubCardBgDark, SciFiUiTheme.BorderSubtle, 0f);
 
             // Station Title Text
             GameObject stnGo = new GameObject("StationTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
