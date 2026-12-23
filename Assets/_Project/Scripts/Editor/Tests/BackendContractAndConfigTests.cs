@@ -458,6 +458,16 @@ namespace TheLastSignal.Editor.Tests
                 Assert.IsNotNull(awakeMethod);
                 awakeMethod.Invoke(shadowComp, null);
 
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    Assert.IsFalse(shadowComp.enabled, "CharacterContactShadow must disable itself on Null graphics device.");
+                    var ensureShadow = typeof(CharacterContactShadow).GetMethod(
+                        "EnsureShadowRenderer",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    Assert.IsNotNull(ensureShadow);
+                    ensureShadow.Invoke(shadowComp, null);
+                }
+
                 Transform shadowT = go.transform.Find("Runtime_CharacterShadow");
                 Assert.IsNotNull(shadowT, "Runtime_CharacterShadow child must be created.");
                 var shadowSr = shadowT.GetComponent<SpriteRenderer>();

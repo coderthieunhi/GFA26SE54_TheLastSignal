@@ -36,7 +36,7 @@ namespace TheLastSignal.Core.Backend
 
         private StoreApiClient apiClient;
         private Coroutine pollCoroutine;
-        private string backendUrl = "http://localhost:8080";
+        private string backendUrl = RoomManager.DefaultOnlineBackendUrl;
 
         private void Awake()
         {
@@ -144,7 +144,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[StoreManager] Lỗi hệ thống khi tạo đơn thanh toán: {ex.Message}");
-                OnError?.Invoke(GameLocalization.Text("Không thể tải danh sách trang phục. Vui lòng thử lại.", "Could not load store catalog. Please try again."));
+                OnError?.Invoke(GameLocalization.Text("Không thể tạo đơn thanh toán. Vui lòng thử lại.", "Could not create checkout order. Please try again."));
                 return false;
             }
         }
@@ -174,7 +174,7 @@ namespace TheLastSignal.Core.Backend
             catch (Exception ex)
             {
                 Debug.LogError($"[StoreManager] Lỗi hệ thống khi trang bị skin: {ex.Message}");
-                OnError?.Invoke(GameLocalization.Text("Không thể tải danh sách trang phục. Vui lòng thử lại.", "Could not load store catalog. Please try again."));
+                OnError?.Invoke(GameLocalization.Text("Không thể trang bị trang phục. Vui lòng thử lại.", "Could not equip outfit. Please try again."));
                 return false;
             }
         }
@@ -274,8 +274,17 @@ namespace TheLastSignal.Core.Backend
         /// </summary>
         private async void CompletePurchaseAsync(string skinId)
         {
+            string purchaseOwnerId = AuthSession.PlayerId;
             await RefreshCatalogAsync();   // skin now reads as owned
+            if (this == null || !AuthSession.IsLoggedIn || !string.Equals(purchaseOwnerId, AuthSession.PlayerId, StringComparison.Ordinal))
+            {
+                return;
+            }
             await EquipAsync(skinId);      // auto-equip: fires OnEquipped + re-refreshes catalog
+            if (this == null || !AuthSession.IsLoggedIn || !string.Equals(purchaseOwnerId, AuthSession.PlayerId, StringComparison.Ordinal))
+            {
+                return;
+            }
             OnPurchaseCompleted?.Invoke(skinId); // fired last so the "unlocked & equipped" message is the final state
         }
 

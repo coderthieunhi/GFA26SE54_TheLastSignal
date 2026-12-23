@@ -123,8 +123,9 @@ namespace TheLastSignal.UI.Tasks
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb != null)
             {
-                // Space or E or Enter: Continue to next sub-task
-                if (kb.spaceKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame)
+                // Space or E or Enter: Continue to next sub-task (guard: don't fire while Pause/BugReport is open)
+                if (!TheLastSignal.UI.PauseMenuUI.IsPaused && !TheLastSignal.UI.BugReportUI.IsAnyOpen &&
+                    (kb.spaceKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame))
                 {
                     TriggerContinue();
                     return;
@@ -312,7 +313,11 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+            if (activePlayer != null &&
+                (!activePlayer.TryGetComponent(out TheLastSignal.Entities.Player.PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
                 activePlayer.SetControlEnabled(true);
             }

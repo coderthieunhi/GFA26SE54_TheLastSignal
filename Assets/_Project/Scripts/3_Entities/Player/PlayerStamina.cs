@@ -130,6 +130,26 @@ namespace TheLastSignal.Entities.Player
             ApplyCapacityForCurrentRole();
         }
 
+        public void ServerRestoreStamina(float savedStamina)
+        {
+            float maxCap = IsNetworkSessionActive ? maxStamina.Value : offlineMax;
+            if (maxCap <= 0f) maxCap = DefaultBaseStamina;
+            float clamped = Mathf.Clamp(savedStamina, 0f, maxCap);
+            regenDelayTimer = 0f;
+
+            if (IsNetworkSessionActive)
+            {
+                if (!IsServer) return;
+                currentStamina.Value = clamped;
+                isExhausted.Value = clamped <= 0.5f;
+            }
+            else
+            {
+                offlineCurrent = clamped;
+                offlineExhausted = clamped <= 0.5f;
+            }
+        }
+
         private void HandleRoleChanged(TheLastSignal.Core.SurvivorRole role)
         {
             ApplyCapacityForCurrentRole();

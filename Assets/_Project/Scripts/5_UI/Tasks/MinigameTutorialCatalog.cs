@@ -211,10 +211,10 @@ namespace TheLastSignal.UI.Tasks
                 "Align all 3 ring notches to top laser (0°) and hold 1.2s.",
                 "Kéo vòng hoặc [1/2/3] + [A/D] ([Shift] mịn)",
                 "Drag or [1/2/3] + [A/D] ([Shift] fine)",
-                new[] { "1. Chọn vòng [1/2/3]", "2. Lưu ý bánh răng kéo", "3. Căn 0° giữ 1.2s" },
-                new[] { "1. Pick [1/2/3]", "2. Watch Coupling", "3. Align 0° (1.2s)" },
-                "Giữ [Shift] để xoay tinh thật chính xác!",
-                "Hold [Shift] for fine precision tuning!",
+                new[] { "1. Chọn vòng [1/2/3]", "2. Chống trôi nhẹ & giữ [Shift]", "3. Căn 0° giữ 1.2s" },
+                new[] { "1. Pick [1/2/3]", "2. Counter Drift w/ [Shift]", "3. Align 0° (1.2s)" },
+                "Mỗi vòng xoay độc lập & có trôi nhẹ — giữ [Shift] để căn chính xác!",
+                "Rings rotate independently with subtle drift — hold [Shift] for precision!",
                 new Color(0.95f, 0.36f, 0.42f, 1f))
         };
 

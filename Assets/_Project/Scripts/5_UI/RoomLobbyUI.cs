@@ -1178,6 +1178,14 @@ namespace TheLastSignal.UI
             {
                 _ = RevokeRefreshTokenSafeAsync(backendUrl, refreshToRevoke);
             }
+            if (roomManager != null && roomManager.IsInRoom && (roomManager.CurrentRoom == null || !roomManager.CurrentRoom.IsInMatch))
+            {
+                _ = roomManager.LeaveRoomAsync();
+            }
+            if (matchmakingManager != null && matchmakingManager.IsQueued)
+            {
+                _ = matchmakingManager.CancelQueueAsync();
+            }
             AuthSession.Clear();
             roomManager?.ClearActiveRejoinSession();
             storeManager?.ClearCache();
@@ -1618,6 +1626,11 @@ namespace TheLastSignal.UI
         {
             isQuickMatchLaunch = false;
             ClearQuickMatchLaunchWatchdog();
+            if (directConnectTimeoutCoroutine != null)
+            {
+                StopCoroutine(directConnectTimeoutCoroutine);
+                directConnectTimeoutCoroutine = null;
+            }
             SetBusy(false);
             lastRoomRenderSignature = null;
             ShowMenuView();
@@ -1852,7 +1865,15 @@ namespace TheLastSignal.UI
 
             if (roomManager != null && roomManager.IsInRoom)
             {
-                _ = roomManager.LeaveRoomAsync();
+                if (roomManager.CurrentRoom != null && roomManager.CurrentRoom.IsInMatch)
+                {
+                    // Giữ phiên trận đấu trên Backend để người chơi có thể bấm Quay lại trận (Rejoin).
+                    _ = roomManager.RefreshActiveMatchAsync();
+                }
+                else
+                {
+                    _ = roomManager.LeaveRoomAsync();
+                }
             }
 
             gameObject.SetActive(true);
@@ -2143,10 +2164,15 @@ namespace TheLastSignal.UI
                 if (joinCodeInputField != null && !string.IsNullOrEmpty(savedJoinCode)) joinCodeInputField.text = savedJoinCode;
                 RefreshSoloSetupSelectionVisuals();
                 RefreshAccountHeaderLabels();
+                RefreshActiveMatchBannerVisuals(roomManager != null ? roomManager.ActiveRejoinSession : null);
                 ShowView(prevView);
                 if (prevView == MenuScreenView.RoomLobby && roomManager != null && roomManager.CurrentRoom != null)
                 {
                     RefreshRoomView(roomManager.CurrentRoom);
+                }
+                else if (prevView == MenuScreenView.Queue)
+                {
+                    RefreshQueueStatusLabel();
                 }
                 else if (prevView == MenuScreenView.Store)
                 {
@@ -2158,6 +2184,7 @@ namespace TheLastSignal.UI
                     {
                         ShowStoreView();
                     }
+                    RefreshStoreHeaderAndBanners();
                 }
             }
             finally
@@ -6766,10 +6793,9 @@ namespace TheLastSignal.UI
             labTopHlg.childControlHeight = true;
 
             guideMinigameProgressText = CreateLabel(labTopRow.transform, string.Empty, 0f, accentCyan, 13f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 28f);
-            guideMinigameProgressText.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            SetFlexibleWidth(guideMinigameProgressText.gameObject, 1f);
 
-            Button popupToggleBtn = CreateStyledButton(labTopRow.transform, L("Gợi ý trong trận: BẬT", "In-Match Popups: ON"), new Color(0.08f, 0.14f, 0.22f, 1f), 0f, 30f, 11.5f);
-            popupToggleBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 185f;
+            Button popupToggleBtn = CreateStyledButton(labTopRow.transform, L("Gợi ý trong trận: BẬT", "In-Match Popups: ON"), new Color(0.08f, 0.14f, 0.22f, 1f), 185f, 30f, 11.5f);
             guideMinigamePopupToggleBg = popupToggleBtn.GetComponent<Image>();
             guideMinigamePopupToggleText = popupToggleBtn.GetComponentInChildren<TextMeshProUGUI>();
             popupToggleBtn.onClick.AddListener(() =>
@@ -6779,16 +6805,14 @@ namespace TheLastSignal.UI
                 RefreshGuideMinigameTab();
             });
 
-            Button resetLabBtn = CreateStyledButton(labTopRow.transform, L("Đặt lại", "Reset"), new Color(0.14f, 0.12f, 0.16f, 1f), 0f, 30f, 11.5f);
-            resetLabBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 82f;
+            Button resetLabBtn = CreateStyledButton(labTopRow.transform, L("Đặt lại", "Reset"), new Color(0.14f, 0.12f, 0.16f, 1f), 82f, 30f, 11.5f);
             resetLabBtn.onClick.AddListener(() =>
             {
                 MinigameTutorialCatalog.ResetAllProgress();
                 RefreshGuideMinigameTab();
             });
 
-            Button tourBtn = CreateStyledButton(labTopRow.transform, L("HỌC TUẦN TỰ (1→8)", "GUIDED TOUR (1→8)"), new Color(0.08f, 0.41f, 0.46f, 1f), 0f, 30f, 12f);
-            tourBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 178f;
+            Button tourBtn = CreateStyledButton(labTopRow.transform, L("HỌC TUẦN TỰ (1→8)", "GUIDED TOUR (1→8)"), new Color(0.08f, 0.41f, 0.46f, 1f), 178f, 30f, 12f);
             tourBtn.onClick.AddListener(() =>
             {
                 MinigameTutorialUI.OpenPracticeMinigame(MinigameTutorialCatalog.GetFirstUnlearnedOrFirst());
@@ -6829,7 +6853,7 @@ namespace TheLastSignal.UI
                     titleLbl.enableAutoSizing = true;
                     titleLbl.fontSizeMin = 11f;
                     titleLbl.fontSizeMax = 13f;
-                    titleLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+                    SetFlexibleWidth(titleLbl.gameObject, 1f);
 
                     GameObject badgeGo = new GameObject("StatusBadge", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                     badgeGo.transform.SetParent(topLine.transform, false);
@@ -6857,10 +6881,9 @@ namespace TheLastSignal.UI
                     descLbl.enableAutoSizing = true;
                     descLbl.fontSizeMin = 9.5f;
                     descLbl.fontSizeMax = 11.5f;
-                    descLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+                    SetFlexibleWidth(descLbl.gameObject, 1f);
 
-                    Button playBtn = CreateStyledButton(botLine.transform, L("THỰC HÀNH", "PRACTICE"), new Color(0.11f, 0.23f, 0.38f, 1f), 0f, 28f, 11.5f);
-                    playBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 104f;
+                    Button playBtn = CreateStyledButton(botLine.transform, L("THỰC HÀNH", "PRACTICE"), new Color(0.11f, 0.23f, 0.38f, 1f), 104f, 28f, 11.5f);
                     TaskMinigameType capturedType = entry.Type;
                     playBtn.onClick.AddListener(() => MinigameTutorialUI.OpenPracticeMinigame(capturedType));
 

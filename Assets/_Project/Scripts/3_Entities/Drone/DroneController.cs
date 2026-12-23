@@ -275,8 +275,26 @@ namespace TheLastSignal.Entities.Drone
 
             dockAnchorPosition = transform.position;
             ApplyDynamicBalanceConfig();
+            TheLastSignal.Core.Backend.GameBalanceRuntime.OnBalanceConfigApplied -= HandleBalanceConfigApplied;
+            TheLastSignal.Core.Backend.GameBalanceRuntime.OnBalanceConfigApplied += HandleBalanceConfigApplied;
             ConfigureSpotlightSource();
         }
+
+        private void HandleBalanceConfigApplied(TheLastSignal.Core.Backend.MatchBalanceConfig _)
+        {
+            if (this == null) return;
+            ApplyDynamicBalanceConfig();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticRthCache()
+        {
+            cachedRthWalkable = null;
+            cachedRthSceneKey = null;
+        }
+
+        private static bool[] cachedRthWalkable;
+        private static string cachedRthSceneKey;
 
         private void ApplyDynamicBalanceConfig()
         {
@@ -427,6 +445,7 @@ namespace TheLastSignal.Entities.Drone
 
         public override void OnDestroy()
         {
+            TheLastSignal.Core.Backend.GameBalanceRuntime.OnBalanceConfigApplied -= HandleBalanceConfigApplied;
             SetRthDoorPassThrough(false);
             if (Instance == this)
             {
@@ -645,10 +664,12 @@ namespace TheLastSignal.Entities.Drone
             // Lock the pilot's physical body in place (vulnerable at the terminal)
             currentOperator.SetControlEnabled(false);
 
-            // Subscribe to pilot damage & downed events for emergency disengage
+            // Subscribe to pilot damage & downed events for emergency disengage (avoid duplicate bindings)
             if (currentOperator.TryGetComponent(out operatorHealth))
             {
                 previousOperatorHealth = operatorHealth.CurrentHealth;
+                operatorHealth.OnLifeStateChanged -= HandleOperatorLifeStateChanged;
+                operatorHealth.OnHealthChanged -= HandleOperatorHealthChanged;
                 operatorHealth.OnLifeStateChanged += HandleOperatorLifeStateChanged;
                 operatorHealth.OnHealthChanged += HandleOperatorHealthChanged;
             }
@@ -963,6 +984,7 @@ namespace TheLastSignal.Entities.Drone
         /// </summary>
         public void ResetForMatch()
         {
+            ApplyDynamicBalanceConfig();
             ForceDockImmediate(resetBattery: true);
         }
 
@@ -1287,14 +1309,21 @@ namespace TheLastSignal.Entities.Drone
             }
 
             int totalCells = RTH_GRID_COLS * RTH_GRID_ROWS;
-            bool[] walkable = new bool[totalCells];
-            for (int gy = 0; gy < RTH_GRID_ROWS; gy++)
+            string activeSceneKey = $"{gameObject.scene.path}|{gameObject.scene.name}";
+            if (cachedRthWalkable == null || cachedRthWalkable.Length != totalCells || !string.Equals(cachedRthSceneKey, activeSceneKey, System.StringComparison.Ordinal))
             {
-                for (int gx = 0; gx < RTH_GRID_COLS; gx++)
+                bool[] baked = new bool[totalCells];
+                for (int gy = 0; gy < RTH_GRID_ROWS; gy++)
                 {
-                    walkable[gy * RTH_GRID_COLS + gx] = IsRthCellWalkable(CellToWorld(gx, gy));
+                    for (int gx = 0; gx < RTH_GRID_COLS; gx++)
+                    {
+                        baked[gy * RTH_GRID_COLS + gx] = IsRthCellWalkable(CellToWorld(gx, gy));
+                    }
                 }
+                cachedRthWalkable = baked;
+                cachedRthSceneKey = activeSceneKey;
             }
+            bool[] walkable = cachedRthWalkable;
 
             WorldToCell(start, out int sx, out int sy);
             WorldToCell(goal, out int tx, out int ty);

@@ -775,6 +775,14 @@ namespace TheLastSignal.Entities.Environment
             {
                 repair.ReleaseRepairLock(player);
             }
+            if (player != null &&
+                (!player.TryGetComponent(out PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
+                (Core.GameManager.Instance == null || Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
+            {
+                player.SetControlEnabled(true);
+            }
         }
 
         private void StartLifeStateMonitor(PlayerController player, MonoBehaviour minigameUI)
@@ -1026,6 +1034,8 @@ namespace TheLastSignal.Entities.Environment
                 StopCoroutine(pendingCloseCoroutine);
                 pendingCloseCoroutine = null;
             }
+            StopLifeStateMonitor();
+            activeOpenMinigameUI = null;
             SetCompleted(false);
             if (TryGetComponent(out StationRepair repair))
             {

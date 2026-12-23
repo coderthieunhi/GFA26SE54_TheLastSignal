@@ -1509,6 +1509,7 @@ namespace TheLastSignal.Entities.Monster
             isPerformingAction = false;
             isDashing = false;
             actionCoroutine = null;
+            visualView?.CancelSkillVisuals();
         }
 
         /// <summary>

@@ -36,9 +36,16 @@ namespace TheLastSignal.Core.Backend
         {
             await AuthSession.EnsureValidTokenAsync(baseUrl);
             Response resp = await ExecuteOnceAsync(url, method, jsonBody, timeoutSeconds);
-            if (resp.StatusCode == 401 && await AuthSession.TryRefreshAsync(baseUrl))
+            if (resp.StatusCode == 401)
             {
-                resp = await ExecuteOnceAsync(url, method, jsonBody, timeoutSeconds);
+                if (await AuthSession.TryRefreshAsync(baseUrl))
+                {
+                    resp = await ExecuteOnceAsync(url, method, jsonBody, timeoutSeconds);
+                }
+                else if (AuthSession.IsLoggedIn && !string.IsNullOrEmpty(AuthSession.RefreshToken))
+                {
+                    AuthSession.Clear();
+                }
             }
             return resp;
         }

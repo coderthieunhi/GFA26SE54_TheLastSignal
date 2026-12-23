@@ -81,6 +81,7 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI nextBtnText;
 
         private bool isOpen;
+        private bool pausedSoloTimeScale;
         private bool isPreviewMode;
         private bool shownForCurrentMatch;
         private int currentSlideIndex;
@@ -211,9 +212,16 @@ namespace TheLastSignal.UI
                 if (!isOpen) return;
             }
 
+            if (isOpen && isPreviewMode && !inLobby && isPlaying)
+            {
+                CloseSlideshow(restoreControl: false);
+                return;
+            }
+
             if (!isOpen)
             {
                 if (shownForCurrentMatch) return;
+                if (GameBootstrap.Config.HasAutoConnect) return;
                 if (IsDisabledByPreference())
                 {
                     LogSkipOnce("disabled", $"[MatchOnboardingSlideshowUI] Skipped auto-open: disabled by PlayerPrefs ('{PrefDisabledKey}' == 1). Re-enable in SETTINGS or GUIDE & ROLES.");
@@ -248,16 +256,20 @@ namespace TheLastSignal.UI
             }
 
             // Close immediately if in-match player gets downed/dead, or pause/end-match opens
-            if ((!isPreviewMode && activePlayer != null && activePlayer.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive) ||
-                PauseMenuUI.IsPaused ||
-                HUDManager.IsEndMatchVisible)
+            if (!isPreviewMode && activePlayer != null && activePlayer.TryGetComponent(out PlayerHealth ph) && !ph.IsAlive)
+            {
+                // Downed Survivors must keep control so they can crawl to cover/teammates.
+                CloseSlideshow(restoreControl: ph.IsDowned);
+                return;
+            }
+            if (PauseMenuUI.IsPaused || HUDManager.IsEndMatchVisible)
             {
                 CloseSlideshow(restoreControl: false);
                 return;
             }
 
             if (Time.frameCount <= openedFrame) return;
-            if (SurvivorChatUI.IsTyping) return;
+            if (SurvivorChatUI.IsTyping || BugReportUI.IsAnyOpen) return;
 
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
@@ -310,6 +322,13 @@ namespace TheLastSignal.UI
                 activePlayer.SetControlEnabled(false);
             }
 
+            bool isOfflineSolo = Unity.Netcode.NetworkManager.Singleton == null || !Unity.Netcode.NetworkManager.Singleton.IsListening;
+            if (!isPreviewMode && isOfflineSolo && Time.timeScale > 0f)
+            {
+                Time.timeScale = 0f;
+                pausedSoloTimeScale = true;
+            }
+
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
 
@@ -334,6 +353,15 @@ namespace TheLastSignal.UI
             previewRoleOverride = null;
             lastClosedFrame = Time.frameCount;
 
+            if (pausedSoloTimeScale)
+            {
+                pausedSoloTimeScale = false;
+                if (!PauseMenuUI.IsPaused)
+                {
+                    Time.timeScale = 1f;
+                }
+            }
+
             if (backdrop != null) backdrop.SetActive(false);
             if (cardRoot != null) cardRoot.SetActive(false);
 
@@ -348,7 +376,7 @@ namespace TheLastSignal.UI
 
             if (restoreControl &&
                 target != null &&
-                (!target.TryGetComponent(out PlayerHealth ph) || ph.IsAlive) &&
+                (!target.TryGetComponent(out PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
                 (GameManager.Instance == null || GameManager.Instance.IsPlaying) &&
                 !PauseMenuUI.IsPaused &&
                 !RoomLobbyUI.IsLobbyVisible)

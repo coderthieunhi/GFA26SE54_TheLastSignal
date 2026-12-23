@@ -336,7 +336,7 @@ namespace TheLastSignal.UI
                 "- Pull the Reactor Core lever once repairs reach quota to unlock exits.\n" +
                 "- <color=#EF4444><b>WARNING:</b> Activation starts the Reactor Meltdown countdown!</color>\n\n" +
                 "<b>3. EVACUATE TO SAFE ROOM (AIRLOCK) -> VICTORY:</b>\n" +
-                "- Extraction unlocks at the Safe Room (Airlock).\n" +
+                "- Extraction unlocks at the Safe Room (West of Airlock).\n" +
                 "- Reach extraction before the meltdown timer hits zero!");
 
             CreateText(leftContainer.transform, "Text_ObjectivesBody",

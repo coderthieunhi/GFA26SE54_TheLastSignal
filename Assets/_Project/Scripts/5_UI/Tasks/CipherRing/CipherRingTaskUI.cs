@@ -46,14 +46,15 @@ namespace TheLastSignal.UI.Tasks
         #region Constants & Structs
 
         public const int NumRings = 3; // 0 = Outer, 1 = Mid, 2 = Inner
-        public const float AlignmentTolerance = 3.5f; // Tightened degrees window around 0°
+        public const float AlignmentTolerance = 5.5f; // Fair degrees window around 0°
         public const float RequiredHoldDuration = 1.2f; // Seconds to stabilize lock
 
-        private const float KeyboardMaxSpeed = 120f;     // Deg/sec
-        private const float KeyboardAccel = 440f;        // Deg/sec^2
+        private const float KeyboardMaxSpeed = 110f;     // Deg/sec
+        private const float KeyboardFineSpeed = 36f;     // Deg/sec when holding Shift
+        private const float KeyboardAccel = 460f;        // Deg/sec^2
         private const float MaxMouseDragSpeed = 165f;    // Heavy-gear angular drag cap (Deg/sec)
-        private const float InertiaDecel = 380f;         // Coasting deceleration when released (Deg/sec^2)
-        private static readonly float[] RingDriftRates = { 1.20f, -1.00f, 1.35f }; // Subtle magnetic drift (Deg/sec)
+        private const float InertiaDecel = 560f;         // Crisp coasting deceleration when released (Deg/sec^2)
+        private static readonly float[] RingDriftRates = { 0.55f, -0.45f, 0.65f }; // Subtle magnetic drift (Deg/sec)
 
         public class RingData
         {
@@ -225,12 +226,14 @@ namespace TheLastSignal.UI.Tasks
         private void Update()
         {
             if (!IsOpen || isFinished) return;
+            if (TheLastSignal.UI.PauseMenuUI.IsPaused || TheLastSignal.UI.BugReportUI.IsAnyOpen) return;
 
             for (int i = 0; i < NumRings; i++) ringDrivenThisFrame[i] = false;
 
-            HandleKeyboardInput();
-            HandleMouseDrag();
-            StepPassiveInertiaAndDrift(Time.deltaTime);
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            HandleKeyboardInput(dt);
+            HandleMouseDrag(dt);
+            StepPassiveInertiaAndDrift(dt);
             UpdateAlignmentState();
         }
 
@@ -238,7 +241,7 @@ namespace TheLastSignal.UI.Tasks
 
         #region Interaction & Controls (New Input System & Mouse Drag)
 
-        private void HandleKeyboardInput()
+        private void HandleKeyboardInput(float dt)
         {
             if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             var kb = Keyboard.current;
@@ -266,26 +269,28 @@ namespace TheLastSignal.UI.Tasks
                 SelectRing((activeRingIndex - 1 + NumRings) % NumRings);
             }
 
-            // Smooth weighted rotation with A / D or Left / Right
+            // Smooth weighted rotation with A / D or Left / Right (Shift for precision fine-tuning)
             float dir = 0f;
             if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) dir -= 1f;
             if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) dir += 1f;
+            bool fineTune = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+            float maxSpeed = fineTune ? KeyboardFineSpeed : KeyboardMaxSpeed;
 
             if (Mathf.Abs(dir) > 0.01f && (!isDragging || draggedRingIndex != activeRingIndex))
             {
                 RingData active = rings[activeRingIndex];
                 if (active != null)
                 {
-                    float dt = Time.deltaTime;
-                    active.angularVelocity = Mathf.MoveTowards(active.angularVelocity, dir * KeyboardMaxSpeed, KeyboardAccel * dt);
+                    active.angularVelocity = Mathf.MoveTowards(active.angularVelocity, dir * maxSpeed, KeyboardAccel * dt);
                     ApplyRingDeltaWithRatchet(activeRingIndex, active.angularVelocity * dt);
                     ringDrivenThisFrame[activeRingIndex] = true;
                 }
             }
         }
 
-        private void HandleMouseDrag()
+        private void HandleMouseDrag(float frameDt)
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping || TheLastSignal.UI.PauseMenuUI.IsPaused || TheLastSignal.UI.BugReportUI.IsAnyOpen) return;
             var mouse = Mouse.current;
             if (mouse == null) return;
 
@@ -309,7 +314,8 @@ namespace TheLastSignal.UI.Tasks
                 if (chamberCenter != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(
                     chamberCenter, mousePos, null, out Vector2 localPoint))
                 {
-                    float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+                    if (localPoint.magnitude < 18f) return;
+                    float dt = Mathf.Max(frameDt, 0.0001f);
                     float currentAngle = Mathf.Atan2(localPoint.x, localPoint.y) * Mathf.Rad2Deg;
                     float rawDelta = Mathf.DeltaAngle(previousMouseAngle, currentAngle);
                     float maxStep = MaxMouseDragSpeed * dt;
@@ -422,6 +428,13 @@ namespace TheLastSignal.UI.Tasks
                 RingData ring = rings[i];
                 if (ring == null || ringDrivenThisFrame[i]) continue;
 
+                // Stop residual coasting immediately once all 3 rings lock into alignment
+                if (allAligned)
+                {
+                    ring.angularVelocity = 0f;
+                    continue;
+                }
+
                 // Coasting inertia when keys/mouse are released
                 if (Mathf.Abs(ring.angularVelocity) > 0.01f)
                 {
@@ -433,12 +446,9 @@ namespace TheLastSignal.UI.Tasks
                     ring.angularVelocity = 0f;
                 }
 
-                // Gentle alternating magnetic drift while fewer than 3 rings are aligned
-                if (!allAligned)
-                {
-                    float drift = RingDriftRates[i % RingDriftRates.Length] * dt;
-                    RotateRing(i, drift);
-                }
+                // Subtle alternating magnetic drift while fewer than 3 rings are aligned
+                float drift = RingDriftRates[i % RingDriftRates.Length] * dt;
+                RotateRing(i, drift);
             }
         }
 
@@ -734,7 +744,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 if (chamberBay.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI cbt) == true)
                     cbt.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC ]", "[ OPTICAL ALIGNMENT CHAMBER ]");
-                Transform selectorPanel = chamberBay.Find("RingSelectorPanel");
+                Transform selectorPanel = chamberBay.Find("RingSelectorTabs");
                 if (selectorPanel != null)
                 {
                     string[] ringNames =
@@ -745,8 +755,8 @@ namespace TheLastSignal.UI.Tasks
                     };
                     for (int i = 0; i < 3; i++)
                     {
-                        if (selectorPanel.Find($"RingBtn_{i}/Text")?.TryGetComponent(out TextMeshProUGUI bt) == true)
-                            bt.text = $"[{i + 1}] {ringNames[i]}";
+                        if (selectorPanel.Find($"Tab_{i}/Text")?.TryGetComponent(out TextMeshProUGUI bt) == true)
+                            bt.text = $"<b>[{i + 1}] {ringNames[i]}</b>";
                     }
                 }
             }
@@ -774,12 +784,12 @@ namespace TheLastSignal.UI.Tasks
                     ctrl.text = TheLastSignal.Core.GameLocalization.Text(
                         "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
                         "- <b>[1/2/3] hoặc [W/S/↑/↓]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
-                        "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng đang chọn\n" +
+                        "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng (giữ <b>[Shift]</b> để xoay tinh)\n" +
                         "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
                         "- <b>[ESC]</b>: Đóng bảng",
                         "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
                         "- <b>[1/2/3] or [W/S/↑/↓]</b>: Select Outer / Mid / Inner Ring\n" +
-                        "- <b>[A/D] or [←/→]</b>: Rotate Selected Ring\n" +
+                        "- <b>[A/D] or [←/→]</b>: Rotate Ring (hold <b>[Shift]</b> for fine tune)\n" +
                         "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
                         "- <b>[ESC]</b>: Close Panel");
                 }
@@ -804,7 +814,14 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+            isDragging = false;
+            draggedRingIndex = -1;
+
+            if (activePlayer != null &&
+                (!activePlayer.TryGetComponent(out TheLastSignal.Entities.Player.PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
                 activePlayer.SetControlEnabled(true);
             }
@@ -1338,12 +1355,12 @@ namespace TheLastSignal.UI.Tasks
             ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
                            "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
                            "- <b>[1/2/3] hoặc [W/S/↑/↓]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
-                           "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng đang chọn\n" +
+                           "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng (giữ <b>[Shift]</b> để xoay tinh)\n" +
                            "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
                            "- <b>[ESC]</b>: Đóng bảng",
                            "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
                            "- <b>[1/2/3] or [W/S/↑/↓]</b>: Select Outer / Mid / Inner Ring\n" +
-                           "- <b>[A/D] or [←/→]</b>: Rotate Selected Ring\n" +
+                           "- <b>[A/D] or [←/→]</b>: Rotate Ring (hold <b>[Shift]</b> for fine tune)\n" +
                            "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
                            "- <b>[ESC]</b>: Close Panel");
             ctrlTxt.fontSize = 11.5f;

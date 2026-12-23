@@ -344,8 +344,12 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
         private void Awake()
         {
-            EnsureComponents();
             localState = initialState;
+            bool isHeadlessServer = TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer
+                || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
+            if (isHeadlessServer) return;
+
+            EnsureComponents();
             ApplyVisualState(localState, playAudio: false);
         }
 
@@ -469,8 +473,9 @@ namespace TheLastSignal.Entities.Environment.Interactables
 
             // Host validates sender role, life state, and range
             ulong senderClientId = rpcParams.Receive.SenderClientId;
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client))
+            if (NetworkManager.Singleton != null)
             {
+                if (!NetworkManager.Singleton.ConnectedClients.TryGetValue(senderClientId, out var client) || client == null) return;
                 if (client.PlayerObject == null) return;
                 PlayerController pc = client.PlayerObject.GetComponent<PlayerController>();
                 if (pc == null || pc.IsMonster) return;

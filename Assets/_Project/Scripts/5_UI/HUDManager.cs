@@ -947,8 +947,7 @@ namespace TheLastSignal.UI
 
             bool isMultiplayer = _hasEndMatchPreviewOverride
                 ? _previewIsMultiplayer
-                : (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
-                  || (roster != null && roster.Length >= 2);
+                : (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening);
 
             float elapsed = _hasEndMatchPreviewOverride
                 ? _previewDurationSec

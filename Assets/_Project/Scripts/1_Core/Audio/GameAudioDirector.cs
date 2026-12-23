@@ -219,14 +219,16 @@ namespace TheLastSignal.Core.Audio
         {
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return false;
             GameAudioDirector dir = EnsureExists();
-            return dir != null && dir.GetCustomSprintClip() != null;
+            AudioClip clip = dir != null ? dir.GetCustomSprintClip() : null;
+            return clip != null && clip.length > 0.05f;
         }
 
         public static bool HasCustomWalkLoop()
         {
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return false;
             GameAudioDirector dir = EnsureExists();
-            return dir != null && dir.GetCustomWalkClip() != null;
+            AudioClip clip = dir != null ? dir.GetCustomWalkClip() : null;
+            return clip != null && clip.length > 0.05f;
         }
 
         public static void SetLocalSprintAudioActive(bool active)
@@ -273,7 +275,7 @@ namespace TheLastSignal.Core.Audio
 
         private void SetLoopSourceActive(ref AudioSource source, AudioClip clip, float startSeconds, float volume)
         {
-            if (clip == null) return;
+            if (clip == null || clip.length <= 0.05f) return;
 
             if (source == null)
             {

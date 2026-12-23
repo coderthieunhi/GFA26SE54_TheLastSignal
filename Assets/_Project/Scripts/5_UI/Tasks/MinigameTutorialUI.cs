@@ -102,6 +102,7 @@ namespace TheLastSignal.UI.Tasks
 
         // Runtime state
         private SessionMode mode = SessionMode.None;
+        private bool pausedSoloTimeScale;
         private TaskMinigameType activeType = TaskMinigameType.WireBridging;
         private bool dontShowAgainChecked = true;
         private bool suppressMinigameCloseNotification;
@@ -295,8 +296,18 @@ namespace TheLastSignal.UI.Tasks
         private void Update()
         {
             if (mode == SessionMode.None) return;
+
+            if ((mode == SessionMode.PracticeActive || mode == SessionMode.PracticeCompleted) &&
+                !RoomLobbyUI.IsLobbyVisible &&
+                GameManager.Instance != null &&
+                GameManager.Instance.IsPlaying)
+            {
+                CloseAll();
+                return;
+            }
+
             if (Time.frameCount <= openedFrame) return;
-            if (SurvivorChatUI.IsTyping || PauseMenuUI.IsPaused) return;
+            if (SurvivorChatUI.IsTyping || PauseMenuUI.IsPaused || BugReportUI.IsAnyOpen) return;
 
             if (mode == SessionMode.PreMinigameBriefing)
             {
@@ -348,8 +359,21 @@ namespace TheLastSignal.UI.Tasks
             }
         }
 
+        private void RestoreSoloBriefingTimeScale()
+        {
+            if (pausedSoloTimeScale)
+            {
+                pausedSoloTimeScale = false;
+                if (!PauseMenuUI.IsPaused)
+                {
+                    Time.timeScale = 1f;
+                }
+            }
+        }
+
         public void CloseAll()
         {
+            RestoreSoloBriefingTimeScale();
             CloseActivePracticeMinigameInternal();
             HideAllPanels();
             pendingPlayer = null;
@@ -380,6 +404,13 @@ namespace TheLastSignal.UI.Tasks
             if (pendingPlayer != null)
             {
                 pendingPlayer.SetControlEnabled(false);
+            }
+
+            bool isOfflineSolo = Unity.Netcode.NetworkManager.Singleton == null || !Unity.Netcode.NetworkManager.Singleton.IsListening;
+            if (isOfflineSolo && Time.timeScale > 0f)
+            {
+                Time.timeScale = 0f;
+                pausedSoloTimeScale = true;
             }
 
             Cursor.visible = true;
@@ -419,6 +450,7 @@ namespace TheLastSignal.UI.Tasks
 
             mode = SessionMode.None;
             openedFrame = Time.frameCount;
+            RestoreSoloBriefingTimeScale();
 
             proceed?.Invoke();
         }
@@ -444,9 +476,10 @@ namespace TheLastSignal.UI.Tasks
             HideAllPanels();
             mode = SessionMode.None;
             lastClosedFrame = Time.frameCount;
+            RestoreSoloBriefingTimeScale();
 
             if (player != null &&
-                (!player.TryGetComponent(out PlayerHealth ph) || ph.IsAlive) &&
+                (!player.TryGetComponent(out PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
                 (GameManager.Instance == null || GameManager.Instance.IsPlaying) &&
                 !PauseMenuUI.IsPaused &&
                 !RoomLobbyUI.IsLobbyVisible)
@@ -644,7 +677,7 @@ namespace TheLastSignal.UI.Tasks
 
             tutorialCanvas = canvasGo.GetComponent<Canvas>();
             tutorialCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            tutorialCanvas.sortingOrder = 260;
+            tutorialCanvas.sortingOrder = 240;
 
             CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;

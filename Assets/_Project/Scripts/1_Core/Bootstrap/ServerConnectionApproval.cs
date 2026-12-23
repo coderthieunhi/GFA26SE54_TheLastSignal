@@ -107,6 +107,19 @@ namespace TheLastSignal.Core.Bootstrap
         private async Task ValidateAsync(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
         {
             ulong clientId = request.ClientNetworkId;
+            try
+            {
+                await ValidateInternalAsync(request, response, clientId);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[ServerConnectionApproval] Unhandled exception approving client {clientId}: {ex.GetType().Name}: {ex.Message}");
+                Reject(response, clientId, "Connection approval error.");
+            }
+        }
+
+        private async Task ValidateInternalAsync(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response, ulong clientId)
+        {
             string token = (request.Payload != null && request.Payload.Length > 0)
                 ? Encoding.UTF8.GetString(request.Payload)
                 : string.Empty;

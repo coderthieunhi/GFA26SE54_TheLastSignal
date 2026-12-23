@@ -780,6 +780,15 @@ namespace TheLastSignal.Entities.Environment
         /// <summary>Restores the door back to its initial authored state on session restart.</summary>
         public void ResetDoorState()
         {
+            if (temporaryAutoCloseCoroutine != null)
+            {
+                StopCoroutine(temporaryAutoCloseCoroutine);
+                temporaryAutoCloseCoroutine = null;
+            }
+            shadeBreachChanneler = null;
+            shadeBreachProgress = 0f;
+            if (breachProgressRoot != null) breachProgressRoot.SetActive(false);
+
             if (IsSpawned)
             {
                 if (IsServer)

@@ -33,8 +33,8 @@ namespace TheLastSignal.Systems.Objectives
             {
                 Id = EvacuateObjectiveId,
                 Description = GameLocalization.Text(
-                    "SƠ TÁN! Chạy về Phòng An Toàn (Khoang Khí Áp) trước khi lò phát nổ!",
-                    "EVACUATE! Return to Safe Room (Airlock) before Meltdown!"),
+                    "SƠ TÁN! Chạy về Phòng An Toàn (Cạnh Airlock) trước khi lò phát nổ!",
+                    "EVACUATE! Return to Safe Room (West of Airlock) before Meltdown!"),
                 Status = ObjectiveStatus.NotStarted
             };
         }
@@ -45,8 +45,8 @@ namespace TheLastSignal.Systems.Objectives
             {
                 Id = "reach_exit",
                 Description = GameLocalization.Text(
-                    "Rút về Phòng An Toàn (Khoang Khí Áp)",
-                    "Reach the Safe Room (Airlock)"),
+                    "Rút về Phòng An Toàn (Cạnh Airlock)",
+                    "Reach the Safe Room (West of Airlock)"),
                 Status = ObjectiveStatus.NotStarted
             };
         }
