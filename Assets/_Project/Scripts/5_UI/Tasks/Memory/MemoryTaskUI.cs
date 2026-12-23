@@ -188,7 +188,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void Open(PlayerController player, TaskLocation station)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -219,6 +219,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
@@ -392,6 +393,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.MemorySequence);
+            }
             else
             {
                 CloseMinigame();
@@ -424,12 +429,17 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+            if (activePlayer != null &&
+                (!activePlayer.TryGetComponent(out TheLastSignal.Entities.Player.PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
                 activePlayer.SetControlEnabled(true);
             }
             activePlayer = null;
             activeTaskLocation = null;
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         private IEnumerator FlashMonitorTile(int index, Color color, float duration)

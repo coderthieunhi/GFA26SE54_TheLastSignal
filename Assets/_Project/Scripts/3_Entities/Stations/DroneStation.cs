@@ -167,7 +167,7 @@ namespace TheLastSignal.Entities.Stations
             if (localPlayer != null && localPlayer.TryGetComponent(out PlayerRole role))
             {
                 bool canUse = RoleAbilityValidator.CanUseDroneAbility(role.Role, allowSoloAllRoles: true);
-#if UNITY_EDITOR || DEBUG
+#if UNITY_EDITOR
                 if (bypassRoleCheckInEditor) canUse = true;
 #endif
                 if (canUse)
@@ -201,7 +201,7 @@ namespace TheLastSignal.Entities.Stations
                     string restricted = GameLocalization.Text(
                         "<color=#FF4444>[KHÔNG ĐỦ QUYỀN]</color> Chỉ dành cho Điều Khiển Drone",
                         "<color=#FF4444>[ACCESS DENIED]</color> Drone Operator Only");
-#if UNITY_EDITOR || DEBUG
+#if UNITY_EDITOR
                     return GameLocalization.Text(
                         $"{restricted} [{roleName}] - Nhấn <color=#FFDD44>[F2]</color> để đổi",
                         $"{restricted} [{roleName}] - Press <color=#FFDD44>[F2]</color> to switch");
@@ -212,7 +212,7 @@ namespace TheLastSignal.Entities.Stations
             }
             else
             {
-#if UNITY_EDITOR || DEBUG
+#if UNITY_EDITOR
                 if (bypassRoleCheckInEditor)
                 {
                     if (droneController != null && droneController.IsReturningToDock)
@@ -271,7 +271,7 @@ namespace TheLastSignal.Entities.Stations
             if (player.TryGetComponent(out PlayerRole playerRole))
             {
                 hasClearance = RoleAbilityValidator.CanUseDroneAbility(playerRole.Role, allowSoloAllRoles: true);
-#if UNITY_EDITOR || DEBUG
+#if UNITY_EDITOR
                 if (bypassRoleCheckInEditor) hasClearance = true;
 #endif
                 if (hasClearance && playerRole.Data != null)
@@ -282,7 +282,7 @@ namespace TheLastSignal.Entities.Stations
             }
             else
             {
-#if UNITY_EDITOR || DEBUG
+#if UNITY_EDITOR
                 if (bypassRoleCheckInEditor) hasClearance = true;
 #endif
             }

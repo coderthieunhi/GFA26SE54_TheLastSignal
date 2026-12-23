@@ -1,0 +1,7 @@
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <namespace fullname="TheLastSignal.Core.Backend" preserve="all" />
+    <namespace fullname="TheLastSignal.Core.Bootstrap" preserve="all" />
+  </assembly>
+  <assembly fullname="Unity.Netcode.Runtime" preserve="all" />
+</linker>

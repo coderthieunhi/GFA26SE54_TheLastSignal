@@ -382,7 +382,7 @@ namespace TheLastSignal.UI.Tasks
 
         private float GetMouseAngleOnValve(Vector2 screenPos)
         {
-            Camera cam = canvas != null && canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
             RectTransform parentRect = valveWheel != null ? valveWheel.parent as RectTransform : null;
             if (parentRect != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, screenPos, cam, out Vector2 localPoint))
             {
@@ -399,7 +399,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void Open(PlayerController player, TaskLocation station)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -457,6 +457,7 @@ namespace TheLastSignal.UI.Tasks
                     stabilizationBar.sprite = TheLastSignal.UI.VietnameseUiFontUtility.GetSolidWhiteSprite();
                 }
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
         }
@@ -1000,6 +1001,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.ValveBalancing);
+            }
             else
             {
                 CloseMinigame();
@@ -1075,12 +1080,17 @@ namespace TheLastSignal.UI.Tasks
                 rootPanel.SetActive(false);
             }
 
-            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+            if (activePlayer != null &&
+                (!activePlayer.TryGetComponent(out TheLastSignal.Entities.Player.PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
                 activePlayer.SetControlEnabled(true);
             }
             activePlayer = null;
             activeTaskLocation = null;
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         public void Configure(GameObject root, Image light, TextMeshProUGUI header, TextMeshProUGUI instruct,

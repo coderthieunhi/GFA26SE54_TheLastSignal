@@ -122,6 +122,7 @@ namespace TheLastSignal.Core
             public PlayerLifeState LifeState;
             public float BleedoutRemaining;
             public float Sanity;
+            public float Stamina;
             public bool FlashlightOn;
         }
 
@@ -260,6 +261,7 @@ namespace TheLastSignal.Core
             PlayerController pc = ph.GetComponent<PlayerController>();
             PlayerRole pr = ph.GetComponent<PlayerRole>();
             PlayerSanityState ps = ph.GetComponent<PlayerSanityState>();
+            PlayerStamina pst = ph.GetComponent<PlayerStamina>();
             PlayerFlashlight fl = ph.GetComponent<PlayerFlashlight>();
 
             bool isMonster = pc != null && pc.IsMonster;
@@ -277,6 +279,7 @@ namespace TheLastSignal.Core
                 LifeState = ph.LifeState,
                 BleedoutRemaining = ph.BleedoutRemainingSeconds,
                 Sanity = ps != null ? ps.Sanity : 100f,
+                Stamina = pst != null ? pst.CurrentStamina : 100f,
                 FlashlightOn = fl != null && fl.IsOn
             };
         }
@@ -750,13 +753,17 @@ namespace TheLastSignal.Core
             AppDomain.CurrentDomain.ProcessExit -= HandleProcessExitShutdown;
         }
 
+        public bool HasPendingReconnectSnapshots => reconnectSnapshotsByAccount.Count > 0;
+        private volatile bool pendingProcessExitShutdown;
+
         private void HandleProcessExitShutdown(object sender, EventArgs e)
         {
-            HandleContainerGracefulShutdown();
+            pendingProcessExitShutdown = true;
         }
 
         private void HandleContainerGracefulShutdown()
         {
+            // Do not invoke network RPCs or Unity APIs while off the main thread in ProcessExit.
             if (GameBootstrap.CurrentMode != LaunchMode.DedicatedServer
                 || GameBootstrap.IsStandbyAwaitingAssignment
                 || matchResultReported
@@ -917,6 +924,14 @@ namespace TheLastSignal.Core
                     return;
                 }
 
+                // ProcessExit fires off the main thread; drain graceful shutdown safely here.
+                if (pendingProcessExitShutdown)
+                {
+                    pendingProcessExitShutdown = false;
+                    HandleContainerGracefulShutdown();
+                    return;
+                }
+
                 // Online Co-op must stay live even if the Listen-Server Host opens the pause overlay.
                 // DedicatedServer holds match timer & system ticking until at least 1 client is connected.
                 bool hasMatchParticipants = GameBootstrap.CurrentMode != LaunchMode.DedicatedServer || connectedCount > 0;
@@ -975,6 +990,7 @@ namespace TheLastSignal.Core
 
         private void ResetMatchEnvironment()
         {
+            ShadeCombatController.RestoreAllDimmedLights();
             ShadeVisualView.ClearAllBloodDecals();
             TheLastSignal.UI.TacticalPingHUD.Instance?.ClearAllPings();
             TheLastSignal.UI.SurvivorChatUI.Instance?.ClearHistory();
@@ -1618,11 +1634,13 @@ namespace TheLastSignal.Core
                 }
 
                 player.ServerRestoreReconnectedState(
+                    snap.SlotIndex,
                     snap.LastPosition,
                     snap.Health,
                     snap.LifeState,
                     snap.BleedoutRemaining,
                     snap.Sanity,
+                    snap.Stamina,
                     snap.FlashlightOn);
                 return;
             }
@@ -2095,7 +2113,9 @@ namespace TheLastSignal.Core
                         }
                     }
                 }
-                else if (string.Equals(player.Role, "Shade", StringComparison.OrdinalIgnoreCase) || player.SlotIndex == 3)
+                else if (string.Equals(player.Role, "Shade", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(player.Role, "Monster", StringComparison.OrdinalIgnoreCase) ||
+                         player.SlotIndex == 3)
                 {
                     resolvedRole = "Shade";
                     incapacitated = false;

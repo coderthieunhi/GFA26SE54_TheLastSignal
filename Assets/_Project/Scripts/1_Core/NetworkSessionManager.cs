@@ -141,9 +141,12 @@ namespace TheLastSignal.Core
                 return;
             }
 
-            // Reject if room is already at capacity or test simulation is active (Host is never rejected)
+            // Reject if room is already at capacity or test simulation is active (Host is never rejected;
+            // reconnecting players explicitly approved by ServerConnectionApproval are allowed to replace stale sockets).
             int effectiveMax = maxPlayers > 0 ? maxPlayers : 4;
-            if (clientId != NetworkManager.LocalClientId && (testRoomFullSimulation || players.Count >= effectiveMax))
+            bool approvedByServer = GameManager.Instance != null &&
+                GameManager.Instance.TryGetApprovedPlayerInfo(clientId, out _, out _);
+            if (clientId != NetworkManager.LocalClientId && !approvedByServer && (testRoomFullSimulation || players.Count >= effectiveMax))
             {
                 Debug.LogWarning($"[NetworkSessionManager] Room full rejection ({players.Count}/{effectiveMax}, testRoomFullSimulation={testRoomFullSimulation}). Disconnecting client {clientId}.");
                 NetworkManager.DisconnectClient(clientId, "Room is full (maximum 4 players).");

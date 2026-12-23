@@ -121,13 +121,29 @@ namespace TheLastSignal.Core.Backend
             if (IsInRoom && !isStartingMatch && !sseClient.IsConnected && Time.unscaledTime >= nextSseReconnectTime)
             {
                 nextSseReconnectTime = Time.unscaledTime + 10f;
-                sseClient.Connect(backendUrl, CurrentRoomCode);
+                _ = ReconnectSseWithFreshTokenAsync(CurrentRoomCode);
             }
+        }
+
+        private async Task ReconnectSseWithFreshTokenAsync(string roomCode)
+        {
+            await AuthSession.EnsureValidTokenAsync(backendUrl);
+            if (this == null || !IsInRoom || isStartingMatch || !string.Equals(CurrentRoomCode, roomCode, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            sseClient?.Connect(backendUrl, roomCode);
         }
 
         private void OnDestroy()
         {
             StopPolling();
+            if (sseClient != null)
+            {
+                sseClient.OnRoomUpdated -= HandleSseRoomUpdated;
+                sseClient.OnRoomClosed -= HandleSseRoomClosed;
+                sseClient.OnDisconnected -= HandleSseDisconnected;
+            }
             if (Instance == this)
             {
                 Instance = null;
@@ -136,9 +152,9 @@ namespace TheLastSignal.Core.Backend
 
         private void OnApplicationQuit()
         {
-            if (IsInRoom)
+            if (IsInRoom && CurrentRoom != null && !CurrentRoom.IsInMatch && !isStartingMatch)
             {
-                // Đồng bộ hủy phòng nhanh khi tắt game
+                // Chỉ rời phòng chờ WAITING khi tắt game; giữ nguyên trận IN_MATCH để có thể Rejoin.
                 _ = apiClient.LeaveRoomAsync(CurrentRoomCode);
             }
         }
@@ -676,7 +692,9 @@ namespace TheLastSignal.Core.Backend
             if (!IsInRoom || isStartingMatch) return;
             Debug.LogWarning("[RoomManager] Phòng đã bị đóng bởi máy chủ (SSE).");
             StopPolling();
+            ClearLastRoomCode();
             CurrentRoom = null;
+            LocalPlayerId = null;
             OnError?.Invoke(GameLocalization.Text("Phòng đã đóng hoặc chủ phòng đã giải tán phòng.", "The room was closed or disbanded by the host."));
             OnRoomLeft?.Invoke();
         }
@@ -696,7 +714,9 @@ namespace TheLastSignal.Core.Backend
             {
                 Debug.LogWarning("[RoomManager] Phòng đã bị đóng bởi máy chủ.");
                 StopPolling();
+                ClearLastRoomCode();
                 CurrentRoom = null;
+                LocalPlayerId = null;
                 OnError?.Invoke(GameLocalization.Text("Phòng đã đóng hoặc chủ phòng đã giải tán phòng.", "The room was closed or disbanded by the host."));
                 OnRoomLeft?.Invoke();
                 return false;
@@ -704,6 +724,12 @@ namespace TheLastSignal.Core.Backend
 
             if (freshRoom.IsInMatch)
             {
+                if (string.IsNullOrWhiteSpace(freshRoom.yourJoinToken) && apiClient != null && !string.IsNullOrWhiteSpace(freshRoom.roomCode))
+                {
+                    Debug.Log("[RoomManager] SSE báo IN_MATCH nhưng thiếu yourJoinToken — đang lấy token riêng từ REST.");
+                    _ = FetchTokenizedRoomAndStartAsync(freshRoom.roomCode);
+                    return true;
+                }
                 Debug.Log($"[RoomManager] Phát hiện trận đấu đã bắt đầu! Máy chủ: {freshRoom.serverHost}:{freshRoom.serverPort}");
                 isStartingMatch = true;
                 StopPolling();
@@ -717,6 +743,7 @@ namespace TheLastSignal.Core.Backend
             {
                 Debug.LogWarning("[RoomManager] Bạn đã bị kick khỏi phòng.");
                 StopPolling();
+                ClearLastRoomCode();
                 CurrentRoom = null;
                 LocalPlayerId = null;
                 OnError?.Invoke(GameLocalization.Text("Chủ phòng đã mời bạn rời khỏi phòng.", "You were removed from the room by the host."));
@@ -726,6 +753,27 @@ namespace TheLastSignal.Core.Backend
 
             OnRoomUpdated?.Invoke(CurrentRoom);
             return true;
+        }
+
+        private async Task FetchTokenizedRoomAndStartAsync(string roomCode)
+        {
+            if (isStartingMatch || apiClient == null) return;
+            try
+            {
+                RoomDto tokenized = await apiClient.GetRoomAsync(roomCode);
+                if (this == null || isStartingMatch || !IsInRoom || tokenized == null) return;
+                if (tokenized.IsInMatch && !string.IsNullOrWhiteSpace(tokenized.yourJoinToken))
+                {
+                    CurrentRoom = tokenized;
+                    isStartingMatch = true;
+                    StopPolling();
+                    OnMatchStarting?.Invoke(tokenized);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[RoomManager] Không thể lấy token trận đấu sau SSE IN_MATCH: {ex.Message}");
+            }
         }
 
         private IEnumerator PollRoomRoutine()

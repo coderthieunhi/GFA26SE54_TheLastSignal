@@ -23,6 +23,10 @@ namespace TheLastSignal.Core.Audio
         private static GameAudioDirector instance;
 
         private const int Rate = ProceduralAudioUtility.DefaultSampleRate;
+        private const float SprintLoopStartSeconds = 2.0f;
+        private const float SprintLoopEndSeconds = 8.0f;
+        private const float WalkLoopStartSeconds = 0.0f;
+        private const float WalkLoopEndSeconds = 7.0f;
 
         // Cached procedural clips
         private readonly AudioClip[] footstepWalkClips = new AudioClip[6];
@@ -63,6 +67,12 @@ namespace TheLastSignal.Core.Audio
         private AudioClip defeatStingClip;
         private AudioClip uiHoverClip;
         private AudioClip uiClickClip;
+        private AudioClip customSprintLoopClip;
+        private bool customSprintClipSearched;
+        private AudioSource sprintLoopSource;
+        private AudioClip customWalkLoopClip;
+        private bool customWalkClipSearched;
+        private AudioSource walkLoopSource;
 
         // Throttle timestamps (unscaledTime) to eliminate repetitive audio annoyance
         private float lastFootstepTime = -10f;
@@ -102,9 +112,39 @@ namespace TheLastSignal.Core.Audio
             instance = this;
         }
 
+        private void Update()
+        {
+            UpdateClipLoopWindow(sprintLoopSource, SprintLoopStartSeconds, SprintLoopEndSeconds);
+            UpdateClipLoopWindow(walkLoopSource, WalkLoopStartSeconds, WalkLoopEndSeconds);
+        }
+
+        private static void UpdateClipLoopWindow(AudioSource source, float startSec, float endSec)
+        {
+            if (source == null || !source.isPlaying || source.clip == null) return;
+            float clipLen = source.clip.length;
+            if (clipLen <= startSec + 0.25f) return;
+            float loopEnd = Mathf.Min(endSec, clipLen - 0.02f);
+            if (source.time >= loopEnd || source.time < startSec - 0.05f)
+            {
+                source.time = startSec;
+            }
+        }
+
         private void OnDestroy()
         {
             if (instance == this) instance = null;
+            if (sprintLoopSource != null)
+            {
+                sprintLoopSource.Stop();
+                sprintLoopSource.clip = null;
+            }
+            if (walkLoopSource != null)
+            {
+                walkLoopSource.Stop();
+                walkLoopSource.clip = null;
+            }
+            customSprintLoopClip = null;
+            customWalkLoopClip = null;
             DestroyClipArray(footstepWalkClips);
             DestroyClipArray(footstepSprintClips);
             DestroyClip(ref staminaGaspClip);
@@ -174,6 +214,111 @@ namespace TheLastSignal.Core.Audio
         private static readonly float[] SprintStepFreqs = { 96f, 108f, 118f, 90f, 112f, 102f };
         private static readonly float[] SprintStepDurations = { 0.082f, 0.090f, 0.078f, 0.095f, 0.085f, 0.088f };
         private static readonly float[] SprintStepDamping = { 0.72f, 0.76f, 0.70f, 0.79f, 0.74f, 0.75f };
+
+        public static bool HasCustomSprintLoop()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return false;
+            GameAudioDirector dir = EnsureExists();
+            AudioClip clip = dir != null ? dir.GetCustomSprintClip() : null;
+            return clip != null && clip.length > 0.05f;
+        }
+
+        public static bool HasCustomWalkLoop()
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return false;
+            GameAudioDirector dir = EnsureExists();
+            AudioClip clip = dir != null ? dir.GetCustomWalkClip() : null;
+            return clip != null && clip.length > 0.05f;
+        }
+
+        public static void SetLocalSprintAudioActive(bool active)
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            if (!active)
+            {
+                StopSource(instance != null ? instance.sprintLoopSource : null);
+                return;
+            }
+
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null) return;
+            dir.SetLoopSourceActive(ref dir.sprintLoopSource, dir.GetCustomSprintClip(), SprintLoopStartSeconds, 0.55f);
+        }
+
+        public static void SetLocalWalkAudioActive(bool active)
+        {
+            if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
+            if (!active)
+            {
+                StopSource(instance != null ? instance.walkLoopSource : null);
+                return;
+            }
+
+            GameAudioDirector dir = EnsureExists();
+            if (dir == null) return;
+            dir.SetLoopSourceActive(ref dir.walkLoopSource, dir.GetCustomWalkClip(), WalkLoopStartSeconds, 0.45f);
+        }
+
+        public static void StopLocalMovementAudio()
+        {
+            SetLocalSprintAudioActive(false);
+            SetLocalWalkAudioActive(false);
+        }
+
+        private static void StopSource(AudioSource source)
+        {
+            if (source != null && source.isPlaying)
+            {
+                source.Stop();
+            }
+        }
+
+        private void SetLoopSourceActive(ref AudioSource source, AudioClip clip, float startSeconds, float volume)
+        {
+            if (clip == null || clip.length <= 0.05f) return;
+
+            if (source == null)
+            {
+                source = gameObject.AddComponent<AudioSource>();
+                ProceduralAudioUtility.Configure2DSource(source, ignoreListenerPause: false);
+                source.loop = true;
+            }
+
+            if (source.clip != clip)
+            {
+                source.clip = clip;
+            }
+            source.volume = volume;
+            source.pitch = 1f;
+
+            if (!source.isPlaying)
+            {
+                source.time = startSeconds > 0f && clip.length > startSeconds + 0.25f
+                    ? startSeconds
+                    : 0f;
+                source.Play();
+            }
+        }
+
+        private AudioClip GetCustomSprintClip()
+        {
+            return LoadCachedCustomClip(ref customSprintLoopClip, ref customSprintClipSearched, "Audio/sfx_player_run");
+        }
+
+        private AudioClip GetCustomWalkClip()
+        {
+            return LoadCachedCustomClip(ref customWalkLoopClip, ref customWalkClipSearched, "Audio/sfx_player_walk");
+        }
+
+        private static AudioClip LoadCachedCustomClip(ref AudioClip cache, ref bool searched, string resourcePath)
+        {
+            if (!searched)
+            {
+                searched = true;
+                cache = Resources.Load<AudioClip>(resourcePath);
+            }
+            return cache;
+        }
 
         public static void PlayFootstep(Vector3 worldPos, bool isLocal, bool isSprinting)
         {

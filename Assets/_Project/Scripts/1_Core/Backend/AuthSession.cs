@@ -29,6 +29,7 @@ namespace TheLastSignal.Core.Backend
         private const string PrefExpiresAt = "TLS_Auth_ExpiresAt";
 
         private static Task<bool> activeRefreshTask;
+        private static int sessionGeneration;
 
         /// <summary>Reload a persisted session before any scene loads, so IsLoggedIn is already true
         /// on the main menu if the player signed in during a previous run.</summary>
@@ -86,6 +87,7 @@ namespace TheLastSignal.Core.Backend
 
         public static void Clear()
         {
+            sessionGeneration++;
             Token = null;
             RefreshToken = null;
             PlayerId = null;
@@ -129,16 +131,21 @@ namespace TheLastSignal.Core.Backend
                 return activeRefreshTask;
             }
 
-            activeRefreshTask = RefreshInternalAsync(baseUrl, RefreshToken);
+            int gen = sessionGeneration;
+            activeRefreshTask = RefreshInternalAsync(baseUrl, RefreshToken, gen);
             return activeRefreshTask;
         }
 
-        private static async Task<bool> RefreshInternalAsync(string baseUrl, string refreshToken)
+        private static async Task<bool> RefreshInternalAsync(string baseUrl, string refreshToken, int expectedGeneration)
         {
             try
             {
                 AuthApiClient client = new AuthApiClient(baseUrl, 5);
                 AuthResponse refreshed = await client.RefreshAsync(refreshToken);
+                if (sessionGeneration != expectedGeneration)
+                {
+                    return false;
+                }
                 if (refreshed != null && !string.IsNullOrEmpty(refreshed.token))
                 {
                     SetSession(refreshed);
@@ -152,7 +159,10 @@ namespace TheLastSignal.Core.Backend
             }
             finally
             {
-                activeRefreshTask = null;
+                if (sessionGeneration == expectedGeneration)
+                {
+                    activeRefreshTask = null;
+                }
             }
         }
     }

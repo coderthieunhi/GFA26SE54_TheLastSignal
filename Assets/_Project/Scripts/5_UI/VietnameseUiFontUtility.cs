@@ -86,6 +86,10 @@ namespace TheLastSignal.UI
 
         public static TMP_FontAsset GetSharedFont()
         {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                return null;
+            }
             if (!IsValid(cachedSharedFont))
             {
                 cachedSharedFont = CreateResourceFont("Fonts/Inter-Regular", ref cachedInterRegular, 56, includeSharedFallback: false)
@@ -246,7 +250,8 @@ namespace TheLastSignal.UI
         {
             const string probeText = "AÀÁẠĂẮẶÂẤẬĐEÈÉẸÊẾỆIÌÍỊOÒÓỌÔỐỘƠỚỢUÙÚỤƯỨỰYỲÝỴaàáạăắặâấậđeèéẹêếệiìíịoòóọôốộơớợuùúụưứựyỳýỵ";
             string[] preferredFamilies = { "Segoe UI", "Arial", "Tahoma", "Helvetica Neue", "Helvetica", "SF Pro", "Noto Sans", "Verdana" };
-            var installed = new HashSet<string>(Font.GetOSInstalledFontNames(), StringComparer.OrdinalIgnoreCase);
+            string[] osFonts = Font.GetOSInstalledFontNames() ?? Array.Empty<string>();
+            var installed = new HashSet<string>(osFonts, StringComparer.OrdinalIgnoreCase);
 
             for (int i = 0; i < preferredFamilies.Length; i++)
             {

@@ -131,8 +131,13 @@ namespace TheLastSignal.Entities.Environment
                 initialKeySpotlightColor = keySpotlight.color;
                 hasInitialKeySpotlightColor = true;
             }
-            CreateProceduralAudioClips();
-            EnsureProgressBarUI();
+            bool isDedicated = TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer
+                || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
+            if (!isDedicated)
+            {
+                CreateProceduralAudioClips();
+                EnsureProgressBarUI();
+            }
             ApplyPowerRoute(activeRoute, playAudio: false, alertMonster: false, openActiveDoor: true);
         }
 
@@ -521,6 +526,11 @@ namespace TheLastSignal.Entities.Environment
         private void ResetFromBlackout()
         {
             StopLocalFxCoroutines();
+            if (sabotageEscapeWindowCoroutine != null)
+            {
+                StopCoroutine(sabotageEscapeWindowCoroutine);
+                sabotageEscapeWindowCoroutine = null;
+            }
             if (keySpotlight != null && hasInitialKeySpotlightColor)
             {
                 keySpotlight.color = initialKeySpotlightColor;
@@ -661,6 +671,11 @@ namespace TheLastSignal.Entities.Environment
             if (GameBootstrap.CurrentMode == LaunchMode.DedicatedServer) return;
             PlaySound(isSabotage ? smashClip : arcFlashClip);
             StopLocalFxCoroutines();
+            if (sabotageEscapeWindowCoroutine != null)
+            {
+                StopCoroutine(sabotageEscapeWindowCoroutine);
+                sabotageEscapeWindowCoroutine = null;
+            }
             if (keySpotlight != null && hasInitialKeySpotlightColor)
             {
                 keySpotlight.color = initialKeySpotlightColor;
@@ -809,6 +824,11 @@ namespace TheLastSignal.Entities.Environment
             }
 
             StopLocalFxCoroutines();
+            if (sabotageEscapeWindowCoroutine != null)
+            {
+                StopCoroutine(sabotageEscapeWindowCoroutine);
+                sabotageEscapeWindowCoroutine = null;
+            }
             if (keySpotlight != null && hasInitialKeySpotlightColor)
             {
                 keySpotlight.color = initialKeySpotlightColor;

@@ -57,6 +57,8 @@ namespace TheLastSignal.Entities.Environment
         private float serverSabotageNetSyncTimer = 0f;
 
         private readonly Dictionary<ulong, int> serverSessionStartSteps = new Dictionary<ulong, int>();
+        private readonly TheLastSignal.Core.Bootstrap.ServerRpcRateLimiter advanceStepRateLimiter =
+            new TheLastSignal.Core.Bootstrap.ServerRpcRateLimiter(0.9f);
         private bool hasNotifiedCompletion = false;
         private float lastFaultReportTime = -10f;
         private System.Action<bool, int, bool> pendingClientStepCallback;
@@ -368,6 +370,10 @@ namespace TheLastSignal.Entities.Environment
             {
                 return;
             }
+            if (requester.TryGetComponent(out ShadeStunState stun) && stun.IsStunned)
+            {
+                return;
+            }
             if (!IsSenderInRange(requester))
             {
                 return;
@@ -461,7 +467,10 @@ namespace TheLastSignal.Entities.Environment
                     lightZone?.ServerSetLit(true);
                     bool wasNotified = hasNotifiedCompletion;
                     NotifyStationCompletedOnce();
-                    AwardStationCompleteSanityBonus(GetClientId(player));
+                    ulong completingId = player != null && player.TryGetComponent(out PlayerSanityState ps)
+                        ? ps.PlayerId
+                        : GetClientId(player);
+                    AwardStationCompleteSanityBonus(completingId);
                     if (!wasNotified)
                     {
                         GameManager.Instance?.RecordMachineRepaired(GetClientId(player));
@@ -662,6 +671,12 @@ namespace TheLastSignal.Entities.Environment
             {
                 Debug.LogWarning($"[StationRepair] Server rejected AdvanceStepRpc from client {sender}: lock held by {activeRepairerClientId.Value}.");
                 SendStepOutcome(sender, false, completedSteps.Value, false);
+                return;
+            }
+            if (!advanceStepRateLimiter.TryConsume(sender, Time.unscaledTime))
+            {
+                Debug.LogWarning($"[StationRepair] Server rate-limited AdvanceStepRpc from client {sender}.");
+                SendStepOutcome(sender, false, completedSteps.Value, IsCompleted);
                 return;
             }
 

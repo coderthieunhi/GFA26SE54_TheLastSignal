@@ -171,8 +171,13 @@ namespace TheLastSignal.Entities.Environment
 #endif
             }
 
-            CreateProceduralAudioClips();
-            EnsureProgressBarUI();
+            bool isDedicated = TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer
+                || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
+            if (!isDedicated)
+            {
+                CreateProceduralAudioClips();
+                EnsureProgressBarUI();
+            }
             UpdateVisualState();
         }
 

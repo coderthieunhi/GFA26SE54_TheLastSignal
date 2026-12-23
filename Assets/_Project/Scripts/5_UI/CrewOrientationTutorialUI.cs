@@ -825,11 +825,11 @@ namespace TheLastSignal.UI
             }
             if (sp != null) return sp;
 #if UNITY_EDITOR
-            string path = $"Assets/_Project/Sprites/UI/Tutorial/{spriteName}.png";
+            string path = $"Assets/_Project/Resources/UI/Tutorial/{spriteName}.png";
             sp = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(path);
             if (sp == null && spriteName == "Icon_Role_Drone")
             {
-                sp = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Sprites/UI/Tutorial/Icon_Role_Mechanic.png");
+                sp = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Resources/UI/Tutorial/Icon_Role_Mechanic.png");
             }
             if (sp != null) return sp;
 #endif

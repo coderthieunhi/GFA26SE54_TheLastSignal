@@ -124,6 +124,8 @@ namespace TheLastSignal.UI
                 if (PowerGridTaskUI.Instance != null && PowerGridTaskUI.Instance.IsOpen) return true;
                 if (IsotopeTaskUI.Instance != null && IsotopeTaskUI.Instance.IsOpen) return true;
                 if (CipherRingTaskUI.Instance != null && CipherRingTaskUI.Instance.IsOpen) return true;
+                if (TheLastSignal.UI.Tasks.MinigameTutorialUI.IsAnyOverlayOpenStatic || TheLastSignal.UI.Tasks.MinigameTutorialUI.WasClosedThisFrame) return true;
+                if (MatchOnboardingSlideshowUI.IsOpenStatic || MatchOnboardingSlideshowUI.WasClosedThisFrame) return true;
                 if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen) return true;
                 if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) return true;
                 if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) return true;
@@ -945,8 +947,7 @@ namespace TheLastSignal.UI
 
             bool isMultiplayer = _hasEndMatchPreviewOverride
                 ? _previewIsMultiplayer
-                : (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
-                  || (roster != null && roster.Length >= 2);
+                : (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening);
 
             float elapsed = _hasEndMatchPreviewOverride
                 ? _previewDurationSec
@@ -3109,6 +3110,8 @@ namespace TheLastSignal.UI
             if (PowerGridTaskUI.Instance != null && PowerGridTaskUI.Instance.IsOpen) PowerGridTaskUI.Instance.CloseMinigame();
             if (IsotopeTaskUI.Instance != null && IsotopeTaskUI.Instance.IsOpen) IsotopeTaskUI.Instance.CloseMinigame();
             if (CipherRingTaskUI.Instance != null && CipherRingTaskUI.Instance.IsOpen) CipherRingTaskUI.Instance.CloseMinigame();
+            if (TheLastSignal.UI.Tasks.MinigameTutorialUI.Instance != null && TheLastSignal.UI.Tasks.MinigameTutorialUI.Instance.IsAnyOverlayOpen) TheLastSignal.UI.Tasks.MinigameTutorialUI.Instance.CloseAll();
+            if (MatchOnboardingSlideshowUI.Instance != null && MatchOnboardingSlideshowUI.Instance.IsOpen) MatchOnboardingSlideshowUI.Instance.CloseSlideshow(restoreControl: false);
             if (TaskIntermissionUI.Instance != null && TaskIntermissionUI.Instance.IsOpen) TaskIntermissionUI.Instance.TriggerExit();
             if (BedroomMissionTerminalUI.Instance != null && BedroomMissionTerminalUI.Instance.IsOpen) BedroomMissionTerminalUI.Instance.CloseTerminal();
             if (CrewOrientationTutorialUI.Instance != null && CrewOrientationTutorialUI.Instance.IsOpen) CrewOrientationTutorialUI.Instance.CloseTutorial();

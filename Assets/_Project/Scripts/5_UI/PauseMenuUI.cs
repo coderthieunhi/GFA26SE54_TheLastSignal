@@ -18,7 +18,7 @@ namespace TheLastSignal.UI
     public class PauseMenuUI : MonoBehaviour
     {
         public static PauseMenuUI Instance { get; private set; }
-        public static bool IsPaused => Instance != null && Instance.IsOpen;
+        public static bool IsPaused => Instance != null && (Instance.IsOpen || Instance.awaitingBugReportClose);
 
         public bool IsOpen => pauseOverlay != null && pauseOverlay.activeSelf;
 
@@ -29,6 +29,7 @@ namespace TheLastSignal.UI
         private TextMeshProUGUI modeBadgeText;
         private TMP_FontAsset runtimeFont;
         private int lastBlockedFrame = -10;
+        private bool awaitingBugReportClose;
         private GameLanguage builtLanguage = GameLanguage.English;
         private bool builtForMonster;
 
@@ -117,6 +118,17 @@ namespace TheLastSignal.UI
                 return;
             }
 
+            if (awaitingBugReportClose)
+            {
+                awaitingBugReportClose = false;
+                if (pauseOverlay != null)
+                {
+                    pauseOverlay.SetActive(true);
+                    pauseOverlay.transform.SetAsLastSibling();
+                }
+                return;
+            }
+
             Keyboard kb = Keyboard.current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame)
             {
@@ -183,6 +195,7 @@ namespace TheLastSignal.UI
 
         public void ClosePauseMenu(bool restoreControl = true)
         {
+            awaitingBugReportClose = false;
             if (pauseOverlay != null && pauseOverlay.activeSelf)
             {
                 pauseOverlay.SetActive(false);
@@ -234,7 +247,12 @@ namespace TheLastSignal.UI
 
         private void OnReportBugClicked()
         {
-            ClosePauseMenu(restoreControl: false);
+            // Keep Solo Time.timeScale = 0 and player locked while filing a bug report; restore Pause overlay when it closes.
+            if (pauseOverlay != null)
+            {
+                pauseOverlay.SetActive(false);
+            }
+            awaitingBugReportClose = true;
             string url = TheLastSignal.Core.Backend.RoomManager.Instance != null &&
                          !string.IsNullOrWhiteSpace(TheLastSignal.Core.Backend.RoomManager.Instance.BackendUrl)
                 ? TheLastSignal.Core.Backend.RoomManager.Instance.BackendUrl

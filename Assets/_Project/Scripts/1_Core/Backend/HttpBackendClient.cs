@@ -463,7 +463,7 @@ namespace TheLastSignal.Core.Backend
                 await Task.Yield();
             }
 
-            return (request.result, request.downloadHandler.text, request.responseCode);
+            return (request.result, request.downloadHandler != null ? request.downloadHandler.text : string.Empty, request.responseCode);
         }
 
         [Serializable]

@@ -46,14 +46,22 @@ namespace TheLastSignal.UI.Tasks
         #region Constants & Structs
 
         public const int NumRings = 3; // 0 = Outer, 1 = Mid, 2 = Inner
-        public const float AlignmentTolerance = 6.5f; // Degrees
+        public const float AlignmentTolerance = 5.5f; // Fair degrees window around 0°
         public const float RequiredHoldDuration = 1.2f; // Seconds to stabilize lock
+
+        private const float KeyboardMaxSpeed = 110f;     // Deg/sec
+        private const float KeyboardFineSpeed = 36f;     // Deg/sec when holding Shift
+        private const float KeyboardAccel = 460f;        // Deg/sec^2
+        private const float MaxMouseDragSpeed = 165f;    // Heavy-gear angular drag cap (Deg/sec)
+        private const float InertiaDecel = 560f;         // Crisp coasting deceleration when released (Deg/sec^2)
+        private static readonly float[] RingDriftRates = { 0.55f, -0.45f, 0.65f }; // Subtle magnetic drift (Deg/sec)
 
         public class RingData
         {
             public int index;
             public string name;
             public float currentAngle; // 0 to 360 deg. 0 deg = top vertical laser baseline!
+            public float angularVelocity; // Current momentum in deg/sec
             public bool isAligned;
 
             // UI Elements
@@ -213,13 +221,19 @@ namespace TheLastSignal.UI.Tasks
         }
 
         private int _lastAlignedCount;
+        private readonly bool[] ringDrivenThisFrame = new bool[NumRings];
 
         private void Update()
         {
             if (!IsOpen || isFinished) return;
+            if (TheLastSignal.UI.PauseMenuUI.IsPaused || TheLastSignal.UI.BugReportUI.IsAnyOpen) return;
 
-            HandleKeyboardInput();
-            HandleMouseDrag();
+            for (int i = 0; i < NumRings; i++) ringDrivenThisFrame[i] = false;
+
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            HandleKeyboardInput(dt);
+            HandleMouseDrag(dt);
+            StepPassiveInertiaAndDrift(dt);
             UpdateAlignmentState();
         }
 
@@ -227,7 +241,7 @@ namespace TheLastSignal.UI.Tasks
 
         #region Interaction & Controls (New Input System & Mouse Drag)
 
-        private void HandleKeyboardInput()
+        private void HandleKeyboardInput(float dt)
         {
             if (TheLastSignal.UI.SurvivorChatUI.IsTyping) return;
             var kb = Keyboard.current;
@@ -255,27 +269,28 @@ namespace TheLastSignal.UI.Tasks
                 SelectRing((activeRingIndex - 1 + NumRings) % NumRings);
             }
 
-            // Continuous rotation with A / D or Left / Right
-            float rotateSpeed = 65f; // Deg/sec
-            float delta = 0f;
+            // Smooth weighted rotation with A / D or Left / Right (Shift for precision fine-tuning)
+            float dir = 0f;
+            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) dir -= 1f;
+            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) dir += 1f;
+            bool fineTune = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+            float maxSpeed = fineTune ? KeyboardFineSpeed : KeyboardMaxSpeed;
 
-            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed)
+            if (Mathf.Abs(dir) > 0.01f && (!isDragging || draggedRingIndex != activeRingIndex))
             {
-                delta -= rotateSpeed * Time.deltaTime;
-            }
-            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed)
-            {
-                delta += rotateSpeed * Time.deltaTime;
-            }
-
-            if (Mathf.Abs(delta) > 0.0001f)
-            {
-                ApplyGearCoupledRotation(activeRingIndex, delta);
+                RingData active = rings[activeRingIndex];
+                if (active != null)
+                {
+                    active.angularVelocity = Mathf.MoveTowards(active.angularVelocity, dir * maxSpeed, KeyboardAccel * dt);
+                    ApplyRingDeltaWithRatchet(activeRingIndex, active.angularVelocity * dt);
+                    ringDrivenThisFrame[activeRingIndex] = true;
+                }
             }
         }
 
-        private void HandleMouseDrag()
+        private void HandleMouseDrag(float frameDt)
         {
+            if (TheLastSignal.UI.SurvivorChatUI.IsTyping || TheLastSignal.UI.PauseMenuUI.IsPaused || TheLastSignal.UI.BugReportUI.IsAnyOpen) return;
             var mouse = Mouse.current;
             if (mouse == null) return;
 
@@ -299,13 +314,33 @@ namespace TheLastSignal.UI.Tasks
                 if (chamberCenter != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(
                     chamberCenter, mousePos, null, out Vector2 localPoint))
                 {
+                    if (localPoint.magnitude < 18f) return;
+                    float dt = Mathf.Max(frameDt, 0.0001f);
                     float currentAngle = Mathf.Atan2(localPoint.x, localPoint.y) * Mathf.Rad2Deg;
-                    float deltaAngle = Mathf.DeltaAngle(previousMouseAngle, currentAngle);
+                    float rawDelta = Mathf.DeltaAngle(previousMouseAngle, currentAngle);
+                    float maxStep = MaxMouseDragSpeed * dt;
+                    float appliedDelta = Mathf.Clamp(rawDelta, -maxStep, maxStep);
 
-                    if (Mathf.Abs(deltaAngle) > 0.01f)
+                    if (Mathf.Abs(appliedDelta) > 0.001f)
                     {
-                        ApplyGearCoupledRotation(draggedRingIndex, deltaAngle);
-                        previousMouseAngle = currentAngle;
+                        ApplyRingDeltaWithRatchet(draggedRingIndex, appliedDelta);
+                        previousMouseAngle = Mathf.Repeat(previousMouseAngle + appliedDelta + 180f, 360f) - 180f;
+
+                        RingData dragged = rings[draggedRingIndex];
+                        if (dragged != null)
+                        {
+                            // Store moderate residual velocity for slight heavy-gear momentum on fast flicks
+                            dragged.angularVelocity = (appliedDelta / dt) * 0.35f;
+                        }
+                    }
+                    else if (draggedRingIndex >= 0 && draggedRingIndex < NumRings && rings[draggedRingIndex] != null)
+                    {
+                        rings[draggedRingIndex].angularVelocity = Mathf.MoveTowards(rings[draggedRingIndex].angularVelocity, 0f, InertiaDecel * dt);
+                    }
+
+                    if (draggedRingIndex >= 0 && draggedRingIndex < NumRings)
+                    {
+                        ringDrivenThisFrame[draggedRingIndex] = true;
                     }
                 }
             }
@@ -320,6 +355,11 @@ namespace TheLastSignal.UI.Tasks
         {
             isDragging = true;
             draggedRingIndex = ringIdx;
+            if (ringIdx >= 0 && ringIdx < NumRings && rings[ringIdx] != null)
+            {
+                rings[ringIdx].angularVelocity = 0f;
+                ringDrivenThisFrame[ringIdx] = true;
+            }
             SelectRing(ringIdx);
             previousMouseAngle = Mathf.Atan2(localPoint.x, localPoint.y) * Mathf.Rad2Deg;
         }
@@ -358,35 +398,16 @@ namespace TheLastSignal.UI.Tasks
 
         #endregion
 
-        #region Gear-Coupled Rotation Logic
+        #region Independent Ring Rotation, Inertia & Drift Logic
 
         /// <summary>
-        /// Rotates the manipulated ring by delta, driving both remaining rings via full 3-way cascading gear linkage!
+        /// Rotates only the selected/manipulated ring independently and updates ratchet audio.
         /// </summary>
-        private void ApplyGearCoupledRotation(int ringIndex, float delta)
+        private void ApplyRingDeltaWithRatchet(int ringIndex, float delta)
         {
             if (isFinished) return;
 
-            switch (ringIndex)
-            {
-                case 0: // Outer Ring Manipulated (1.0x) -> Drives Mid (+0.65x) & Inner (-0.35x)
-                    RotateRing(0, delta);
-                    RotateRing(1, delta * 0.65f);
-                    RotateRing(2, -delta * 0.35f);
-                    break;
-
-                case 1: // Mid Ring Manipulated (1.0x) -> Drives Outer (-0.50x) & Inner (+0.60x)
-                    RotateRing(1, delta);
-                    RotateRing(0, -delta * 0.50f);
-                    RotateRing(2, delta * 0.60f);
-                    break;
-
-                case 2: // Inner Ring Manipulated (1.0x) -> Drives Mid (-0.45x) & Outer (+0.30x)
-                    RotateRing(2, delta);
-                    RotateRing(1, -delta * 0.45f);
-                    RotateRing(0, delta * 0.30f);
-                    break;
-            }
+            RotateRing(ringIndex, delta);
 
             // Audio Ratchet Tick Accumulation
             accumulatedRatchetAngle += Mathf.Abs(delta);
@@ -394,6 +415,40 @@ namespace TheLastSignal.UI.Tasks
             {
                 accumulatedRatchetAngle %= AnglePerRatchetClick;
                 PlayRatchetSound(0.32f);
+            }
+        }
+
+        private void StepPassiveInertiaAndDrift(float dt)
+        {
+            if (dt <= 0f || isFinished) return;
+
+            bool allAligned = (_lastAlignedCount == NumRings);
+            for (int i = 0; i < NumRings; i++)
+            {
+                RingData ring = rings[i];
+                if (ring == null || ringDrivenThisFrame[i]) continue;
+
+                // Stop residual coasting immediately once all 3 rings lock into alignment
+                if (allAligned)
+                {
+                    ring.angularVelocity = 0f;
+                    continue;
+                }
+
+                // Coasting inertia when keys/mouse are released
+                if (Mathf.Abs(ring.angularVelocity) > 0.01f)
+                {
+                    RotateRing(i, ring.angularVelocity * dt);
+                    ring.angularVelocity = Mathf.MoveTowards(ring.angularVelocity, 0f, InertiaDecel * dt);
+                }
+                else
+                {
+                    ring.angularVelocity = 0f;
+                }
+
+                // Subtle alternating magnetic drift while fewer than 3 rings are aligned
+                float drift = RingDriftRates[i % RingDriftRates.Length] * dt;
+                RotateRing(i, drift);
             }
         }
 
@@ -563,6 +618,10 @@ namespace TheLastSignal.UI.Tasks
                 subTaskReported = true;
                 activeTaskLocation.OnSubTaskCompleted(activePlayer, this);
             }
+            else if (MinigameTutorialUI.IsPracticeSessionActive)
+            {
+                MinigameTutorialUI.NotifyPracticeMinigameCompleted(TaskMinigameType.CipherRingAlignment);
+            }
             else
             {
                 CloseMinigame();
@@ -575,7 +634,7 @@ namespace TheLastSignal.UI.Tasks
 
         public void Open(PlayerController player, TaskLocation taskLocation)
         {
-            if (player == null)
+            if (player == null && !MinigameTutorialUI.IsPracticeSessionActive)
             {
                 player = PlayerController.Local ?? UnityEngine.Object.FindAnyObjectByType<PlayerController>();
             }
@@ -597,22 +656,21 @@ namespace TheLastSignal.UI.Tasks
 
             RefreshHeaderLabel();
 
-            // Scramble initial angles with non-aligned offsets
-            int seed = 42;
-            if (taskLocation != null)
-            {
-                seed = taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f);
-            }
+            int seed = taskLocation != null
+                ? taskLocation.StationId.GetHashCode() + (int)(Time.time * 10f)
+                : UnityEngine.Random.Range(1, 99999);
             System.Random rng = new System.Random(seed);
 
-            // Randomize starting angles between 45° and 315° (away from 0° alignment)
+            // Randomize starting angles between 60° and 300° (away from 0° alignment)
             rings[0].currentAngle = rng.Next(60, 300);
             rings[1].currentAngle = rng.Next(60, 300);
             rings[2].currentAngle = rng.Next(60, 300);
 
             for (int i = 0; i < NumRings; i++)
             {
-                if (rings[i]?.ringRect != null)
+                if (rings[i] == null) continue;
+                rings[i].angularVelocity = 0f;
+                if (rings[i].ringRect != null)
                 {
                     rings[i].ringRect.localEulerAngles = new Vector3(0, 0, -rings[i].currentAngle);
                 }
@@ -625,6 +683,7 @@ namespace TheLastSignal.UI.Tasks
             if (rootPanel != null)
             {
                 rootPanel.SetActive(true);
+                MinigameTutorialUI.ConfigureMinigameCanvasForSession(rootPanel);
                 RefreshLocalizedStaticLabels();
                 TheLastSignal.UI.VietnameseUiFontUtility.EnsureValidFonts(rootPanel);
             }
@@ -685,7 +744,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 if (chamberBay.Find("BayTitle")?.TryGetComponent(out TextMeshProUGUI cbt) == true)
                     cbt.text = TheLastSignal.Core.GameLocalization.Text("[ BUỒNG CĂN CHỈNH QUANG HỌC ]", "[ OPTICAL ALIGNMENT CHAMBER ]");
-                Transform selectorPanel = chamberBay.Find("RingSelectorPanel");
+                Transform selectorPanel = chamberBay.Find("RingSelectorTabs");
                 if (selectorPanel != null)
                 {
                     string[] ringNames =
@@ -696,8 +755,8 @@ namespace TheLastSignal.UI.Tasks
                     };
                     for (int i = 0; i < 3; i++)
                     {
-                        if (selectorPanel.Find($"RingBtn_{i}/Text")?.TryGetComponent(out TextMeshProUGUI bt) == true)
-                            bt.text = $"[{i + 1}] {ringNames[i]}";
+                        if (selectorPanel.Find($"Tab_{i}/Text")?.TryGetComponent(out TextMeshProUGUI bt) == true)
+                            bt.text = $"<b>[{i + 1}] {ringNames[i]}</b>";
                     }
                 }
             }
@@ -720,25 +779,17 @@ namespace TheLastSignal.UI.Tasks
                 }
                 if (telemBayT.Find("LockCard/Row_0/Label")?.TryGetComponent(out TextMeshProUGUI lr0) == true)
                     lr0.text = TheLastSignal.Core.GameLocalization.Text("TRẠNG THÁI CHỐT:", "LOCK STATUS:");
-                if (telemBayT.Find("LegendCard/LegendText")?.TryGetComponent(out TextMeshProUGUI leg) == true)
-                {
-                    leg.text = TheLastSignal.Core.GameLocalization.Text(
-                        "<b>CƠ CHẾ KHỚP NỐI:</b>\n" +
-                        "Các vòng liên kết bánh răng với nhau — xoay một vòng sẽ kéo hai vòng còn lại. Căn lần lượt <b>Ngoài -> Giữa -> Trong</b> lên tia laser phía trên.",
-                        "<b>COUPLED RING RULE:</b>\n" +
-                        "All three rings are linked — rotating one turns the others. Align <b>Outer -> Mid -> Inner</b> to the top laser beam.");
-                }
                 if (telemBayT.Find("ControlsCard/CtrlText")?.TryGetComponent(out TextMeshProUGUI ctrl) == true)
                 {
                     ctrl.text = TheLastSignal.Core.GameLocalization.Text(
                         "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
                         "- <b>[1/2/3] hoặc [W/S/↑/↓]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
-                        "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng đang chọn\n" +
+                        "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng (giữ <b>[Shift]</b> để xoay tinh)\n" +
                         "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
                         "- <b>[ESC]</b>: Đóng bảng",
                         "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
                         "- <b>[1/2/3] or [W/S/↑/↓]</b>: Select Outer / Mid / Inner Ring\n" +
-                        "- <b>[A/D] or [←/→]</b>: Rotate Selected Ring\n" +
+                        "- <b>[A/D] or [←/→]</b>: Rotate Ring (hold <b>[Shift]</b> for fine tune)\n" +
                         "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
                         "- <b>[ESC]</b>: Close Panel");
                 }
@@ -763,7 +814,14 @@ namespace TheLastSignal.UI.Tasks
                 }
             }
 
-            if (activePlayer != null && (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying))
+            isDragging = false;
+            draggedRingIndex = -1;
+
+            if (activePlayer != null &&
+                (!activePlayer.TryGetComponent(out TheLastSignal.Entities.Player.PlayerHealth ph) || ph.IsAlive || ph.IsDowned) &&
+                (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying) &&
+                !TheLastSignal.UI.PauseMenuUI.IsPaused &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible)
             {
                 activePlayer.SetControlEnabled(true);
             }
@@ -774,6 +832,7 @@ namespace TheLastSignal.UI.Tasks
             {
                 rootPanel.SetActive(false);
             }
+            MinigameTutorialUI.NotifyMinigameClosedFromUi(this);
         }
 
         #endregion
@@ -1273,44 +1332,15 @@ namespace TheLastSignal.UI.Tasks
             barTxt.alignment = TextAlignmentOptions.Center;
             barTxt.color = Color.white;
 
-            // Gear Ratio Coupling Legend Card
-            GameObject legendCardGo = new GameObject("LegendCard", typeof(RectTransform), typeof(Image));
-            legendCardGo.transform.SetParent(telemBayGo.transform, false);
-            RectTransform legcRect = legendCardGo.GetComponent<RectTransform>();
-            legcRect.anchorMin = new Vector2(0f, 1f);
-            legcRect.anchorMax = new Vector2(1f, 1f);
-            legcRect.pivot = new Vector2(0.5f, 1f);
-            legcRect.anchoredPosition = new Vector2(0, -278);
-            legcRect.sizeDelta = new Vector2(-28, 86);
-            Image legcImg = legendCardGo.GetComponent<Image>();
-            legcImg.color = new Color(0.08f, 0.12f, 0.17f, 0.9f);
-
-            GameObject legendTextGo = new GameObject("LegendText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            legendTextGo.transform.SetParent(legendCardGo.transform, false);
-            RectTransform ltRect = legendTextGo.GetComponent<RectTransform>();
-            ltRect.anchorMin = Vector2.zero;
-            ltRect.anchorMax = Vector2.one;
-            ltRect.offsetMin = new Vector2(10, 6);
-            ltRect.offsetMax = new Vector2(-10, -6);
-            TextMeshProUGUI legTxt = legendTextGo.GetComponent<TextMeshProUGUI>();
-            legTxt.text = TheLastSignal.Core.GameLocalization.Text(
-                          "<b>CƠ CHẾ KHỚP NỐI:</b>\n" +
-                          "Các vòng liên kết bánh răng với nhau — xoay một vòng sẽ kéo hai vòng còn lại. Căn lần lượt <b>Ngoài -> Giữa -> Trong</b> lên tia laser phía trên.",
-                          "<b>COUPLED RING RULE:</b>\n" +
-                          "All three rings are linked — rotating one turns the others. Align <b>Outer -> Mid -> Inner</b> to the top laser beam.");
-            legTxt.fontSize = 11.5f;
-            legTxt.lineSpacing = 4f;
-            legTxt.color = new Color(0.85f, 0.9f, 0.95f, 1f);
-
-            // Controls Guideline Plate
+            // Controls Guideline Plate (expanded cleanly after removing Coupled Ring Rule)
             GameObject controlsCardGo = new GameObject("ControlsCard", typeof(RectTransform), typeof(Image));
             controlsCardGo.transform.SetParent(telemBayGo.transform, false);
             RectTransform ccardRect = controlsCardGo.GetComponent<RectTransform>();
             ccardRect.anchorMin = new Vector2(0f, 0f);
             ccardRect.anchorMax = new Vector2(1f, 0f);
             ccardRect.pivot = new Vector2(0.5f, 0f);
-            ccardRect.anchoredPosition = new Vector2(0, 8);
-            ccardRect.sizeDelta = new Vector2(-28, 102);
+            ccardRect.anchoredPosition = new Vector2(0, 14);
+            ccardRect.sizeDelta = new Vector2(-28, 178);
             Image ccImg = controlsCardGo.GetComponent<Image>();
             ccImg.color = new Color(0.06f, 0.09f, 0.13f, 1f);
 
@@ -1325,12 +1355,12 @@ namespace TheLastSignal.UI.Tasks
             ctrlTxt.text = TheLastSignal.Core.GameLocalization.Text(
                            "<b>ĐIỀU KHIỂN CƠ CẤU XOAY:</b>\n" +
                            "- <b>[1/2/3] hoặc [W/S/↑/↓]</b>: Chọn Vòng Ngoài / Giữa / Trong\n" +
-                           "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng đang chọn\n" +
+                           "- <b>[A/D] hoặc [←/→]</b>: Xoay vòng (giữ <b>[Shift]</b> để xoay tinh)\n" +
                            "- <b>[KÉO CHUỘT]</b>: Kéo xoay trực tiếp trên vòng\n" +
                            "- <b>[ESC]</b>: Đóng bảng",
                            "<b>ROTARY ACTUATOR CONTROLS:</b>\n" +
                            "- <b>[1/2/3] or [W/S/↑/↓]</b>: Select Outer / Mid / Inner Ring\n" +
-                           "- <b>[A/D] or [←/→]</b>: Rotate Selected Ring\n" +
+                           "- <b>[A/D] or [←/→]</b>: Rotate Ring (hold <b>[Shift]</b> for fine tune)\n" +
                            "- <b>[DRAG MOUSE]</b>: Click & Drag Directly on Ring\n" +
                            "- <b>[ESC]</b>: Close Panel");
             ctrlTxt.fontSize = 11.5f;

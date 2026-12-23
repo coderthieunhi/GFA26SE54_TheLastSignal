@@ -120,12 +120,24 @@ namespace TheLastSignal.Core.Backend
             }
             catch (RoomApiException ex)
             {
-                // The server responded with an error (e.g. TICKET_NOT_FOUND / TICKET_NOT_CANCELLABLE):
-                // the ticket is already terminal/gone server-side, so claiming "cancelled" is safe.
-                Debug.LogWarning($"[MatchmakingManager] Hủy vé bị từ chối (vé đã kết thúc): {ex.Message}");
-                CurrentTicket = null;
-                OnCancelled?.Invoke();
-                return true;
+                bool isTerminalClientError = ex.StatusCode >= 400 && ex.StatusCode < 500 && ex.StatusCode != 401 && ex.StatusCode != 429;
+                if (isTerminalClientError)
+                {
+                    // The server explicitly rejected cancel because the ticket is already terminal/gone.
+                    Debug.LogWarning($"[MatchmakingManager] Hủy vé bị từ chối (vé đã kết thúc): {ex.Message}");
+                    CurrentTicket = null;
+                    OnCancelled?.Invoke();
+                    return true;
+                }
+
+                // Connection error (0), auth (401), rate-limit (429), or server error (5xx): ticket may still be QUEUED.
+                Debug.LogWarning($"[MatchmakingManager] Hủy vé chưa xác nhận được (HTTP {ex.StatusCode}), tiếp tục theo dõi: {ex.Message}");
+                if (CurrentTicket != null)
+                {
+                    OnTicketUpdated?.Invoke(CurrentTicket);
+                    StartPolling();
+                }
+                return false;
             }
             catch (Exception ex)
             {

@@ -179,7 +179,7 @@ namespace TheLastSignal.Entities.Player
             reviveChannelDuration = cfg.reviveChannelDurationSec;
             // Always keep downed bleedout active when bleedoutDuration > 0 so downed players have a real countdown
             // and can transition to spectating teammates upon bleedout, regardless of legacy baseline flag.
-            enableBleedout = bleedoutDuration > 0f;
+            enableBleedout = cfg.enablePassiveBleedout && bleedoutDuration > 0f;
         }
 
         public override void OnNetworkSpawn()
@@ -413,8 +413,8 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            // Development / test shortcuts for local player (Editor/Debug builds only, unpaused)
-#if UNITY_EDITOR || DEBUG
+            // Development / test shortcuts for local player (Editor only, unpaused)
+#if UNITY_EDITOR
             if (enableDebugKeys && (IsOwner || !IsNetworkSessionActive) &&
                 !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
@@ -924,7 +924,10 @@ namespace TheLastSignal.Entities.Player
             if (Vector2.Distance(transform.position, found.transform.position) > 3.5f) return;
 
             found.MarkSearchedLocal();
-            Heal(20f);
+            float lockerHeal = TheLastSignal.Core.Backend.GameBalanceRuntime.Active != null
+                ? TheLastSignal.Core.Backend.GameBalanceRuntime.Active.nodeBLockerHealAmount
+                : 20f;
+            Heal(lockerHeal);
             NotifyLockerSearchedClientRpc(lockerName);
         }
 
@@ -1129,7 +1132,7 @@ namespace TheLastSignal.Entities.Player
                         if (TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer)
                         {
                             int connectedClients = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClientsIds.Count : 0;
-                            if (connectedClients == 0 || gm.MatchActiveElapsedSeconds < 10f)
+                            if (connectedClients == 0 || gm.MatchActiveElapsedSeconds < 10f || gm.HasPendingReconnectSnapshots)
                             {
                                 return;
                             }

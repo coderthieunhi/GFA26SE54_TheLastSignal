@@ -415,8 +415,13 @@ namespace TheLastSignal.Entities.Player
                 }
             }
 
-            EnsureSpriteRenderer();
-            TryGetComponent(out cachedBodyRenderer);
+            bool isHeadlessServer = TheLastSignal.Core.Bootstrap.GameBootstrap.CurrentMode == TheLastSignal.Core.Bootstrap.LaunchMode.DedicatedServer
+                || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
+            if (!isHeadlessServer)
+            {
+                EnsureSpriteRenderer();
+                TryGetComponent(out cachedBodyRenderer);
+            }
         }
 
         private SpriteRenderer cachedBodyRenderer;
@@ -487,6 +492,10 @@ namespace TheLastSignal.Entities.Player
 
         private void OnDisable()
         {
+            if (!IsNetworkSessionActive || IsOwner)
+            {
+                GameAudioDirector.StopLocalMovementAudio();
+            }
             TheLastSignal.Core.Backend.StoreManager store = TheLastSignal.Core.Backend.StoreManager.Instance;
             if (store != null)
             {
@@ -562,15 +571,25 @@ namespace TheLastSignal.Entities.Player
         }
 
         public void ServerRestoreReconnectedState(
+            int savedSlotIndex,
             Vector2 savedPos,
             float savedHealth,
             PlayerLifeState savedLifeState,
             float savedBleedout,
             float savedSanity,
+            float savedStamina,
             bool flashlightOn)
         {
             if (!IsServer) return;
 
+            if (savedSlotIndex >= 0 && slotIndex != savedSlotIndex)
+            {
+                BindSlot(savedSlotIndex);
+                if (IsSpawned)
+                {
+                    netSlotIndex.Value = savedSlotIndex;
+                }
+            }
             if (TryGetComponent(out PlayerHealth ph))
             {
                 ph.ServerRestoreSnapshot(savedHealth, savedLifeState, savedBleedout);
@@ -578,6 +597,10 @@ namespace TheLastSignal.Entities.Player
             if (!IsMonster && TryGetComponent(out PlayerSanityState ps))
             {
                 ps.ServerRestoreSanity(savedSanity);
+            }
+            if (!IsMonster && TryGetComponent(out PlayerStamina pst))
+            {
+                pst.ServerRestoreStamina(savedStamina);
             }
             if (TryGetComponent(out PlayerFlashlight fl))
             {
@@ -607,7 +630,14 @@ namespace TheLastSignal.Entities.Player
                 rb.angularVelocity = 0f;
                 rb.position = savedPos;
             }
-            transform.position = new Vector3(savedPos.x, savedPos.y, transform.position.z);
+            if (TryGetComponent(out Unity.Netcode.Components.NetworkTransform netTransform) && IsSpawned)
+            {
+                netTransform.Teleport(new Vector3(savedPos.x, savedPos.y, transform.position.z), transform.rotation, transform.localScale);
+            }
+            else
+            {
+                transform.position = new Vector3(savedPos.x, savedPos.y, transform.position.z);
+            }
             lastRemotePosition = transform.position;
             lockedAnchorPosition = savedPos;
 
@@ -622,7 +652,7 @@ namespace TheLastSignal.Entities.Player
         private void HandleNetSlotIndexChanged(int previousSlot, int newSlot)
         {
             BindSlot(newSlot);
-            if (!IsOwner && !IsServer)
+            if (!IsOwner && !IsServer && previousSlot == -1)
             {
                 Vector2 spawnPos = ResolveNetworkSpawnPosition(slotIndex);
                 transform.position = new Vector3(spawnPos.x, spawnPos.y, transform.position.z);
@@ -668,6 +698,10 @@ namespace TheLastSignal.Entities.Player
 
         public override void OnDestroy()
         {
+            if (!IsNetworkSessionActive || IsOwner)
+            {
+                GameAudioDirector.StopLocalMovementAudio();
+            }
             CancelActiveReviveChannel();
             if (playerHealth != null)
             {
@@ -1096,6 +1130,10 @@ namespace TheLastSignal.Entities.Player
             controlEnabled = enabled;
             if (!enabled)
             {
+                if (!IsNetworkSessionActive || IsOwner)
+                {
+                    GameAudioDirector.StopLocalMovementAudio();
+                }
                 CancelActiveReviveChannel();
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
@@ -1233,7 +1271,8 @@ namespace TheLastSignal.Entities.Player
 
         private void Update()
         {
-            if ((!IsNetworkSessionActive || IsServer) && playerStamina != null && !IsMonster)
+            if ((!IsNetworkSessionActive || IsServer) && playerStamina != null && !IsMonster &&
+                !TheLastSignal.UI.RoomLobbyUI.IsLobbyVisible && !TheLastSignal.UI.PauseMenuUI.IsPaused)
             {
                 var bal = TheLastSignal.Core.Backend.GameBalanceRuntime.Active;
                 float drain = bal != null ? bal.staminaDrainPerSec : 18f;
@@ -1255,6 +1294,7 @@ namespace TheLastSignal.Entities.Player
 
             if (playerHealth != null && playerHealth.IsEscaped)
             {
+                GameAudioDirector.StopLocalMovementAudio();
                 CancelActiveReviveChannel();
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
@@ -1282,6 +1322,7 @@ namespace TheLastSignal.Entities.Player
 
             if (!controlEnabled || (playerHealth != null && playerHealth.IsDead))
             {
+                GameAudioDirector.StopLocalMovementAudio();
                 CancelActiveReviveChannel();
                 isSprintHeld = false;
                 moveInput = Vector2.zero;
@@ -1325,6 +1366,15 @@ namespace TheLastSignal.Entities.Player
             }
             UpdateFootstepAudio(Time.deltaTime, true);
 
+            bool canPlayMovementAudio = !IsMonster &&
+                (playerHealth == null || playerHealth.IsAlive) &&
+                IsMoving &&
+                !UI.RoomLobbyUI.IsLobbyVisible &&
+                !UI.PauseMenuUI.IsPaused &&
+                (GameManager.Instance == null || GameManager.Instance.IsPlaying);
+            GameAudioDirector.SetLocalSprintAudioActive(canPlayMovementAudio && IsSprinting);
+            GameAudioDirector.SetLocalWalkAudioActive(canPlayMovementAudio && !IsSprinting);
+
             if (IsSprinting)
             {
                 sprintNoiseTimer -= Time.deltaTime;
@@ -1336,7 +1386,7 @@ namespace TheLastSignal.Entities.Player
                     TheLastSignal.Systems.NoiseAlertSystem.EmitNoise(
                         noisePos,
                         sprintRadius,
-                        true,
+                        false,
                         new Color(0.55f, 0.85f, 1.0f, 0.40f));
                     if (IsNetworkSessionActive && IsOwner && !IsMonster)
                     {
@@ -1389,6 +1439,13 @@ namespace TheLastSignal.Entities.Player
             }
 
             bool sprinting = IsSprinting;
+            bool usingCustomLoop = isLocalPlayer &&
+                (sprinting ? GameAudioDirector.HasCustomSprintLoop() : GameAudioDirector.HasCustomWalkLoop());
+            if (usingCustomLoop)
+            {
+                footstepTimer = 0.1f;
+                return;
+            }
             footstepTimer -= dt;
             if (footstepTimer <= 0f)
             {
@@ -1948,7 +2005,8 @@ namespace TheLastSignal.Entities.Player
         {
             if (IsMonster) return;
             if (playerHealth != null && !playerHealth.IsAlive) return;
-            if (float.IsNaN(noisePos.x) || float.IsNaN(noisePos.y)) return;
+            if (float.IsNaN(noisePos.x) || float.IsNaN(noisePos.y) || float.IsInfinity(noisePos.x) || float.IsInfinity(noisePos.y)) return;
+            if (((Vector2)transform.position - noisePos).sqrMagnitude > 6.25f) return;
             if (!sprintNoiseRateLimiter.TryConsume(OwnerClientId, Time.unscaledTime)) return;
             GameManager.Instance?.NotifyServerPlayerActivity(OwnerClientId);
             float clampedRadius = Mathf.Clamp(radius, 1f, 14f);

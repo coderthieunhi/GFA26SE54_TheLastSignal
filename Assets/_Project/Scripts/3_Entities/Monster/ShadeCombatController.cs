@@ -74,6 +74,26 @@ namespace TheLastSignal.Entities.Monster
         private static readonly System.Collections.Generic.Dictionary<UnityEngine.Rendering.Universal.Light2D, int> dimmedLightRefCounts =
             new System.Collections.Generic.Dictionary<UnityEngine.Rendering.Universal.Light2D, int>();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticBlackoutState()
+        {
+            dimmedLightOriginalIntensities.Clear();
+            dimmedLightRefCounts.Clear();
+        }
+
+        public static void RestoreAllDimmedLights()
+        {
+            foreach (var kv in dimmedLightOriginalIntensities)
+            {
+                if (kv.Key != null)
+                {
+                    kv.Key.intensity = kv.Value;
+                }
+            }
+            dimmedLightOriginalIntensities.Clear();
+            dimmedLightRefCounts.Clear();
+        }
+
         // Public accessors for HUD
         public float SlashDamage => slashDamage;
         public float SlashCooldown => slashCooldown;
@@ -192,6 +212,10 @@ namespace TheLastSignal.Entities.Monster
             if (playerController != null)
             {
                 playerController.SpeedMultiplier = 1.0f;
+            }
+            if (dimmedLightOriginalIntensities.Count > 0)
+            {
+                RestoreAllDimmedLights();
             }
         }
 
@@ -569,7 +593,7 @@ namespace TheLastSignal.Entities.Monster
             serverNextSlashTime = Mathf.Max(Time.time, serverNextSlashTime) + slashCooldown;
             Vector2 authoritativeOrigin = transform.position;
             if (float.IsNaN(origin.x) || float.IsNaN(origin.y) || float.IsInfinity(origin.x) || float.IsInfinity(origin.y) ||
-                (origin - authoritativeOrigin).sqrMagnitude > 2.25f ||
+                (origin - authoritativeOrigin).sqrMagnitude > 0.3025f ||
                 IsSlashOccluded(authoritativeOrigin, origin))
             {
                 origin = authoritativeOrigin;
