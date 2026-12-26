@@ -6732,11 +6732,11 @@ namespace TheLastSignal.UI
             CreateLabel(missionBox.transform, L("QUY TRÌNH SINH TỒN 3 GIAI ĐOẠN", "3-PHASE SURVIVAL PROTOCOL"), 0f, accentCyan, 14f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 22f);
             CreateLabel(missionBox.transform, L("• Giai đoạn 1 — Khôi phục Tầng Dưới: Tìm và sửa đủ các trạm máy (Node B điều phối tuyến điện & cửa hành lang).", "• Phase 1 — Lower Deck Repairs: Locate and repair required stations (Node B controls power & blast doors)."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
             CreateLabel(missionBox.transform, L("• Giai đoạn 2 — Kích hoạt Lò Phản Ứng: Vào Reactor Core ở tầng sâu nhất để gạt cần khởi động lại lò.", "• Phase 2 — Reactor Activation: Head to the Reactor Core and pull the emergency activation lever."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
-            CreateLabel(missionBox.transform, L("• Giai đoạn 3 — Chạy Thoát Airlock: Quay về Khoang Khí Áp (Airlock) an toàn trước khi đồng hồ đếm ngược về 00:00.", "• Phase 3 — Evacuate to Airlock: Sprint back to Safe Room (Airlock) before meltdown reaches 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(missionBox.transform, L("• Giai đoạn 3 — Chạy Thoát về Phòng An Toàn: Chạy qua Airlock, rẽ cửa Tây về Phòng An Toàn trước khi đồng hồ Meltdown về 00:00.", "• Phase 3 — Evacuate to Safe Room: Sprint through Airlock into Safe Room (West door) before meltdown reaches 00:00."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject sanityBox = CreateSubCard("SanityInfoBox", tab1.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 12, 12), 6f);
             CreateLabel(sanityBox.transform, L("SINH TỒN & LÝ TRÍ (SANITY)", "HEALTH & SANITY"), 0f, new Color(0.98f, 0.78f, 0.28f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
-            CreateLabel(sanityBox.transform, L("• Bóng tối làm Sanity tụt nhanh (+30%); hãy đi cùng đồng đội hoặc đứng dưới vùng sáng / đèn Drone để hồi phục.", "• Darkness drains Sanity rapidly; stay near teammates, station lights, or Drone spotlight to recover."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(sanityBox.transform, L("• Bóng tối làm tụt Sanity liên tục; đèn pin [F] giảm 50% tụt & làm lộ The Shade — đứng dưới Đèn An Toàn / gần đồng đội / đèn Drone UV để hồi phục.", "• Darkness drains Sanity steadily; flashlight [F] halves drain & exposes The Shade — stay under Safe Lights, near allies, or Drone UV to recover."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
             CreateLabel(sanityBox.transform, L("• Bạn chịu được tối đa 5 nhát chém từ The Shade trước khi gục (Downed) — giữ [E] bên đồng đội gục để cứu dậy.", "• Survivors withstand up to 5 Shade slashes before going Downed — hold [E] near downed allies to revive."), 0f, textPrimary, 13.5f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject slideshowBox = CreateSubCard("OnboardingSlideshowBox", tab1.transform, subCardSurface, borderSubtle, new RectOffset(16, 16, 10, 10), 0f);
@@ -6766,7 +6766,7 @@ namespace TheLastSignal.UI
             GameObject tab3 = CreateVerticalBlock("GuideTab3_Roles", guidePanel.transform, 8f);
             GameObject rEng = CreateSubCard("RoleCard_Eng", tab3.transform, subCardSurface, new Color(0.96f, 0.66f, 0.20f, 0.55f), new RectOffset(14, 14, 10, 10), 4f);
             CreateLabel(rEng.transform, L("KỸ SƯ (ENGINEER)", "ENGINEER"), 0f, new Color(0.96f, 0.66f, 0.20f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
-            CreateLabel(rEng.transform, L("Sửa trạm chỉ cần 3 bước (+40% tốc độ), 140 Thể lực và có hào quang trấn an Sanity đồng đội xung quanh.", "Repairs require only 3 steps (+40% speed), 140 Stamina, and radiates a Sanity recovery aura."), 0f, textPrimary, 13f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
+            CreateLabel(rEng.transform, L("Chỉ cần 3 bước thay vì 5 (-40% số bước), 140 Thể lực và có hào quang trấn an Sanity đồng đội xung quanh.", "Repairs take only 3 steps vs 5 (-40% steps), 140 Stamina, and radiates a Sanity recovery aura."), 0f, textPrimary, 13f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 0f);
 
             GameObject rDrone = CreateSubCard("RoleCard_Drone", tab3.transform, subCardSurface, new Color(0.24f, 0.80f, 0.96f, 0.55f), new RectOffset(14, 14, 10, 10), 4f);
             CreateLabel(rDrone.transform, L("ĐIỀU KHIỂN DRONE (DRONE OPERATOR)", "DRONE OPERATOR"), 0f, new Color(0.24f, 0.80f, 0.96f, 1f), 13.5f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, 20f);
@@ -6809,6 +6809,7 @@ namespace TheLastSignal.UI
             resetLabBtn.onClick.AddListener(() =>
             {
                 MinigameTutorialCatalog.ResetAllProgress();
+                ContextualOnboardingHUD.ResetProgress();
                 RefreshGuideMinigameTab();
             });
 
@@ -6906,7 +6907,7 @@ namespace TheLastSignal.UI
         {
             if (guideTabContents.Count == 0) return;
             selectedGuideTabIndex = Mathf.Clamp(index, 0, guideTabContents.Count - 1);
-            Color activeCol = new Color(0.58f, 0.09f, 0.11f, 1f);
+            Color activeCol = SciFiUiTheme.ButtonTeal;
             Color idleCol = new Color(0.06f, 0.08f, 0.13f, 1f);
 
             for (int i = 0; i < guideTabContents.Count; i++)
@@ -6922,7 +6923,7 @@ namespace TheLastSignal.UI
                 bool selected = i == selectedGuideTabIndex;
                 ApplyButtonTint(item.btn, item.bg, selected ? activeCol : idleCol);
                 AddOutline(item.btn.gameObject, selected
-                    ? new Color(0.95f, 0.34f, 0.36f, 0.92f)
+                    ? SciFiUiTheme.BorderCyan
                     : new Color(0.32f, 0.38f, 0.48f, 0.35f), selected ? 1.4f : 1f);
             }
             if (guidePanel != null && guidePanel.activeInHierarchy)

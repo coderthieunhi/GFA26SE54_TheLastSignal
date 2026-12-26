@@ -156,11 +156,18 @@ namespace TheLastSignal.Juice
         /// </summary>
         private static bool IsDynamicOrScriptControlled(Light2D l)
         {
+            string n = l.name;
+            if (n.StartsWith("EmergencyStrobeLight2D_", System.StringComparison.Ordinal) ||
+                n.StartsWith("HorrorStrobe_", System.StringComparison.Ordinal))
+            {
+                return true;
+            }
+
             return l.GetComponentInParent<PlayerController>() != null ||
                    l.GetComponentInParent<DroneController>() != null ||
                    l.GetComponentInParent<DroneDockStation>() != null ||
                    l.GetComponentInParent<DroneStation>() != null ||
-                   l.name == "Light_Console_Radar" ||
+                   n == "Light_Console_Radar" ||
                    l.GetComponentInParent<ShadeVisualView>() != null;
         }
 

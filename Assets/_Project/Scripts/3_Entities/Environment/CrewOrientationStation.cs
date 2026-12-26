@@ -186,13 +186,13 @@ namespace TheLastSignal.Entities.Environment
 
         private void OnTutorialClosed()
         {
-            isCompleted = true;
+            isCompleted = isCompleted || (tutorialUI != null && tutorialUI.IsOrientationFullyCompleted);
             isBusy = false;
             interactingPlayer = null;
 
-            // Transition to visual state C (Completed / Review Available)
-            SetVisualState(StationState.Completed);
-            Debug.Log("[CrewOrientationStation] Crew Orientation session completed.");
+            // Only mark Completed if the player actually finished all 5 orientation chapters
+            SetVisualState(isCompleted ? StationState.Completed : StationState.Idle);
+            Debug.Log($"[CrewOrientationStation] Crew Orientation modal closed (completed={isCompleted}).");
         }
 
         public void ResetStation()

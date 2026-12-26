@@ -71,8 +71,6 @@ namespace TheLastSignal.UI.Tasks
         private TextMeshProUGUI briefingDontShowLabelText;
         private Button briefingCancelBtn;
         private TextMeshProUGUI briefingCancelText;
-        private Button briefingDisableAllBtn;
-        private TextMeshProUGUI briefingDisableAllText;
         private Button briefingStartBtn;
         private TextMeshProUGUI briefingStartText;
 
@@ -455,14 +453,6 @@ namespace TheLastSignal.UI.Tasks
             proceed?.Invoke();
         }
 
-        private void DisableAllPreMinigameBriefingsAndStart()
-        {
-            MinigameTutorialCatalog.SetInMatchPopupsDisabled(true);
-            dontShowAgainChecked = true;
-            OnProgressChanged?.Invoke();
-            ConfirmPreMinigameBriefing();
-        }
-
         private void CancelPreMinigameBriefing()
         {
             if (mode != SessionMode.PreMinigameBriefing) return;
@@ -609,7 +599,6 @@ namespace TheLastSignal.UI.Tasks
                     "Don't show again for this minigame");
             }
             if (briefingCancelText != null) briefingCancelText.text = GameLocalization.Text("HỦY [ESC]", "CANCEL [ESC]");
-            if (briefingDisableAllText != null) briefingDisableAllText.text = GameLocalization.Text("TẮT GỢI Ý", "DISABLE ALL");
             if (briefingStartText != null) briefingStartText.text = GameLocalization.Text("BẮT ĐẦU [SPACE]", "START [SPACE]");
 
             RefreshDontShowToggleVisual();
@@ -774,15 +763,11 @@ namespace TheLastSignal.UI.Tasks
             bHlg.childControlHeight = true;
 
             briefingCancelBtn = CreateButton(btnRow.transform, "CancelBtn", SciFiUiTheme.ButtonCrimson, 13f, out _, out briefingCancelText);
-            briefingCancelBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.8f;
+            briefingCancelBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.85f;
             briefingCancelBtn.onClick.AddListener(CancelPreMinigameBriefing);
 
-            briefingDisableAllBtn = CreateButton(btnRow.transform, "DisableAllBtn", SciFiUiTheme.ButtonNeutral, 12.5f, out _, out briefingDisableAllText);
-            briefingDisableAllBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.9f;
-            briefingDisableAllBtn.onClick.AddListener(DisableAllPreMinigameBriefingsAndStart);
-
             briefingStartBtn = CreateButton(btnRow.transform, "StartBtn", SciFiUiTheme.ButtonTeal, 14f, out _, out briefingStartText);
-            briefingStartBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1.4f;
+            briefingStartBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1.45f;
             briefingStartBtn.onClick.AddListener(ConfirmPreMinigameBriefing);
         }
 

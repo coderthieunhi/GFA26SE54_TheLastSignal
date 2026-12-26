@@ -67,6 +67,28 @@ namespace TheLastSignal.Entities.Monster
         private Color skinBaseTint = Color.white;
         private Color skinEyeColor = new Color(0.20f, 0.88f, 0.95f, 1.0f);
 
+        // Predator eye glint in pitch darkness & oily claw/void footprints
+        private struct TrailDecalEntry
+        {
+            public GameObject Go;
+            public SpriteRenderer Renderer;
+            public float SpawnTime;
+            public float InitialAlpha;
+            public float Lifetime;
+        }
+
+        private const int MaxTrailDecals = 14;
+        private const float TrailLifetimeSeconds = 4.2f;
+        private readonly List<TrailDecalEntry> activeTrailDecals = new List<TrailDecalEntry>(MaxTrailDecals);
+        private float nextEyeGlintTime = 4.2f;
+        private float eyeGlintEndTime = -1f;
+        private float eyeGlintDuration = 0.26f;
+        private float nextTrailSpawnTime;
+        private float nextVoidWispTime;
+        private bool trailLeftFoot;
+        private static Sprite cachedTrailPrintSprite;
+        private static Texture2D cachedTrailPrintTex;
+
         public void SetSkinCode(string skinCode)
         {
             if (string.Equals(skinCode, "SKIN_SHADE_VOID_WRAITH", System.StringComparison.OrdinalIgnoreCase))
@@ -129,6 +151,7 @@ namespace TheLastSignal.Entities.Monster
             {
                 stunState.OnStunApplied -= HandleEmpStunApplied;
             }
+            ClearTrailDecals();
         }
 
         private void HandleEmpStunApplied(float durationSeconds)
@@ -524,6 +547,8 @@ namespace TheLastSignal.Entities.Monster
                     predatorEyeLight.intensity = dirFactor * pulse * activeEyeIntensityScale * stunDim;
                 }
             }
+
+            UpdateTrailDecals();
         }
 
         private void LateUpdate()
@@ -634,13 +659,199 @@ namespace TheLastSignal.Entities.Monster
                 Color c = activeBodyColor * skinBaseTint;
                 c.a = Mathf.Min(activeBodyColor.a, currentStealthAlpha);
                 bodyRenderer.color = c;
+
+                float glintBoost = 0f;
+                if (inStealthDarkness && !isStunnedVisual && isShadeActive)
+                {
+                    float now = Time.time;
+                    if (eyeGlintEndTime < 0f && now >= nextEyeGlintTime)
+                    {
+                        eyeGlintDuration = 0.26f;
+                        eyeGlintEndTime = now + eyeGlintDuration;
+                        nextEyeGlintTime = now + UnityEngine.Random.Range(3.5f, 6.5f);
+                    }
+
+                    if (now <= eyeGlintEndTime)
+                    {
+                        float p = 1f - Mathf.Clamp01((eyeGlintEndTime - now) / eyeGlintDuration);
+                        glintBoost = Mathf.Sin(p * Mathf.PI);
+                    }
+                    else
+                    {
+                        eyeGlintEndTime = -1f;
+                    }
+                }
+                else
+                {
+                    eyeGlintEndTime = -1f;
+                }
+
                 if (predatorEyeLight != null)
                 {
+                    float baseDark = isMovingNow ? 0.36f : 0.24f;
                     predatorEyeLight.intensity = inStealthDarkness
-                        ? (isMovingNow ? 0.36f : 0.24f)
+                        ? Mathf.Lerp(baseDark, 1.15f, glintBoost)
                         : (0.80f * activeEyeIntensityScale);
                 }
+                if (eyesRenderer != null)
+                {
+                    Color ec = eyesRenderer.color;
+                    ec.a = inStealthDarkness ? Mathf.Lerp(0.55f, 1.0f, glintBoost) : 1.0f;
+                    eyesRenderer.color = ec;
+                    eyesRenderer.transform.localScale = Vector3.one * Mathf.Lerp(1.0f, 1.32f, glintBoost);
+                }
             }
+
+            // Oily claw-prints & subtle void wisps trailing The Shade while prowling
+            if (isShadeActive && isMovingNow && !isStunnedVisual && !isDashingVisual)
+            {
+                float now = Time.time;
+                if (now >= nextTrailSpawnTime)
+                {
+                    nextTrailSpawnTime = now + (inStealthDarkness ? 1.05f : 0.65f);
+                    SpawnTrailDecal(currentFacing, inStealthDarkness);
+                }
+
+                if (!inStealthDarkness && now >= nextVoidWispTime)
+                {
+                    nextVoidWispTime = now + UnityEngine.Random.Range(0.28f, 0.46f);
+                    SpawnDarkTrailWisp();
+                }
+            }
+        }
+
+        private void SpawnTrailDecal(Vector2 facing, bool inStealth)
+        {
+            if (activeTrailDecals.Count >= MaxTrailDecals)
+            {
+                TrailDecalEntry oldest = activeTrailDecals[0];
+                activeTrailDecals.RemoveAt(0);
+                if (oldest.Go != null) Destroy(oldest.Go);
+            }
+
+            Vector2 dir = facing.sqrMagnitude > 0.001f ? facing.normalized : Vector2.down;
+            Vector2 right = new Vector2(-dir.y, dir.x);
+            trailLeftFoot = !trailLeftFoot;
+            Vector2 footOffset = right * (trailLeftFoot ? -0.14f : 0.14f) + new Vector2(0f, -0.24f);
+
+            GameObject go = new GameObject("FX_Shade_TrailPrint");
+            go.transform.position = (Vector2)transform.position + footOffset;
+            float angle = (Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg) - 90f;
+            go.transform.rotation = Quaternion.Euler(0f, 0f, angle + UnityEngine.Random.Range(-10f, 10f));
+            go.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.26f, 0.34f);
+
+            SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = GetTrailPrintSprite();
+            sr.sortingLayerName = "Floor";
+            sr.sortingOrder = 13;
+            float initAlpha = inStealth ? 0.16f : 0.38f;
+            sr.color = new Color(0.05f, 0.02f, 0.06f, initAlpha);
+
+            activeTrailDecals.Add(new TrailDecalEntry
+            {
+                Go = go,
+                Renderer = sr,
+                SpawnTime = Time.time,
+                InitialAlpha = initAlpha,
+                Lifetime = TrailLifetimeSeconds
+            });
+        }
+
+        private void UpdateTrailDecals()
+        {
+            if (activeTrailDecals.Count == 0) return;
+            float now = Time.time;
+            for (int i = activeTrailDecals.Count - 1; i >= 0; i--)
+            {
+                TrailDecalEntry entry = activeTrailDecals[i];
+                if (entry.Go == null || entry.Renderer == null)
+                {
+                    activeTrailDecals.RemoveAt(i);
+                    continue;
+                }
+
+                float age = now - entry.SpawnTime;
+                if (age >= entry.Lifetime)
+                {
+                    Destroy(entry.Go);
+                    activeTrailDecals.RemoveAt(i);
+                    continue;
+                }
+
+                float fade = 1f - Mathf.Clamp01(age / entry.Lifetime);
+                Color c = entry.Renderer.color;
+                c.a = entry.InitialAlpha * fade * fade;
+                entry.Renderer.color = c;
+            }
+        }
+
+        private void ClearTrailDecals()
+        {
+            for (int i = 0; i < activeTrailDecals.Count; i++)
+            {
+                if (activeTrailDecals[i].Go != null)
+                {
+                    Destroy(activeTrailDecals[i].Go);
+                }
+            }
+            activeTrailDecals.Clear();
+        }
+
+        private void SpawnDarkTrailWisp()
+        {
+            GameObject wispGo = new GameObject("FX_Shade_VoidWisp");
+            Vector2 jitter = UnityEngine.Random.insideUnitCircle * 0.24f;
+            wispGo.transform.position = (Vector2)transform.position + new Vector2(jitter.x, jitter.y - 0.18f);
+            wispGo.transform.localScale = Vector3.one * UnityEngine.Random.Range(0.24f, 0.42f);
+
+            SpriteRenderer sr = wispGo.AddComponent<SpriteRenderer>();
+            sr.sprite = cachedShadowWispFx != null ? cachedShadowWispFx : (cachedBurstFx != null ? cachedBurstFx : GetTrailPrintSprite());
+            sr.sortingLayerName = GetBodySortingLayer();
+            sr.sortingOrder = Mathf.Max(0, GetBodySortingOrder() - 1);
+            sr.color = new Color(0.08f, 0.04f, 0.12f, 0.42f);
+
+            StartCoroutine(FadeLightBurnWispCoroutine(wispGo, sr));
+        }
+
+        private static float SmoothStep01(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static Sprite GetTrailPrintSprite()
+        {
+            if (cachedTrailPrintSprite != null) return cachedTrailPrintSprite;
+
+            const int size = 32;
+            cachedTrailPrintTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+
+            Color[] px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y + 0.5f) / size * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x + 0.5f) / size * 2f - 1f;
+                    // Oily palm + 3 sharp forward claw marks
+                    float palm = SmoothStep01(0.55f, 0.12f, Vector2.Distance(new Vector2(nx, ny), new Vector2(0f, -0.35f)));
+                    float c1 = SmoothStep01(0.18f, 0.04f, Vector2.Distance(new Vector2(nx * 1.6f, ny * 0.85f), new Vector2(-0.55f, 0.30f)));
+                    float c2 = SmoothStep01(0.18f, 0.04f, Vector2.Distance(new Vector2(nx * 1.6f, ny * 0.78f), new Vector2(0.0f, 0.48f)));
+                    float c3 = SmoothStep01(0.18f, 0.04f, Vector2.Distance(new Vector2(nx * 1.6f, ny * 0.85f), new Vector2(0.55f, 0.30f)));
+                    float a = Mathf.Clamp01(Mathf.Max(palm * 0.82f, Mathf.Max(c1, Mathf.Max(c2, c3))));
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            cachedTrailPrintTex.SetPixels(px);
+            cachedTrailPrintTex.Apply(false, true);
+            cachedTrailPrintSprite = Sprite.Create(cachedTrailPrintTex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+            cachedTrailPrintSprite.hideFlags = HideFlags.HideAndDontSave;
+            return cachedTrailPrintSprite;
         }
 
         /// <summary>

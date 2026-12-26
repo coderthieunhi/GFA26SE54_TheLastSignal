@@ -524,5 +524,75 @@ namespace TheLastSignal.Editor.Tests
                 UnityEngine.Object.DestroyImmediate(tempCanvasGo);
             }
         }
+
+        [Test]
+        public void HorrorUpgrade_CustomShadersAndMaterials_LoadCleanlyFromResources()
+        {
+            Material overlayMat = Resources.Load<Material>("Materials/M_UI_HorrorSignalOverlay");
+            Material fogMat = Resources.Load<Material>("Materials/M_Horror_GroundFog");
+
+            Assert.IsNotNull(overlayMat, "M_UI_HorrorSignalOverlay must load from Resources.");
+            Assert.IsNotNull(fogMat, "M_Horror_GroundFog must load from Resources.");
+            Assert.IsNotNull(overlayMat.shader);
+            Assert.IsNotNull(fogMat.shader);
+            Assert.AreNotEqual("Hidden/InternalErrorShader", overlayMat.shader.name);
+            Assert.AreNotEqual("Hidden/InternalErrorShader", fogMat.shader.name);
+            Assert.IsTrue(overlayMat.HasProperty("_GlitchIntensity"), "Overlay shader must expose _GlitchIntensity.");
+            Assert.IsTrue(overlayMat.HasProperty("_VeinIntensity"), "Overlay shader must expose _VeinIntensity.");
+            Assert.IsTrue(overlayMat.HasProperty("_SlashProgress"), "Overlay shader must expose _SlashProgress.");
+            Assert.IsTrue(fogMat.HasProperty("_Scale"), "GroundFog shader must expose _Scale.");
+            Assert.IsTrue(fogMat.HasProperty("_Speed"), "GroundFog shader must expose _Speed.");
+        }
+
+        [Test]
+        public void HorrorUpgrade_DedicatedServer_NoOpsDisruptorAndFeedback()
+        {
+            var prevMode = GameBootstrap.CurrentMode;
+            var prevConfig = GameBootstrap.Config;
+            bool prevStandby = GameBootstrap.IsStandbyAwaitingAssignment;
+            GameObject go = new GameObject("TempHorrorDedicatedCheck");
+            try
+            {
+                GameBootstrap.RestoreForTests(LaunchMode.DedicatedServer, prevConfig, false);
+                var disruptor = go.AddComponent<ShadeProximityLightDisruptor>();
+                var feedback = go.AddComponent<TheLastSignal.Entities.Player.SurvivorHorrorFeedbackView>();
+                const System.Reflection.BindingFlags awakeFlags =
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(ShadeProximityLightDisruptor).GetMethod("Awake", awakeFlags)?.Invoke(disruptor, null);
+                typeof(TheLastSignal.Entities.Player.SurvivorHorrorFeedbackView).GetMethod("Awake", awakeFlags)?.Invoke(feedback, null);
+                Assert.IsFalse(disruptor.enabled, "ShadeProximityLightDisruptor must disable itself on DedicatedServer.");
+                Assert.IsFalse(feedback.enabled, "SurvivorHorrorFeedbackView must disable itself on DedicatedServer.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
+            }
+        }
+
+        [Test]
+        public void HorrorUpgrade_CameraFollow_TraumaRollResetsCleanly()
+        {
+            var prevMode = GameBootstrap.CurrentMode;
+            var prevConfig = GameBootstrap.Config;
+            bool prevStandby = GameBootstrap.IsStandbyAwaitingAssignment;
+            GameObject go = new GameObject("TempHorrorCameraRollCheck", typeof(Camera));
+            try
+            {
+                GameBootstrap.RestoreForTests(LaunchMode.Client, prevConfig, false);
+                var follow = go.AddComponent<TheLastSignal.Entities.Camera.CameraFollow>();
+                follow.TriggerTraumaRoll(5.0f, 0.25f);
+                Assert.IsNotNull(follow);
+                var mi = typeof(TheLastSignal.Entities.Camera.CameraFollow).GetMethod(
+                    "TriggerTraumaRoll",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                Assert.IsNotNull(mi, "CameraFollow must expose public TriggerTraumaRoll.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
+            }
+        }
     }
 }

@@ -56,6 +56,7 @@ namespace TheLastSignal.Juice
         private static Texture2D sharedSoftRadialTex;
         private static Texture2D sharedSoftOvalTex;
         private static Texture2D sharedScuffTex;
+        private static Texture2D sharedHorrorDecalAtlas;
         private static Sprite sharedOvalSprite;
 
         private Transform cameraDustTransform;
@@ -147,10 +148,16 @@ namespace TheLastSignal.Juice
             BuildWallFloorAoMesh(root, unlitBaseMat, existingWallShadows);
             BuildPropContactShadowsMesh(root, unlitBaseMat, existingPropShadows);
             BuildFloorWearDecalsMesh(root, unlitBaseMat);
+            BuildHorrorStorytellingDecalsMesh(root, unlitBaseMat);
+            SpawnHorrorGroundFog(root);
             EnsureNodeBHubGuideLight(root);
             SpawnPropBounceLights(root);
             SpawnAllSectorAmbientParticles(root, unlitBaseMat);
             FacilityPropAnimator.AttachToRoot(sceneRoot, unlitBaseMat);
+            if (sceneRoot.GetComponent<ShadeProximityLightDisruptor>() == null)
+            {
+                sceneRoot.AddComponent<ShadeProximityLightDisruptor>();
+            }
             SyncCharacterShadows();
 
             SceneLight2DCuller.RefreshIfActive();
@@ -533,6 +540,232 @@ namespace TheLastSignal.Juice
             CreateMeshRendererObject("Facility_FloorWearDecals", root, verts, uvs, colors, tris, wearMat, "Floor", 1);
         }
 
+        private static void BuildHorrorStorytellingDecalsMesh(Transform root, Material unlitBaseMat)
+        {
+            Tilemap floorTm = null;
+            Tilemap wallTm = null;
+            Tilemap[] tilemaps = FindObjectsByType<Tilemap>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < tilemaps.Length; i++)
+            {
+                if (tilemaps[i] == null) continue;
+                if (tilemaps[i].gameObject.name == "Floor_Tilemap") floorTm = tilemaps[i];
+                else if (tilemaps[i].gameObject.name == "Wall_Tilemap") wallTm = tilemaps[i];
+            }
+            if (floorTm == null) return;
+
+            // (pos, quadrant 0=blood splatter, 1=drag smear, 2=3-claw gouge, 3=bio-ichor, size, rotDeg)
+            var placements = new (Vector2 pos, int quad, float size, float rotDeg)[]
+            {
+                // MedBay autopsy & corridor doorway
+                (new Vector2(-14.3f, 27.6f), 0, 1.15f, 18f),
+                (new Vector2(-13.8f, 26.8f), 1, 1.45f, -32f),
+                (new Vector2(-12.2f, 27.9f), 2, 0.92f, 82f),
+                // VentShaft entry (ambush claw marks & blood smear)
+                (new Vector2(13.8f, -10.8f), 2, 1.05f, 14f),
+                (new Vector2(15.2f, -6.4f), 0, 1.00f, 140f),
+                (new Vector2(15.8f, -4.6f), 1, 1.35f, 75f),
+                // Xeno-Bio Archive pods & containment breach
+                (new Vector2(-14.9f, -47.2f), 3, 1.35f, 24f),
+                (new Vector2(-10.8f, -47.4f), 3, 1.25f, -55f),
+                (new Vector2(-12.8f, -45.6f), 2, 0.95f, 110f),
+                // Cargo Hold crates & loading rail
+                (new Vector2(-5.2f, -17.6f), 1, 1.55f, 12f),
+                (new Vector2(-1.4f, -15.4f), 0, 1.10f, 65f),
+                (new Vector2(1.8f, -18.2f), 2, 0.95f, -18f),
+                // West & East spines (ominous trail signs)
+                (new Vector2(-23.2f, 15.2f), 1, 1.40f, 88f),
+                (new Vector2(-23.2f, 9.4f), 2, 0.88f, 4f),
+                (new Vector2(15.4f, 12.6f), 0, 0.98f, -40f),
+                (new Vector2(15.4f, 9.2f), 2, 0.90f, 165f),
+                // Airlock decon & South spine threshold
+                (new Vector2(-0.8f, 11.8f), 1, 1.30f, 35f),
+                (new Vector2(0.0f, -29.8f), 3, 1.15f, -10f)
+            };
+
+            var verts = new List<Vector3>(placements.Length * 4);
+            var uvs = new List<Vector2>(placements.Length * 4);
+            var colors = new List<Color>(placements.Length * 4);
+            var tris = new List<int>(placements.Length * 6);
+
+            for (int i = 0; i < placements.Length; i++)
+            {
+                var p = placements[i];
+                Vector3Int cell = floorTm.WorldToCell(p.pos);
+                if (!floorTm.HasTile(cell)) continue;
+                if (wallTm != null && wallTm.HasTile(cell)) continue;
+
+                float rad = p.rotDeg * Mathf.Deg2Rad;
+                float c = Mathf.Cos(rad);
+                float s = Mathf.Sin(rad);
+                float h = p.size * 0.5f;
+
+                Vector2 tl = p.pos + new Vector2(-h * c - h * s, -h * s + h * c);
+                Vector2 tr = p.pos + new Vector2(h * c - h * s, h * s + h * c);
+                Vector2 br = p.pos + new Vector2(h * c + h * s, h * s - h * c);
+                Vector2 bl = p.pos + new Vector2(-h * c + h * s, -h * s - h * c);
+
+                float uMin = (p.quad % 2) * 0.5f;
+                float vMin = (p.quad / 2) * 0.5f;
+                float uMax = uMin + 0.5f;
+                float vMax = vMin + 0.5f;
+
+                Color tint = p.quad == 3
+                    ? new Color(0.18f, 0.52f, 0.34f, 0.42f)
+                    : (p.quad == 2 ? new Color(0.45f, 0.48f, 0.52f, 0.46f) : new Color(0.32f, 0.03f, 0.04f, 0.50f));
+
+                int idx = verts.Count;
+                verts.Add(new Vector3(tl.x, tl.y, 0f));
+                verts.Add(new Vector3(tr.x, tr.y, 0f));
+                verts.Add(new Vector3(br.x, br.y, 0f));
+                verts.Add(new Vector3(bl.x, bl.y, 0f));
+
+                uvs.Add(new Vector2(uMin, vMax));
+                uvs.Add(new Vector2(uMax, vMax));
+                uvs.Add(new Vector2(uMax, vMin));
+                uvs.Add(new Vector2(uMin, vMin));
+
+                colors.Add(tint);
+                colors.Add(tint);
+                colors.Add(tint);
+                colors.Add(tint);
+
+                tris.Add(idx);
+                tris.Add(idx + 1);
+                tris.Add(idx + 2);
+                tris.Add(idx);
+                tris.Add(idx + 2);
+                tris.Add(idx + 3);
+            }
+
+            if (verts.Count == 0) return;
+
+            Material decalMat = new Material(unlitBaseMat)
+            {
+                mainTexture = GetHorrorDecalAtlas(),
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            CreateMeshRendererObject("Facility_HorrorStoryDecals", root, verts, uvs, colors, tris, decalMat, "Floor", 2);
+        }
+
+        private static float SmoothStep01(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static Texture2D GetHorrorDecalAtlas()
+        {
+            if (sharedHorrorDecalAtlas != null) return sharedHorrorDecalAtlas;
+
+            const int size = 128;
+            const int half = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+
+            Color[] px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                int qy = y / half;
+                float ly = ((y % half) + 0.5f) / half * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    int qx = x / half;
+                    float lx = ((x % half) + 0.5f) / half * 2f - 1f;
+                    int quad = qy * 2 + qx;
+                    float a = 0f;
+
+                    if (quad == 0)
+                    {
+                        // Dried arterial splatter
+                        float d = Mathf.Sqrt(lx * lx + ly * ly);
+                        float n = Mathf.PerlinNoise(lx * 3.8f + 4.1f, ly * 3.8f + 2.7f);
+                        float pool = SmoothStep01(0.75f, 0.25f, d + (n - 0.5f) * 0.45f);
+                        float drop1 = SmoothStep01(0.18f, 0.05f, Vector2.Distance(new Vector2(lx, ly), new Vector2(0.55f, 0.42f)));
+                        float drop2 = SmoothStep01(0.15f, 0.04f, Vector2.Distance(new Vector2(lx, ly), new Vector2(-0.52f, -0.38f)));
+                        a = Mathf.Clamp01(Mathf.Max(pool, Mathf.Max(drop1, drop2)));
+                    }
+                    else if (quad == 1)
+                    {
+                        // Drag smear streaks
+                        float env = SmoothStep01(0.95f, 0.15f, Mathf.Abs(lx)) * SmoothStep01(0.70f, 0.08f, Mathf.Abs(ly));
+                        float streak = Mathf.Abs(Mathf.Sin(ly * 14f + Mathf.PerlinNoise(lx * 3f + 9f, ly * 2f) * 2.2f));
+                        float n = Mathf.PerlinNoise(lx * 2.8f + 1.1f, ly * 5.2f + 6.4f);
+                        a = Mathf.Clamp01(env * (0.35f + 0.65f * streak) * n * 1.45f);
+                    }
+                    else if (quad == 2)
+                    {
+                        // 3-claw metallic gouge marks
+                        float lenFade = SmoothStep01(0.90f, 0.35f, Mathf.Abs(ly));
+                        float warp = (Mathf.PerlinNoise(ly * 5f + 2f, lx * 2f) - 0.5f) * 0.08f;
+                        float g1 = SmoothStep01(0.065f, 0.015f, Mathf.Abs(lx + 0.28f + warp));
+                        float g2 = SmoothStep01(0.070f, 0.016f, Mathf.Abs(lx + warp * 0.6f));
+                        float g3 = SmoothStep01(0.065f, 0.015f, Mathf.Abs(lx - 0.28f + warp));
+                        a = Mathf.Clamp01(Mathf.Max(g1, Mathf.Max(g2, g3)) * lenFade);
+                    }
+                    else
+                    {
+                        // Bio-ichor stain
+                        float d = Mathf.Sqrt(lx * lx * 0.9f + ly * ly * 1.15f);
+                        float n1 = Mathf.PerlinNoise(lx * 3.1f + 11.2f, ly * 3.1f + 5.8f);
+                        float n2 = Mathf.PerlinNoise(lx * 7.5f + 3.4f, ly * 7.5f + 8.1f);
+                        a = SmoothStep01(0.82f, 0.20f, d + (n1 - 0.5f) * 0.55f) * (0.55f + 0.45f * n2);
+                    }
+
+                    // Guarantee zero alpha at quadrant borders to eliminate hard square edges
+                    a *= SmoothStep01(0.98f, 0.72f, Mathf.Max(Mathf.Abs(lx), Mathf.Abs(ly)));
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply(false, true);
+            sharedHorrorDecalAtlas = tex;
+            return tex;
+        }
+
+        private static void SpawnHorrorGroundFog(Transform root)
+        {
+            Material fogMat = Resources.Load<Material>("Materials/M_Horror_GroundFog");
+            if (fogMat == null || fogMat.shader == null || fogMat.shader.name == "Hidden/InternalErrorShader")
+            {
+                return;
+            }
+
+            GameObject fogRoot = new GameObject("Facility_HorrorGroundFog");
+            fogRoot.transform.SetParent(root, false);
+
+            var zones = new (string name, Vector2 pos, Vector2 size, Color color)[]
+            {
+                ("GroundFog_XenoLab", new Vector2(-13.0f, -46.5f), new Vector2(12.0f, 9.0f), new Color(0.22f, 0.86f, 0.68f, 0.16f)),
+                ("GroundFog_MedBay", new Vector2(-15.5f, 27.8f), new Vector2(11.0f, 8.0f), new Color(0.46f, 0.78f, 0.88f, 0.12f)),
+                ("GroundFog_Airlock", new Vector2(-0.5f, 13.0f), new Vector2(9.0f, 7.0f), new Color(0.54f, 0.78f, 0.96f, 0.14f)),
+                ("GroundFog_CargoHold", new Vector2(-2.5f, -15.5f), new Vector2(13.0f, 9.0f), new Color(0.48f, 0.56f, 0.66f, 0.11f)),
+                ("GroundFog_NodeBSouth", new Vector2(-0.2f, -3.5f), new Vector2(10.0f, 8.0f), new Color(0.36f, 0.48f, 0.62f, 0.10f))
+            };
+
+            for (int i = 0; i < zones.Length; i++)
+            {
+                var z = zones[i];
+                var verts = new List<Vector3>(4);
+                var uvs = new List<Vector2>(4);
+                var colors = new List<Color>(4);
+                var tris = new List<int>(6);
+                float hw = z.size.x * 0.5f;
+                float hh = z.size.y * 0.5f;
+                AddAoQuad(verts, uvs, colors, tris,
+                    new Vector2(z.pos.x - hw, z.pos.y + hh),
+                    new Vector2(z.pos.x + hw, z.pos.y + hh),
+                    new Vector2(z.pos.x + hw, z.pos.y - hh),
+                    new Vector2(z.pos.x - hw, z.pos.y - hh),
+                    z.color, z.color, z.color, z.color);
+                CreateMeshRendererObject(z.name, fogRoot.transform, verts, uvs, colors, tris, fogMat, "Floor", 13);
+            }
+        }
+
         private static void EnsureNodeBHubGuideLight(Transform root)
         {
             if (GameObject.Find("Facility_NodeB_HubGuideLight") != null) return;
@@ -806,6 +1039,40 @@ namespace TheLastSignal.Juice
                 velMin: new Vector2(-0.6f, -0.35f), velMax: new Vector2(0.6f, 0.75f),
                 colMin: new Color(0.28f, 0.90f, 1.0f, 0.55f), colMax: new Color(0.90f, 0.98f, 1.0f, 0.90f),
                 sortingLayer: "Characters", sortingOrder: 22);
+
+            // 8. Reactor Core: 4 subtle corner coolant pod vapor emitters
+            var reactorPods = new (string name, Vector3 pos)[]
+            {
+                ("VFX_ReactorCore_CornerVapor_NW", new Vector3(7.8f, -59.2f, 0f)),
+                ("VFX_ReactorCore_CornerVapor_NE", new Vector3(18.2f, -59.2f, 0f)),
+                ("VFX_ReactorCore_CornerVapor_SW", new Vector3(7.8f, -67.2f, 0f)),
+                ("VFX_ReactorCore_CornerVapor_SE", new Vector3(18.2f, -67.2f, 0f))
+            };
+            for (int i = 0; i < reactorPods.Length; i++)
+            {
+                CreateAmbientEmitter(reactorPods[i].name, parent, reactorPods[i].pos, mistMat,
+                    boxSize: new Vector3(1.1f, 0.6f, 0f), maxParticles: 10, rateOverTime: 2.0f,
+                    lifeMin: 2.2f, lifeMax: 3.6f, sizeMin: 0.34f, sizeMax: 0.64f,
+                    velMin: new Vector2(-0.08f, 0.14f), velMax: new Vector2(0.08f, 0.30f),
+                    colMin: new Color(0.54f, 0.86f, 1.0f, 0.04f), colMax: new Color(0.76f, 0.94f, 1.0f, 0.09f),
+                    sortingLayer: "Characters", sortingOrder: 18);
+            }
+
+            // 9. Airlock: Rising decon grate steam bursts
+            CreateAmbientEmitter("VFX_Airlock_DeconSteamBurst", parent, new Vector3(0.0f, 10.65f, 0f), mistMat,
+                boxSize: new Vector3(3.8f, 0.45f, 0f), maxParticles: 14, rateOverTime: 2.8f,
+                lifeMin: 1.8f, lifeMax: 3.0f, sizeMin: 0.28f, sizeMax: 0.56f,
+                velMin: new Vector2(-0.06f, 0.18f), velMax: new Vector2(0.06f, 0.38f),
+                colMin: new Color(0.62f, 0.88f, 0.98f, 0.045f), colMax: new Color(0.82f, 0.95f, 1.0f, 0.095f),
+                sortingLayer: "Characters", sortingOrder: 18);
+
+            // 10. Node C: Broken catwalk rail intermittent electrical sparks
+            CreateAmbientEmitter("VFX_NodeC_BrokenRailSparks", parent, new Vector3(-1.0f, -40.0f, 0f), particleMat,
+                boxSize: new Vector3(0.35f, 0.40f, 0f), maxParticles: 16, rateOverTime: 3.6f,
+                lifeMin: 0.22f, lifeMax: 0.48f, sizeMin: 0.028f, sizeMax: 0.060f,
+                velMin: new Vector2(-0.75f, -0.55f), velMax: new Vector2(0.75f, 0.85f),
+                colMin: new Color(1.0f, 0.66f, 0.22f, 0.68f), colMax: new Color(1.0f, 0.94f, 0.56f, 0.96f),
+                sortingLayer: "Characters", sortingOrder: 22);
         }
 
         private static ParticleSystem CreateAmbientEmitter(
@@ -881,9 +1148,14 @@ namespace TheLastSignal.Juice
             PlayerController[] players = FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude);
             for (int i = 0; i < players.Length; i++)
             {
-                if (players[i] != null && players[i].GetComponent<CharacterContactShadow>() == null)
+                if (players[i] == null) continue;
+                if (players[i].GetComponent<CharacterContactShadow>() == null)
                 {
                     players[i].gameObject.AddComponent<CharacterContactShadow>();
+                }
+                if (players[i].GetComponent<SurvivorHorrorFeedbackView>() == null)
+                {
+                    players[i].gameObject.AddComponent<SurvivorHorrorFeedbackView>();
                 }
             }
 

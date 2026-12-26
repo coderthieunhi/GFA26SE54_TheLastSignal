@@ -368,9 +368,9 @@ namespace TheLastSignal.UI
                 "- <b>[Enter]</b>: Nhắn đội  •  <b>[V]</b>: Bộ đàm  •  <b>[ESC / E]</b>: Đóng bảng này\n\n" +
                 "<b>QUY TẮC SỐNG CÒN TRONG BÓNG TỐI:</b>\n" +
                 "- <color=#F87171><b>THE SHADE:</b></color> Săn mồi trong bóng tối. Tuyệt đối không đối đầu đơn độc nơi tối tăm!\n" +
-                "- <b>ÁNH SÁNG LÀ LÁ CHẮN:</b> Đèn An Toàn làm lộ diện & làm chậm The Shade. Đèn pin giúp giảm 50% tụt Lý Trí nhưng có thể làm lộ vị trí.\n" +
+                "- <b>ÁNH SÁNG LÀ LÁ CHẮN:</b> Đèn An Toàn làm lộ diện & làm chậm The Shade. Đèn pin [F] giúp giảm 50% tụt Lý Trí và làm lộ diện/làm chậm The Shade, nhưng có thể làm lộ vị trí.\n" +
                 "- <b>LỘ TRÌNH TRẠM:</b>\n" +
-                "  <color=#67E8F9>Phòng An Toàn -> Node A -> Khoang Khí Áp -> Kho Hàng -> Node B -> Trạm Phụ -> Lò Phản Ứng -> Rút về Phòng An Toàn</color>",
+                "  <color=#67E8F9>Phòng An Toàn -> Airlock -> Node B -> Kho Hàng -> Node C -> Lò Phản Ứng -> Rút về Phòng An Toàn (cửa Tây Airlock)</color>",
                 "<b>CONTROLS REFERENCE:</b>\n" +
                 "- <b>[W / A / S / D]</b>: Move  •  <b>[Shift]</b>: Sprint\n" +
                 "- <b>[E]</b>: Interact / Repair / Doors  •  <b>[F]</b>: Toggle Flashlight\n" +
@@ -378,9 +378,9 @@ namespace TheLastSignal.UI
                 "- <b>[Enter]</b>: Team Chat  •  <b>[V]</b>: Radio  •  <b>[ESC / E]</b>: Close this Terminal\n\n" +
                 "<b>DARKNESS SURVIVAL RULES:</b>\n" +
                 "- <color=#F87171><b>THE SHADE:</b></color> Stalks prey in total darkness. Never confront it alone in the dark!\n" +
-                "- <b>LIGHT KEEPS YOU SAFE:</b> Safe Lights expose and slow The Shade. Your flashlight halves Sanity drain, though its beam can reveal your position.\n" +
+                "- <b>LIGHT KEEPS YOU SAFE:</b> Safe Lights expose and slow The Shade. Your flashlight [F] halves Sanity drain and exposes/slows The Shade, though its beam can reveal your position.\n" +
                 "- <b>STATION ROUTE:</b>\n" +
-                "  <color=#67E8F9>Safe Room -> Node A -> Airlock -> Cargo Hold -> Node B -> Relay -> Reactor Core -> Extract to Safe Room</color>");
+                "  <color=#67E8F9>Safe Room -> Airlock -> Node B -> Cargo Hold -> Node C -> Reactor Core -> Extract to Safe Room (West of Airlock)</color>");
 
             CreateText(rightContainer.transform, "Text_SurvivalBody",
                 survivalContent,

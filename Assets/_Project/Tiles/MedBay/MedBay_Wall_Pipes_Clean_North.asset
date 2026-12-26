@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 13312, guid: 0000000000000000e000000000000000, type: 0}
   m_Name: MedBay_Wall_Pipes_Clean_North
   m_EditorClassIdentifier: UnityEngine.dll::UnityEngine.Tilemaps.Tile
-  m_Sprite: {fileID: -8107286585710144358, guid: 49bef998c79b6480696cd42144e96ace, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 49bef998c79b6480696cd42144e96ace, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_Transform:
     e00: 1
