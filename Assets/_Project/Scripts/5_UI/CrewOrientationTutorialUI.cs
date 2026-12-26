@@ -65,7 +65,9 @@ namespace TheLastSignal.UI
         // Interactive Keycaps in Chapter 01 Hero Showcase
         private Image keyW_Img, keyA_Img, keyS_Img, keyD_Img;
         private Image keyShift_Img, keyMouse_Img, keyE_Img;
+        private Image keyF_Img, keyQ_Img, keyM_Img, keyG_Img;
         private TextMeshProUGUI keyW_Txt, keyA_Txt, keyS_Txt, keyD_Txt;
+        private TextMeshProUGUI keyF_Txt, keyQ_Txt, keyM_Txt, keyG_Txt;
         private TextMeshProUGUI testLocomotionPrompt_Txt;
         private bool hasTestedLocomotion = false;
 
@@ -75,6 +77,7 @@ namespace TheLastSignal.UI
         private int currentTabIndex = 0;
         private readonly bool[] chaptersVisited = new bool[5];
         private bool isOrientationFullyCompleted = false;
+        private bool pausedSoloTimeScale = false;
         private bool savedCursorVisible;
         private CursorLockMode savedCursorLockMode;
         private readonly List<GameObject> subduedHudObjects = new List<GameObject>();
@@ -159,10 +162,15 @@ namespace TheLastSignal.UI
                     return;
                 }
 
-                // Live Interactive Keycap Feedback for Chapter 01 before navigation so test keys don't jump chapters
+                // Live Interactive Keycap Feedback for Chapter 01 (keep Space/Enter as NextChapter escape hatch)
                 if (currentTabIndex == 0)
                 {
                     UpdateInteractiveKeycaps(kb, mouse);
+                    if (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
+                    {
+                        NextChapter();
+                        return;
+                    }
                 }
                 else
                 {
@@ -170,14 +178,7 @@ namespace TheLastSignal.UI
                     {
                         if (currentTabIndex == 4)
                         {
-                            int visitedCount = 0;
-                            for (int i = 0; i < 5; i++) if (chaptersVisited[i]) visitedCount++;
-                            if (visitedCount >= 5 && !isOrientationFullyCompleted)
-                            {
-                                CompleteOrientation();
-                                return;
-                            }
-                            CloseTutorial();
+                            NextChapter();
                             return;
                         }
                         else
@@ -241,6 +242,12 @@ namespace TheLastSignal.UI
             bool ePressed = kb.eKey.isPressed;
             SetKeyHighlight(keyE_Img, null, ePressed, ColorGreen);
 
+            // Core survival & utility keys: F, Q, M, G
+            SetKeyHighlight(keyF_Img, keyF_Txt, kb.fKey.isPressed, ColorCyan);
+            SetKeyHighlight(keyQ_Img, keyQ_Txt, kb.qKey.isPressed, ColorAmber);
+            SetKeyHighlight(keyM_Img, keyM_Txt, kb.mKey.isPressed, ColorCyan);
+            SetKeyHighlight(keyG_Img, keyG_Txt, kb.gKey.isPressed, ColorGreen);
+
             // Mouse Aim
             if (mouse != null)
             {
@@ -252,11 +259,11 @@ namespace TheLastSignal.UI
             {
                 if (hasTestedLocomotion)
                 {
-                    testLocomotionPrompt_Txt.text = GameLocalization.Text("<color=#22C55E><b>ĐÃ XÁC NHẬN PHÍM  •  PHẢN HỒI TỐT</b></color>", "<color=#22C55E><b>INPUT VERIFIED  •  RESPONSIVE</b></color>");
+                    testLocomotionPrompt_Txt.text = GameLocalization.Text("<color=#22C55E><b>ĐÃ XÁC NHẬN PHÍM  •  Bấm [SPACE] để sang Chương 02</b></color>", "<color=#22C55E><b>INPUT VERIFIED  •  Press [SPACE] for Chapter 02</b></color>");
                 }
                 else
                 {
-                    testLocomotionPrompt_Txt.text = GameLocalization.Text("<color=#38BDF8><b>THỬ PHÍM TRỰC TIẾP: BẤM WASD / SHIFT / E / CHUỘT</b></color>", "<color=#38BDF8><b>LIVE TEST: PRESS WASD / SHIFT / E / MOUSE</b></color>");
+                    testLocomotionPrompt_Txt.text = GameLocalization.Text("<color=#38BDF8><b>THỬ PHÍM TRỰC TIẾP: WASD / SHIFT / F / Q / M / G / E  •  [SPACE] tiếp tục</b></color>", "<color=#38BDF8><b>LIVE TEST: WASD / SHIFT / F / Q / M / G / E  •  [SPACE] next</b></color>");
                 }
             }
         }
@@ -302,6 +309,13 @@ namespace TheLastSignal.UI
                 activePlayer.SetControlEnabled(false);
             }
 
+            bool isOfflineSolo = Unity.Netcode.NetworkManager.Singleton == null || !Unity.Netcode.NetworkManager.Singleton.IsListening;
+            if (isOfflineSolo && Time.timeScale > 0f)
+            {
+                Time.timeScale = 0f;
+                pausedSoloTimeScale = true;
+            }
+
             FindAndSubdueBackgroundHUD(true);
 
             savedCursorVisible = Cursor.visible;
@@ -327,6 +341,15 @@ namespace TheLastSignal.UI
             if (wasOpen)
             {
                 GameAudioDirector.PlayTerminalClose();
+            }
+
+            if (pausedSoloTimeScale)
+            {
+                pausedSoloTimeScale = false;
+                if (!PauseMenuUI.IsPaused)
+                {
+                    Time.timeScale = 1f;
+                }
             }
 
             if (activePlayer != null)
@@ -368,42 +391,9 @@ namespace TheLastSignal.UI
 
         private void FindAndSubdueBackgroundHUD(bool subdue)
         {
-            if (subdue)
-            {
-                subduedHudObjects.Clear();
-                string[] hudNames = { "ObjectiveText", "SessionStatusText", "CountdownText", "InteractionPrompt_Container", "SimpleObjectiveView", "PlayerHUD" };
-                foreach (var name in hudNames)
-                {
-                    var go = GameObject.Find(name);
-                    if (go != null && go.activeSelf)
-                    {
-                        go.SetActive(false);
-                        subduedHudObjects.Add(go);
-                    }
-                }
-            }
-            else
-            {
-                bool allowHudRestore =
-                    !RoomLobbyUI.IsLobbyVisible &&
-                    !HUDManager.IsEndMatchVisible &&
-                    (TheLastSignal.Core.GameManager.Instance == null || TheLastSignal.Core.GameManager.Instance.IsPlaying);
-
-                foreach (var go in subduedHudObjects)
-                {
-                    if (go == null) continue;
-                    // Avoid turning back on legacy placeholders or dynamically driven prompt containers.
-                    if (go.name == "ObjectiveText" || go.name == "CountdownText" || go.name == "InteractionPrompt_Container")
-                    {
-                        continue;
-                    }
-                    if (allowHudRestore)
-                    {
-                        go.SetActive(true);
-                    }
-                }
-                subduedHudObjects.Clear();
-            }
+            // HUDManager.IsAnyGameplayModalOpen returns true while CrewOrientationTutorialUI.IsOpen,
+            // so modern HUD panels automatically subdue cleanly without fragile GameObject.Find calls.
+            subduedHudObjects.Clear();
         }
 
         public void SetProgressStateExplicit(int visitedUpToIndex, bool completed = false)
@@ -443,6 +433,15 @@ namespace TheLastSignal.UI
             UpdateNavigationState();
         }
 
+        private int FindFirstUnvisitedChapter()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                if (!chaptersVisited[i]) return i;
+            }
+            return -1;
+        }
+
         public void NextChapter()
         {
             if (currentTabIndex < 4)
@@ -453,7 +452,12 @@ namespace TheLastSignal.UI
             {
                 int visitedCount = 0;
                 for (int i = 0; i < 5; i++) if (chaptersVisited[i]) visitedCount++;
-                if (visitedCount >= 5 && !isOrientationFullyCompleted)
+                if (visitedCount < 5 && !isOrientationFullyCompleted)
+                {
+                    int missing = FindFirstUnvisitedChapter();
+                    if (missing >= 0) SelectChapter(missing);
+                }
+                else if (!isOrientationFullyCompleted)
                 {
                     CompleteOrientation();
                 }
@@ -620,9 +624,21 @@ namespace TheLastSignal.UI
             {
                 if (currentTabIndex == 4)
                 {
-                    nextButtonText.text = isOrientationFullyCompleted
-                        ? GameLocalization.Text("ĐÃ HOÀN TẤT HƯỚNG DẪN", "ORIENTATION COMPLETED")
-                        : GameLocalization.Text("HOÀN TẤT HƯỚNG DẪN  (E)", "COMPLETE ORIENTATION  (E)");
+                    int visitedCount = 0;
+                    for (int i = 0; i < 5; i++) if (chaptersVisited[i]) visitedCount++;
+
+                    if (isOrientationFullyCompleted)
+                    {
+                        nextButtonText.text = GameLocalization.Text("ĐÃ HOÀN TẤT HƯỚNG DẪN", "ORIENTATION COMPLETED");
+                    }
+                    else if (visitedCount < 5)
+                    {
+                        nextButtonText.text = GameLocalization.Text($"XEM CHƯƠNG CÒN THIẾU ({visitedCount}/5)", $"VIEW REMAINING ({visitedCount}/5)");
+                    }
+                    else
+                    {
+                        nextButtonText.text = GameLocalization.Text("HOÀN TẤT HƯỚNG DẪN  (E)", "COMPLETE ORIENTATION  (E)");
+                    }
                 }
                 else
                 {
@@ -808,6 +824,14 @@ namespace TheLastSignal.UI
                         if (mouseTf != null) keyMouse_Img = mouseTf.GetComponent<Image>();
                         var eTf = hero.Find("Key_E");
                         if (eTf != null) keyE_Img = eTf.GetComponent<Image>();
+                        var fTf = hero.Find("Key_F");
+                        if (fTf != null) { keyF_Img = fTf.GetComponent<Image>(); keyF_Txt = fTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var qTf = hero.Find("Key_Q");
+                        if (qTf != null) { keyQ_Img = qTf.GetComponent<Image>(); keyQ_Txt = qTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var mTf = hero.Find("Key_M");
+                        if (mTf != null) { keyM_Img = mTf.GetComponent<Image>(); keyM_Txt = mTf.GetComponentInChildren<TextMeshProUGUI>(true); }
+                        var gTf = hero.Find("Key_G");
+                        if (gTf != null) { keyG_Img = gTf.GetComponent<Image>(); keyG_Txt = gTf.GetComponentInChildren<TextMeshProUGUI>(true); }
                         var promptTf = hero.Find("Test_Prompt");
                         if (promptTf != null) testLocomotionPrompt_Txt = promptTf.GetComponent<TextMeshProUGUI>();
                     }
@@ -838,35 +862,24 @@ namespace TheLastSignal.UI
 
         private void BuildUI()
         {
-            Canvas parentCanvas = GetComponentInParent<Canvas>();
+            // Dedicated overlay Canvas so Orientation always renders above HUD/Minimap/ECG
+            Transform existingCanvasTr = transform.Find("CrewOrientationCanvas");
+            Canvas parentCanvas = existingCanvasTr != null ? existingCanvasTr.GetComponent<Canvas>() : null;
             if (parentCanvas == null)
             {
-                Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsSortMode.None);
-                foreach (Canvas c in canvases)
-                {
-                    if (c.name.Contains("HUD"))
-                    {
-                        parentCanvas = c;
-                        break;
-                    }
-                }
-                if (parentCanvas == null && canvases.Length > 0)
-                {
-                    parentCanvas = canvases[0];
-                }
-            }
-
-            if (parentCanvas == null)
-            {
-                GameObject canvasGo = new GameObject("CrewOrientationCanvas");
-                parentCanvas = canvasGo.AddComponent<Canvas>();
+                GameObject canvasGo = new GameObject("CrewOrientationCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+                canvasGo.transform.SetParent(transform, false);
+                parentCanvas = canvasGo.GetComponent<Canvas>();
                 parentCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                parentCanvas.sortingOrder = 150;
-                var scaler = canvasGo.AddComponent<CanvasScaler>();
+                parentCanvas.sortingOrder = 250;
+                var scaler = canvasGo.GetComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
                 scaler.referenceResolution = new Vector2(1920, 1080);
                 scaler.matchWidthOrHeight = 0.5f;
-                canvasGo.AddComponent<GraphicRaycaster>();
+            }
+            else
+            {
+                parentCanvas.sortingOrder = 250;
             }
 
             // 1. Fullscreen Backdrop (Translucent dark frosted glass: 88% alpha)
@@ -885,7 +898,7 @@ namespace TheLastSignal.UI
             backdrop.color = ColorBackdrop;
             backdrop.raycastTarget = true;
 
-            // 2. Central Station Card - 1360 x 820 (Sleek minimalist container)
+            // 2. Central Station Card - 1360 x 820 (Harmonized with SciFiUiTheme chamfered panel)
             GameObject cardGo = new GameObject("Orientation_Card");
             cardGo.layer = 5;
             cardGo.transform.SetParent(rootModal.transform, false);
@@ -896,6 +909,8 @@ namespace TheLastSignal.UI
             mainCard.sizeDelta = new Vector2(1360, 820);
 
             Image cardBg = cardGo.AddComponent<Image>();
+            cardBg.sprite = SciFiUiTheme.GetChamferedPanelSprite();
+            cardBg.type = Image.Type.Sliced;
             cardBg.color = ColorCardBg;
 
             Outline cardOutline = cardGo.AddComponent<Outline>();
@@ -1173,9 +1188,30 @@ namespace TheLastSignal.UI
                 new Vector2(685, -140), new Vector2(270, 48), 12.5f, FontStyles.Normal, ColorTextLight,
                 TextAlignmentOptions.TopLeft, new Vector2(0, 1f));
 
+            // Extra core keys row: F (Flashlight), Q (Ability), M (Map), G (Ping)
+            var fGo = CreateKeycap(hero.transform, "Key_F", "F", new Vector2(510, -214), new Vector2(48, 42), 14f);
+            keyF_Img = fGo.GetComponent<Image>(); keyF_Txt = fGo.GetComponentInChildren<TextMeshProUGUI>();
+            CreateText(hero.transform, "F_Desc", GameLocalization.Text("<b>Đèn pin</b>\n<color=#94A3B8>Lộ Shade</color>", "<b>Flashlight</b>\n<color=#94A3B8>Expose</color>"),
+                new Vector2(564, -214), new Vector2(70, 42), 11f, FontStyles.Normal, ColorTextLight, TextAlignmentOptions.TopLeft, new Vector2(0, 1f));
+
+            var qGo = CreateKeycap(hero.transform, "Key_Q", "Q", new Vector2(632, -214), new Vector2(48, 42), 14f);
+            keyQ_Img = qGo.GetComponent<Image>(); keyQ_Txt = qGo.GetComponentInChildren<TextMeshProUGUI>();
+            CreateText(hero.transform, "Q_Desc", GameLocalization.Text("<b>Kỹ năng</b>\n<color=#94A3B8>EMP / UV</color>", "<b>Ability</b>\n<color=#94A3B8>EMP / UV</color>"),
+                new Vector2(686, -214), new Vector2(70, 42), 11f, FontStyles.Normal, ColorTextLight, TextAlignmentOptions.TopLeft, new Vector2(0, 1f));
+
+            var mGo = CreateKeycap(hero.transform, "Key_M", "M", new Vector2(754, -214), new Vector2(48, 42), 14f);
+            keyM_Img = mGo.GetComponent<Image>(); keyM_Txt = mGo.GetComponentInChildren<TextMeshProUGUI>();
+            CreateText(hero.transform, "M_Desc", GameLocalization.Text("<b>Bản đồ</b>\n<color=#94A3B8>Minimap</color>", "<b>Map</b>\n<color=#94A3B8>Minimap</color>"),
+                new Vector2(808, -214), new Vector2(68, 42), 11f, FontStyles.Normal, ColorTextLight, TextAlignmentOptions.TopLeft, new Vector2(0, 1f));
+
+            var gGo = CreateKeycap(hero.transform, "Key_G", "G", new Vector2(874, -214), new Vector2(48, 42), 14f);
+            keyG_Img = gGo.GetComponent<Image>(); keyG_Txt = gGo.GetComponentInChildren<TextMeshProUGUI>();
+            CreateText(hero.transform, "G_Desc", GameLocalization.Text("<b>Ping</b>", "<b>Ping</b>"),
+                new Vector2(928, -225), new Vector2(48, 22), 11f, FontStyles.Normal, ColorTextLight, TextAlignmentOptions.MidlineLeft, new Vector2(0, 0.5f));
+
             // Live Input Test Banner (Centered at bottom of Hero Showcase)
             var testPromptGo = CreateText(hero.transform, "Test_Prompt",
-                GameLocalization.Text("<color=#38BDF8><b>THỬ PHÍM TRỰC TIẾP: BẤM WASD / SHIFT / E / CHUỘT</b></color>", "<color=#38BDF8><b>LIVE TEST: PRESS WASD / SHIFT / E / MOUSE</b></color>"),
+                GameLocalization.Text("<color=#38BDF8><b>THỬ PHÍM TRỰC TIẾP: WASD / SHIFT / F / Q / M / G / E  •  [SPACE] tiếp tục</b></color>", "<color=#38BDF8><b>LIVE TEST: WASD / SHIFT / F / Q / M / G / E  •  [SPACE] next</b></color>"),
                 new Vector2(490, -315), new Vector2(980, 26), 13f, FontStyles.Bold, ColorCyan,
                 TextAlignmentOptions.Center, new Vector2(0.5f, 0.5f));
             testLocomotionPrompt_Txt = testPromptGo.GetComponent<TextMeshProUGUI>();
@@ -1228,7 +1264,7 @@ namespace TheLastSignal.UI
                 GameLocalization.Text("KỸ SƯ", "ENGINEER"),
                 GameLocalization.Text("CHUYÊN GIA SỬA CHỮA", "REPAIR SPECIALIST"),
                 ColorCyan,
-                GameLocalization.Text("<color=#38BDF8>Thể lực: 140</color> (+40)\n<color=#22C55E>Sửa trạm: Chỉ 3 bước & Hào quang Lý Trí</color>", "<color=#38BDF8>Stamina: 140</color> (+40)\n<color=#22C55E>Repair: 3 Steps + Sanity Aura</color>"),
+                GameLocalization.Text("<color=#38BDF8>Thể lực: 140</color> (+40)\n<color=#22C55E>Sửa trạm: 3 bước thay vì 5 (-40% số bước)</color>", "<color=#38BDF8>Stamina: 140</color> (+40)\n<color=#22C55E>Repair: 3 steps vs 5 (-40% steps)</color>"),
                 GameLocalization.Text("Khắc phục lưới điện chỉ qua 3 bước thay vì 5 và giúp đồng đội đứng cạnh giảm tụt Lý Trí.\n\n<color=#F8FAFC><b>Thế mạnh:</b> Sửa trạm nhanh nhất đội.</color>", "Completes stations in 3 steps instead of 5 and slows nearby allies' Sanity drain.\n\n<color=#F8FAFC><b>Specialty:</b> Fastest station repairs on the crew.</color>"));
 
             // Card 2: DRONE OPERATOR
@@ -1266,8 +1302,8 @@ namespace TheLastSignal.UI
 
             CreateText(shadeAlert.transform, "Shade_Body",
                 GameLocalization.Text(
-                    "Rình rập trong bóng tối để phục kích người đi lẻ. Miễn nhiễm vũ khí thường.\n<color=#EF4444><b>QUY TẮC SỐNG CÒN:</b> Không đi một mình. Hãy bám nhóm dưới ánh Đèn An Toàn!</color>",
-                    "Stalks darkness to ambush isolated crew. Invulnerable to weapons.\n<color=#EF4444><b>SURVIVAL MANDATE:</b> Never explore alone. Stick together under powered Safe Lights!</color>"),
+                    "Miễn nhiễm vũ khí thường — nhưng <b>Đèn Pin [F] / Đèn An Toàn</b> làm lộ diện & làm chậm, và <b>EMP [Q]</b> làm choáng!\n<color=#EF4444><b>QUY TẮC SỐNG CÒN:</b> Không đi lẻ trong bóng tối. Bám nhóm dưới ánh Đèn An Toàn!</color>",
+                    "Invulnerable to normal weapons — <b>Flashlight [F] / Safe Lights</b> expose & slow it, and <b>EMP [Q]</b> stuns it!\n<color=#EF4444><b>SURVIVAL MANDATE:</b> Never explore alone. Stick together under powered Safe Lights!</color>"),
                 new Vector2(80, -42), new Vector2(880, 36), 12.5f, FontStyles.Normal, ColorTextMuted,
                 TextAlignmentOptions.TopLeft, new Vector2(0, 1f));
 
@@ -1489,13 +1525,13 @@ namespace TheLastSignal.UI
                     ? new string[]
                     {
                         "1. Powered Safe Lights", "Ceiling luminaires fully halt decay & restore Sanity (+1.0/sec).",
-                        "2. Handheld Flashlight", "Directional beam cuts darkness Sanity decay by 50% in front of you.",
+                        "2. Handheld Flashlight", "Halves darkness Sanity drain (does not heal) & exposes/slows The Shade.",
                         "3. Crew Proximity (< 4m)", "Staying close to teammates cuts darkness Sanity drain by 50%."
                     }
                     : new string[]
                     {
                         "1. Đèn An Toàn có điện", "Ngừng tụt và hồi Lý Trí (+1.0/giây) khi đứng dưới vùng đèn.",
-                        "2. Đèn pin cầm tay", "Tia sáng đèn pin giúp giảm 50% tốc độ tụt Lý Trí phía trước.",
+                        "2. Đèn pin cầm tay", "Giảm 50% tụt Lý Trí (không hồi) & chiếu trực tiếp làm lộ diện, làm chậm The Shade.",
                         "3. Ở gần đồng đội (< 4m)", "Đứng cạnh thành viên khác giúp giảm 50% hao hụt tinh thần."
                     },
                 GameLocalization.Text(
@@ -1622,13 +1658,13 @@ namespace TheLastSignal.UI
             BuildPhaseTimelineCard(view.transform, new Vector2(0, -104),
                 GameLocalization.Text("GIAI ĐOẠN 02  —  SỬA TRẠM & KÍCH HOẠT LÒ PHẢN ỨNG", "PHASE 02  —  POWER RELAYS & REACTOR OVERRIDE"), "Icon_System_Substation",
                 GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Các Trạm Sửa -> Buồng Lò Phản Ứng -> Cần Gạt Lõi</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Repair Stations -> Reactor Chamber -> Core Console</color>"),
-                GameLocalization.Text("Sửa đủ số trạm điện ở Tầng Dưới, tiến tới buồng Lò Phản Ứng và bấm [E] gạt cần kích hoạt.", "Repair required stations on the Lower Deck, reach the Reactor Chamber, and press [E] to trigger meltdown."),
+                GameLocalization.Text("Sửa đủ số trạm điện trong giới hạn sinh tồn 08:00, tới buồng Lò Phản Ứng và bấm [E] để bật đếm ngược nổ (Meltdown).", "Repair required stations within the 08:00 survival timer, reach Reactor Core, and press [E] to start the Meltdown countdown."),
                 ColorAmber);
 
             BuildPhaseTimelineCard(view.transform, new Vector2(0, -208),
-                GameLocalization.Text("GIAI ĐOẠN 03  —  RÚT LUI KHẨN CẤP VỀ LỐI THOÁT", "PHASE 03  —  EMERGENCY AIRLOCK EXTRACTION"), "Icon_Evacuation_Airlock",
-                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Lò Phản Ứng -> Hành lang chính (Bắc) -> Phòng An Toàn (Khoang Khí Áp)</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Reactor Core -> Main Corridor (North) -> Safe Room (Airlock)</color>"),
-                GameLocalization.Text("Chạy về Phòng An Toàn (Khoang Khí Áp) trước khi đồng hồ nổ Lò Phản Ứng về 0!", "Run back to Safe Room (Airlock) before the reactor meltdown timer expires!"),
+                GameLocalization.Text("GIAI ĐOẠN 03  —  RÚT LUI KHẨN CẤP VỀ PHÒNG AN TOÀN", "PHASE 03  —  EMERGENCY SAFE ROOM EXTRACTION"), "Icon_Evacuation_Airlock",
+                GameLocalization.Text("<color=#94A3B8>LỘ TRÌNH:</color> <color=#38BDF8>Lò Phản Ứng -> Hành lang chính (Bắc) -> Phòng An Toàn (cửa Tây Airlock)</color>", "<color=#94A3B8>ROUTE:</color> <color=#38BDF8>Reactor Core -> Main Corridor (North) -> Safe Room (West of Airlock)</color>"),
+                GameLocalization.Text("Chạy qua Airlock rẽ cửa Tây về Phòng An Toàn trước khi đồng hồ Meltdown về 0!", "Sprint through Airlock into the Safe Room (West door) before the Meltdown timer hits 0!"),
                 ColorGreen);
 
             // Dedicated High-Impact Victory Banner (Height 90px, Y: -312)
@@ -1740,6 +1776,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             Image bg = card.AddComponent<Image>();
+            bg.sprite = SciFiUiTheme.GetChamferedPanelSprite();
+            bg.type = Image.Type.Sliced;
             bg.color = customBg ?? ColorSurfaceFlat;
 
             if (hasOutline || accentBorder.HasValue)
@@ -1798,6 +1836,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             Image img = keyGo.AddComponent<Image>();
+            img.sprite = SciFiUiTheme.GetBeveledPillSprite();
+            img.type = Image.Type.Sliced;
             img.color = new Color(0.09f, 0.14f, 0.20f, 1f);
 
             Outline outline = keyGo.AddComponent<Outline>();
@@ -1852,6 +1892,8 @@ namespace TheLastSignal.UI
             rt.sizeDelta = size;
 
             Image img = go.AddComponent<Image>();
+            img.sprite = SciFiUiTheme.GetBeveledPillSprite();
+            img.type = Image.Type.Sliced;
             img.color = bgColor;
 
             if (hasOutline)

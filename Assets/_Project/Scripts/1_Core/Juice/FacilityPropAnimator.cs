@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using TheLastSignal.Core;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Environment.Interactables;
@@ -80,16 +81,71 @@ namespace TheLastSignal.Juice
             public float BaseAlpha;
         }
 
+        private struct CorridorStrobe
+        {
+            public Light2D Light;
+            public Vector2 WorldPos;
+            public float NextBurstTime;
+            public float FlashEndTime;
+            public int FlashesRemaining;
+            public bool InFlash;
+        }
+
+        private struct OverhaulFlickerLight
+        {
+            public Light2D Light;
+            public float BaseIntensity;
+            public Vector2 WorldPos;
+            public int Mode; // 0=ballast, 1=dying battery, 2=malfunction pod, 3=short spark
+            public float Seed;
+        }
+
         private static Sprite sharedDotSprite;
         private static Sprite sharedGlowOrbSprite;
         private static Sprite sharedHoloRingSprite;
 
         private readonly List<BlinkLed> blinkLeds = new List<BlinkLed>(32);
         private readonly List<CrtLight> crtLights = new List<CrtLight>(4);
-        private readonly List<ConduitPulse> conduitPulses = new List<ConduitPulse>(16);
+        private readonly List<ConduitPulse> conduitPulses = new List<ConduitPulse>(24);
         private readonly List<PulseLightEntry> pulseLights = new List<PulseLightEntry>(8);
         private readonly List<BreathingProp> breathingProps = new List<BreathingProp>(6);
         private readonly List<StationRing> stationRings = new List<StationRing>(18);
+        private readonly List<CorridorStrobe> corridorStrobes = new List<CorridorStrobe>(4);
+        private readonly List<OverhaulFlickerLight> overhaulFlickers = new List<OverhaulFlickerLight>(6);
+
+        // Overhaul dynamic references
+        private Transform ventFanBlades;
+        private float ventFanBaseZ;
+        private Vector2 ventFanWorldPos;
+
+        private Transform airlockRadarSweep;
+        private Vector2 airlockRadarPos;
+        private readonly List<SpriteRenderer> airlockChevrons = new List<SpriteRenderer>(4);
+
+        private Transform bedroomHoloRing;
+        private Vector2 bedroomHoloPos;
+
+        private SpriteRenderer medBayEkgWave;
+        private Vector3 medBayEkgBaseScale = Vector3.one;
+        private Vector2 medBayEkgPos;
+
+        // Relay electric arc
+        private LineRenderer relayArcLine;
+        private Light2D relayArcFlashLight;
+        private float relayNextArcTime = 2.5f;
+        private float relayArcEndTime = -1f;
+        private int relayArcBurstsLeft;
+        private int relayArcTargetIndex;
+        private float relayArcSeed;
+
+        // Ship-wide Meltdown reactive lights
+        private Light2D nodeBHubGuideLight;
+        private Color nodeBHubBaseColor = new Color(0.55f, 0.78f, 1.0f, 1f);
+        private Light2D nodeBMeltdownBeaconN;
+        private Light2D nodeBMeltdownBeaconS;
+        private readonly List<Light2D> reactorPodRimLights = new List<Light2D>(4);
+        private Color reactorPodBaseColor = new Color(0.34f, 0.78f, 1.0f, 1f);
+        private float meltdownBlend;
 
         private float animTime;
 
@@ -129,6 +185,8 @@ namespace TheLastSignal.Juice
             SetupReactorCoreBeacons(fxRoot);
             SetupXenoSpecimenBreathing(fxRoot);
             SetupInteractiveFloorRings(fxRoot);
+            SetupCorridorStrobeLights(fxRoot);
+            SetupRoomOverhaulAnimations(fxRoot, unlitBaseMat);
 
             StepAnimations(0f, ignoreCulling: true);
         }
@@ -183,7 +241,8 @@ namespace TheLastSignal.Juice
                 cp.Progress = (cp.Progress + dt * cp.Speed) % 1f;
                 conduitPulses[i] = cp;
 
-                if (!ignoreCulling && !SceneLight2DCuller.IsNearMainCamera(new Vector3(12.5f, -46.5f, 0f), 11f)) continue;
+                Vector2 cullCenter = cp.Path[0];
+                if (!ignoreCulling && !SceneLight2DCuller.IsNearMainCamera(cullCenter, 11f)) continue;
 
                 Vector2 pos = EvaluatePolyline(cp.Path, cp.Progress);
                 cp.Transform.position = new Vector3(pos.x, pos.y, 0f);
@@ -277,6 +336,409 @@ namespace TheLastSignal.Juice
                 targetCol.a = Mathf.Clamp01(ring.BaseAlpha + pulse * 0.05f + proxBoost);
                 ring.Renderer.color = targetCol;
             }
+
+            // 7. Stark cold-white corridor broken-neon strobe flashes (jumpscare tension)
+            for (int i = 0; i < corridorStrobes.Count; i++)
+            {
+                CorridorStrobe st = corridorStrobes[i];
+                if (st.Light == null) continue;
+
+                if (!ignoreCulling && !SceneLight2DCuller.IsNearMainCamera(st.WorldPos, 9f))
+                {
+                    if (st.Light.enabled)
+                    {
+                        st.Light.enabled = false;
+                        st.Light.intensity = 0f;
+                    }
+                    st.InFlash = false;
+                    st.FlashesRemaining = 0;
+                    corridorStrobes[i] = st;
+                    continue;
+                }
+
+                if (st.InFlash)
+                {
+                    if (animTime >= st.FlashEndTime)
+                    {
+                        st.InFlash = false;
+                        st.Light.enabled = false;
+                        st.Light.intensity = 0f;
+                        if (st.FlashesRemaining > 0)
+                        {
+                            st.NextBurstTime = animTime + UnityEngine.Random.Range(0.06f, 0.14f);
+                        }
+                        else
+                        {
+                            st.NextBurstTime = animTime + UnityEngine.Random.Range(7.0f, 14.0f);
+                        }
+                    }
+                }
+                else if (!ignoreCulling && animTime >= st.NextBurstTime)
+                {
+                    if (st.FlashesRemaining <= 0)
+                    {
+                        st.FlashesRemaining = UnityEngine.Random.Range(1, 3);
+                    }
+                    st.FlashesRemaining--;
+                    st.InFlash = true;
+                    st.FlashEndTime = animTime + UnityEngine.Random.Range(0.07f, 0.11f);
+                    st.Light.enabled = true;
+                    st.Light.intensity = 1.65f;
+                }
+
+                corridorStrobes[i] = st;
+            }
+
+            // 8. Room Overhaul dynamic animations & ship-wide Meltdown reactive shift
+            StepRoomOverhaulAnimations(dt, ignoreCulling);
+        }
+
+        private void SetupRoomOverhaulAnimations(Transform fxRoot, Material unlitBaseMat)
+        {
+            // Jammed Vent Shaft fan rotor
+            GameObject fanGo = GameObject.Find("VP_Fan_Rotor_Blades");
+            if (fanGo != null)
+            {
+                ventFanBlades = fanGo.transform;
+                ventFanBaseZ = ventFanBlades.eulerAngles.z;
+                ventFanWorldPos = ventFanBlades.position;
+            }
+
+            // Flickering overhaul lights
+            RegisterOverhaulFlicker("Overhaul_Crew_VendingFlicker", 0, 1.3f);
+            RegisterOverhaulFlicker("Overhaul_MessHall_BloodTableFlicker", 0, 3.7f);
+            RegisterOverhaulFlicker("Overhaul_VentShaft_DroppedFlashlightLight", 1, 5.1f);
+            RegisterOverhaulFlicker("Overhaul_Bedroom_DamagedPodPulse", 2, 7.4f);
+            RegisterOverhaulFlicker("Overhaul_NodeC_BrokenRailSpark", 3, 9.2f);
+
+            // Airlock radar sweep & chasing West exit chevrons
+            GameObject radarGo = GameObject.Find("Overhaul_Airlock_RadarSweep");
+            if (radarGo != null)
+            {
+                airlockRadarSweep = radarGo.transform;
+                airlockRadarPos = airlockRadarSweep.position;
+            }
+            airlockChevrons.Clear();
+            for (int i = 0; i < 4; i++)
+            {
+                GameObject ch = GameObject.Find($"Overhaul_Airlock_ExitChevron_{i}");
+                if (ch != null && ch.TryGetComponent(out SpriteRenderer sr))
+                {
+                    airlockChevrons.Add(sr);
+                }
+            }
+
+            // Safe Room holo table ring
+            GameObject holoGo = GameObject.Find("Overhaul_Bedroom_HoloTableRing");
+            if (holoGo != null)
+            {
+                bedroomHoloRing = holoGo.transform;
+                bedroomHoloPos = bedroomHoloRing.position;
+            }
+
+            // MedBay EKG waveform
+            GameObject ekgGo = GameObject.Find("Overhaul_MedBay_EkgWave");
+            if (ekgGo != null && ekgGo.TryGetComponent(out SpriteRenderer ekgSr))
+            {
+                medBayEkgWave = ekgSr;
+                medBayEkgBaseScale = ekgGo.transform.localScale;
+                medBayEkgPos = ekgGo.transform.position;
+            }
+
+            // Relay Substation procedural electric arc LineRenderer
+            GameObject arcFlashGo = GameObject.Find("Overhaul_Relay_ArcFlashLight");
+            if (arcFlashGo != null)
+            {
+                relayArcFlashLight = arcFlashGo.GetComponent<Light2D>();
+            }
+            if (unlitBaseMat != null)
+            {
+                GameObject arcGo = new GameObject("FX_PowerRelay_ElectricArc");
+                arcGo.transform.SetParent(fxRoot, false);
+                relayArcLine = arcGo.AddComponent<LineRenderer>();
+                Material arcMat = new Material(unlitBaseMat)
+                {
+                    mainTexture = Texture2D.whiteTexture,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                relayArcLine.sharedMaterial = arcMat;
+                relayArcLine.sortingLayerName = "Characters";
+                relayArcLine.sortingOrder = 26;
+                relayArcLine.positionCount = 7;
+                relayArcLine.startWidth = 0.08f;
+                relayArcLine.endWidth = 0.05f;
+                relayArcLine.startColor = new Color(0.65f, 0.90f, 1.0f, 0.95f);
+                relayArcLine.endColor = new Color(0.58f, 0.62f, 1.0f, 0.90f);
+                relayArcLine.useWorldSpace = true;
+                relayArcLine.enabled = false;
+            }
+
+            // Meltdown reactive lights
+            GameObject hubGo = GameObject.Find("Facility_NodeB_HubGuideLight");
+            if (hubGo != null)
+            {
+                nodeBHubGuideLight = hubGo.GetComponent<Light2D>();
+                if (nodeBHubGuideLight != null) nodeBHubBaseColor = nodeBHubGuideLight.color;
+            }
+            GameObject mbN = GameObject.Find("Overhaul_NodeB_MeltdownBeacon_N");
+            if (mbN != null) nodeBMeltdownBeaconN = mbN.GetComponent<Light2D>();
+            GameObject mbS = GameObject.Find("Overhaul_NodeB_MeltdownBeacon_S");
+            if (mbS != null) nodeBMeltdownBeaconS = mbS.GetComponent<Light2D>();
+
+            reactorPodRimLights.Clear();
+            string[] podNames =
+            {
+                "Overhaul_Reactor_PodRim_NW",
+                "Overhaul_Reactor_PodRim_NE",
+                "Overhaul_Reactor_PodRim_SW",
+                "Overhaul_Reactor_PodRim_SE"
+            };
+            for (int i = 0; i < podNames.Length; i++)
+            {
+                GameObject pGo = GameObject.Find(podNames[i]);
+                if (pGo != null && pGo.TryGetComponent(out Light2D l2d))
+                {
+                    reactorPodRimLights.Add(l2d);
+                    reactorPodBaseColor = l2d.color;
+                }
+            }
+        }
+
+        private void RegisterOverhaulFlicker(string objectName, int mode, float seed)
+        {
+            GameObject go = GameObject.Find(objectName);
+            if (go == null || !go.TryGetComponent(out Light2D light)) return;
+
+            overhaulFlickers.Add(new OverhaulFlickerLight
+            {
+                Light = light,
+                BaseIntensity = light.intensity,
+                WorldPos = go.transform.position,
+                Mode = mode,
+                Seed = seed
+            });
+        }
+
+        private void StepRoomOverhaulAnimations(float dt, bool ignoreCulling)
+        {
+            bool meltdownActive = Application.isPlaying && GameManager.Instance != null && GameManager.Instance.IsReactorActivated;
+            float targetMeltdown = meltdownActive ? 1f : 0f;
+            meltdownBlend = ignoreCulling ? targetMeltdown : Mathf.MoveTowards(meltdownBlend, targetMeltdown, dt * 1.4f);
+
+            // A. Jammed Vent Shaft fan stutter (~42 deg sweep then recoil-jam against biomass)
+            if (ventFanBlades != null && (ignoreCulling || SceneLight2DCuller.IsNearMainCamera(ventFanWorldPos, 9f)))
+            {
+                float cycle = animTime % 3.4f;
+                float offsetAngle;
+                if (cycle < 1.35f)
+                {
+                    float t = cycle / 1.35f;
+                    offsetAngle = Mathf.Lerp(0f, 42f, t * t * (3f - 2f * t));
+                }
+                else if (cycle < 1.75f)
+                {
+                    float vib = Mathf.Sin((cycle - 1.35f) * 58f) * (1f - (cycle - 1.35f) / 0.40f) * 3.8f;
+                    offsetAngle = 42f + vib;
+                }
+                else if (cycle < 2.65f)
+                {
+                    float t = (cycle - 1.75f) / 0.90f;
+                    offsetAngle = Mathf.Lerp(42f, 0f, t * t);
+                }
+                else
+                {
+                    offsetAngle = Mathf.Sin(cycle * 24f) * 0.6f;
+                }
+                ventFanBlades.rotation = Quaternion.Euler(0f, 0f, ventFanBaseZ - offsetAngle);
+            }
+
+            // B. Overhaul flickering lights (ballast hum, dying battery, broken pod, short sparks)
+            for (int i = 0; i < overhaulFlickers.Count; i++)
+            {
+                OverhaulFlickerLight fl = overhaulFlickers[i];
+                if (fl.Light == null || !fl.Light.enabled) continue;
+                if (!ignoreCulling && !SceneLight2DCuller.IsNearMainCamera(fl.WorldPos, 8f)) continue;
+
+                float mod = 1f;
+                if (fl.Mode == 0) // Fluorescent ballast hum
+                {
+                    float n = Mathf.PerlinNoise(animTime * 11f, fl.Seed);
+                    mod = 0.88f + 0.20f * n;
+                    if (Mathf.Sin(animTime * 3.1f + fl.Seed) > 0.96f) mod = 0.42f;
+                }
+                else if (fl.Mode == 1) // Dying flashlight battery
+                {
+                    float n = Mathf.PerlinNoise(animTime * 7.5f, fl.Seed);
+                    mod = 0.72f + 0.36f * n;
+                    float dip = Mathf.Sin(animTime * 1.9f + fl.Seed * 2.2f);
+                    if (dip > 0.93f) mod *= 0.28f;
+                }
+                else if (fl.Mode == 2) // Damaged cryo pod crimson alarm
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(animTime * 3.8f + fl.Seed);
+                    mod = Mathf.Lerp(0.30f, 1.18f, pulse);
+                    if (Mathf.PerlinNoise(animTime * 18f, fl.Seed) > 0.86f) mod *= 0.35f;
+                }
+                else // Broken rail electrical short
+                {
+                    float spike = Mathf.PerlinNoise(animTime * 22f, fl.Seed);
+                    mod = spike > 0.72f ? 1.45f : (spike > 0.58f ? 0.85f : 0.22f);
+                }
+                fl.Light.intensity = fl.BaseIntensity * mod;
+            }
+
+            // C. Airlock radar sweep & chasing West exit chevrons
+            if (airlockRadarSweep != null && (ignoreCulling || SceneLight2DCuller.IsNearMainCamera(airlockRadarPos, 8f)))
+            {
+                airlockRadarSweep.rotation = Quaternion.Euler(0f, 0f, -animTime * 95f);
+            }
+            if (airlockChevrons.Count > 0 && (ignoreCulling || SceneLight2DCuller.IsNearMainCamera(airlockRadarPos, 9f)))
+            {
+                Color baseChev = Color.Lerp(new Color(0.25f, 0.92f, 1.0f, 1f), new Color(0.20f, 1.0f, 0.48f, 1f), meltdownBlend);
+                float chaseSpeed = Mathf.Lerp(3.2f, 6.4f, meltdownBlend);
+                for (int i = 0; i < airlockChevrons.Count; i++)
+                {
+                    SpriteRenderer sr = airlockChevrons[i];
+                    if (sr == null) continue;
+                    float wave = Mathf.Max(0f, Mathf.Sin(animTime * chaseSpeed - i * 1.15f));
+                    Color c = baseChev;
+                    c.a = Mathf.Lerp(0.18f, meltdownBlend > 0.1f ? 0.96f : 0.80f, wave * wave);
+                    sr.color = c;
+                }
+            }
+
+            // D. Safe Room holo ring slow rotation
+            if (bedroomHoloRing != null && (ignoreCulling || SceneLight2DCuller.IsNearMainCamera(bedroomHoloPos, 8f)))
+            {
+                bedroomHoloRing.rotation = Quaternion.Euler(0f, 0f, animTime * 14f);
+            }
+
+            // E. MedBay EKG double-beat pulse
+            if (medBayEkgWave != null && (ignoreCulling || SceneLight2DCuller.IsNearMainCamera(medBayEkgPos, 8f)))
+            {
+                float p = (animTime * 1.15f) % 1f;
+                float beat = Mathf.Clamp01(
+                    Mathf.Exp(-Mathf.Pow((p - 0.18f) / 0.055f, 2f)) +
+                    0.55f * Mathf.Exp(-Mathf.Pow((p - 0.34f) / 0.05f, 2f)));
+                Color ec = medBayEkgWave.color;
+                ec.a = Mathf.Lerp(0.42f, 1.0f, beat);
+                medBayEkgWave.color = ec;
+                medBayEkgWave.transform.localScale = medBayEkgBaseScale * (1f + beat * 0.06f);
+            }
+
+            // F. Relay Substation periodic electric arcs
+            if (relayArcLine != null)
+            {
+                Vector2 relayCtr = new Vector2(12.5f, -46.5f);
+                if (!ignoreCulling && !SceneLight2DCuller.IsNearMainCamera(relayCtr, 11f))
+                {
+                    if (relayArcLine.enabled) relayArcLine.enabled = false;
+                    if (relayArcFlashLight != null) relayArcFlashLight.intensity = 0f;
+                }
+                else
+                {
+                    bool arcActive = animTime < relayArcEndTime;
+                    if (!arcActive && !ignoreCulling && animTime >= relayNextArcTime)
+                    {
+                        if (relayArcBurstsLeft <= 0)
+                        {
+                            relayArcBurstsLeft = UnityEngine.Random.Range(1, 3);
+                            relayArcTargetIndex = UnityEngine.Random.Range(0, 3);
+                        }
+                        relayArcBurstsLeft--;
+                        relayArcEndTime = animTime + UnityEngine.Random.Range(0.09f, 0.14f);
+                        relayArcSeed = UnityEngine.Random.Range(0f, 100f);
+                        relayNextArcTime = relayArcBurstsLeft > 0
+                            ? relayArcEndTime + UnityEngine.Random.Range(0.05f, 0.11f)
+                            : relayArcEndTime + UnityEngine.Random.Range(2.6f, 5.2f);
+                        arcActive = true;
+                    }
+
+                    relayArcLine.enabled = arcActive;
+                    if (arcActive)
+                    {
+                        Vector2 endPt = relayArcTargetIndex == 0
+                            ? new Vector2(10.2f, -49.0f)
+                            : (relayArcTargetIndex == 1 ? new Vector2(9.5f, -42.7f) : new Vector2(15.5f, -42.7f));
+                        for (int k = 0; k < relayArcLine.positionCount; k++)
+                        {
+                            float t = k / (float)(relayArcLine.positionCount - 1);
+                            Vector2 pt = Vector2.Lerp(relayCtr, endPt, t);
+                            if (k > 0 && k < relayArcLine.positionCount - 1)
+                            {
+                                float jitter = (Mathf.PerlinNoise(animTime * 45f + k * 2.1f, relayArcSeed) - 0.5f) * 0.72f;
+                                Vector2 dir = (endPt - relayCtr).normalized;
+                                Vector2 perp = new Vector2(-dir.y, dir.x);
+                                pt += perp * jitter;
+                            }
+                            relayArcLine.SetPosition(k, new Vector3(pt.x, pt.y, 0f));
+                        }
+                        if (relayArcFlashLight != null) relayArcFlashLight.intensity = 1.25f;
+                    }
+                    else if (relayArcFlashLight != null)
+                    {
+                        relayArcFlashLight.intensity = 0f;
+                    }
+                }
+            }
+
+            // G. Ship-wide Meltdown crimson shift (Node B hub/beacons + Reactor pod rims)
+            if (nodeBHubGuideLight != null)
+            {
+                nodeBHubGuideLight.color = Color.Lerp(nodeBHubBaseColor, new Color(1.0f, 0.16f, 0.18f, 1f), meltdownBlend);
+            }
+            float beaconPulse = 0.75f + 0.55f * (0.5f + 0.5f * Mathf.Sin(animTime * 5.2f));
+            if (nodeBMeltdownBeaconN != null) nodeBMeltdownBeaconN.intensity = meltdownBlend * beaconPulse;
+            if (nodeBMeltdownBeaconS != null) nodeBMeltdownBeaconS.intensity = meltdownBlend * (0.75f + 0.55f * (0.5f + 0.5f * Mathf.Sin(animTime * 5.2f + Mathf.PI)));
+
+            Color podTarget = Color.Lerp(reactorPodBaseColor, new Color(1.0f, 0.36f, 0.16f, 1f), meltdownBlend);
+            for (int i = 0; i < reactorPodRimLights.Count; i++)
+            {
+                if (reactorPodRimLights[i] != null)
+                {
+                    reactorPodRimLights[i].color = podTarget;
+                }
+            }
+        }
+
+        private void SetupCorridorStrobeLights(Transform fxRoot)
+        {
+            var anchors = new (string name, Vector2 pos)[]
+            {
+                ("HorrorStrobe_WestSpine", new Vector2(-23.2f, 12.0f)),
+                ("HorrorStrobe_EastSpine", new Vector2(15.5f, 11.5f)),
+                ("HorrorStrobe_SouthSpine", new Vector2(0.0f, -31.0f)),
+                ("HorrorStrobe_NorthSpine", new Vector2(0.0f, 20.5f))
+            };
+
+            for (int i = 0; i < anchors.Length; i++)
+            {
+                GameObject go = new GameObject(anchors[i].name);
+                go.transform.SetParent(fxRoot, false);
+                go.transform.position = new Vector3(anchors[i].pos.x, anchors[i].pos.y, 0f);
+
+                Light2D light = go.AddComponent<Light2D>();
+                light.lightType = Light2D.LightType.Point;
+                light.color = new Color(0.82f, 0.93f, 1.0f, 1f);
+                light.intensity = 0f;
+                light.pointLightInnerRadius = 0.8f;
+                light.pointLightOuterRadius = 8.2f;
+                light.falloffIntensity = 0.55f;
+                light.shadowsEnabled = true;
+                light.shadowIntensity = 0.85f;
+                light.volumetricEnabled = false;
+                light.enabled = false;
+
+                corridorStrobes.Add(new CorridorStrobe
+                {
+                    Light = light,
+                    WorldPos = anchors[i].pos,
+                    NextBurstTime = UnityEngine.Random.Range(3.5f, 9.5f),
+                    FlashEndTime = -1f,
+                    FlashesRemaining = 0,
+                    InFlash = false
+                });
+            }
         }
 
         private void SetupConsoleAlphaServerLedsAndCrt(Transform fxRoot)
@@ -333,6 +795,40 @@ namespace TheLastSignal.Juice
 
             RegisterCrtLight("Light_ConsoleAlpha_CRT_Glow", 1.1f);
             RegisterCrtLight("Light_MedBay_EKG_Screen", 2.7f);
+
+            // Control Alpha fiber-optic data packets streaming into Mainframe Console (15.5, 28.5)
+            Sprite orb = GetGlowOrbSprite();
+            Color fiberEmerald = new Color(0.26f, 1.0f, 0.68f, 1f);
+            Color fiberCyan = new Color(0.24f, 0.90f, 1.0f, 1f);
+            var dataPaths = new (Vector2[] pts, Color col, float speed, float offset)[]
+            {
+                (new[] { new Vector2(12.6f, 31.3f), new Vector2(15.5f, 31.3f), new Vector2(15.5f, 28.9f) }, fiberEmerald, 0.34f, 0.10f),
+                (new[] { new Vector2(18.4f, 31.3f), new Vector2(15.5f, 31.3f), new Vector2(15.5f, 28.9f) }, fiberCyan, 0.32f, 0.55f),
+                (new[] { new Vector2(13.0f, 25.5f), new Vector2(15.5f, 25.5f), new Vector2(15.5f, 28.1f) }, fiberEmerald, 0.30f, 0.25f),
+                (new[] { new Vector2(19.6f, 28.1f), new Vector2(16.1f, 28.1f) }, fiberCyan, 0.38f, 0.40f)
+            };
+            for (int p = 0; p < dataPaths.Length; p++)
+            {
+                GameObject go = new GameObject($"FX_ConsoleAlpha_DataPulse_{p}");
+                go.transform.SetParent(fxRoot, false);
+                go.transform.localScale = new Vector3(0.20f, 0.20f, 1f);
+
+                SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = orb;
+                sr.sortingLayerName = "Characters";
+                sr.sortingOrder = 18;
+                sr.color = dataPaths[p].col;
+
+                conduitPulses.Add(new ConduitPulse
+                {
+                    Transform = go.transform,
+                    Renderer = sr,
+                    Path = dataPaths[p].pts,
+                    Progress = dataPaths[p].offset,
+                    Speed = dataPaths[p].speed,
+                    Color = dataPaths[p].col
+                });
+            }
         }
 
         private void RegisterCrtLight(string objectName, float seed)

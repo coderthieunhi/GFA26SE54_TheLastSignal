@@ -46,6 +46,12 @@ namespace TheLastSignal.Entities.Camera
         private float shakeRemaining = 0f;
         private float shakeIntensity = 0f;
 
+        [Header("Camera Trauma Roll")]
+        private float rollTimer = 0f;
+        private float rollDuration = 0.38f;
+        private float rollPeakDeg = 0f;
+        private float rollSign = 1f;
+
         private UnityEngine.Camera cam;
         private Transform target;
         private Transform audioListenerProxy;
@@ -122,6 +128,25 @@ namespace TheLastSignal.Entities.Camera
             if (Instance != null)
             {
                 Instance.TriggerShake(duration, magnitude);
+            }
+        }
+
+        /// <summary>
+        /// Triggers a damped Dutch-angle camera roll trauma impulse (strictly View layer).
+        /// </summary>
+        public void TriggerTraumaRoll(float peakDegrees = 4.2f, float duration = 0.38f)
+        {
+            rollPeakDeg = Mathf.Clamp(Mathf.Abs(peakDegrees), 0f, 12f);
+            rollDuration = Mathf.Max(0.08f, duration);
+            rollTimer = rollDuration;
+            rollSign = UnityEngine.Random.value >= 0.5f ? 1f : -1f;
+        }
+
+        public static void TraumaRoll(float peakDegrees = 4.2f, float duration = 0.38f)
+        {
+            if (Instance != null)
+            {
+                Instance.TriggerTraumaRoll(peakDegrees, duration);
             }
         }
 
@@ -209,6 +234,19 @@ namespace TheLastSignal.Entities.Camera
                     Mathf.Max(0.05f, zoomSmoothTime),
                     Mathf.Infinity,
                     Time.unscaledDeltaTime);
+            }
+
+            if (rollTimer > 0f)
+            {
+                rollTimer = Mathf.Max(0f, rollTimer - Time.unscaledDeltaTime);
+                float t = 1f - Mathf.Clamp01(rollTimer / Mathf.Max(0.08f, rollDuration));
+                float decay = Mathf.Pow(1f - t, 1.6f);
+                float angle = Mathf.Sin(t * Mathf.PI * 3.5f) * decay * rollPeakDeg * rollSign;
+                transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+            }
+            else if (transform.localRotation != Quaternion.identity)
+            {
+                transform.localRotation = Quaternion.identity;
             }
 
             if (target == null)
