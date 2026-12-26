@@ -68,6 +68,9 @@ namespace TheLastSignal.Systems.Lighting
                     continue;
                 }
 
+                // Ensure no scene/facility light bleeds onto OverheadUI icons or floating labels
+                RuntimeLight2DUtility.ConfigureGameplaySortingLayers(light);
+
                 if (IsBedroomOrAirlockLight(light))
                 {
                     if (EnableBedroomAndAirlockLightingFX(light))

@@ -152,7 +152,7 @@ namespace TheLastSignal.Core.Backend
 
         private void OnApplicationQuit()
         {
-            if (IsInRoom && CurrentRoom != null && !CurrentRoom.IsInMatch && !isStartingMatch)
+            if (apiClient != null && IsInRoom && CurrentRoom != null && !CurrentRoom.IsInMatch && !isStartingMatch)
             {
                 // Chỉ rời phòng chờ WAITING khi tắt game; giữ nguyên trận IN_MATCH để có thể Rejoin.
                 _ = apiClient.LeaveRoomAsync(CurrentRoomCode);
