@@ -269,6 +269,7 @@ namespace TheLastSignal.Entities.Environment
             worldIconLight.pointLightInnerRadius = 0.08f;
             worldIconLight.pointLightOuterRadius = 0.72f;
             worldIconLight.falloffIntensity = 0.85f;
+            TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(worldIconLight);
 
             UpdateWorldRepairIconVisual();
         }

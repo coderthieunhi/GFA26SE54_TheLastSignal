@@ -175,6 +175,7 @@ namespace TheLastSignal.Entities.Stations
                 dockLight.pointLightOuterRadius = 1.3f;
                 dockLight.color = activeChargeColor;
                 dockLight.intensity = 0.75f;
+                TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(dockLight);
             }
         }
 

@@ -594,5 +594,30 @@ namespace TheLastSignal.Editor.Tests
                 GameBootstrap.RestoreForTests(prevMode, prevConfig, prevStandby);
             }
         }
+
+        [Test]
+        public void LightingUpgrade_RuntimeLightUtility_ExcludesOverheadUI_AndRendererShadowBudgetAtLeast12()
+        {
+            var go = new GameObject("TempRuntimeLightUtilCheck");
+            try
+            {
+                var light = go.AddComponent<UnityEngine.Rendering.Universal.Light2D>();
+                TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(light);
+                int overheadId = SortingLayer.NameToID("OverheadUI");
+                Assert.IsNotNull(light.targetSortingLayers);
+                Assert.IsFalse(System.Array.IndexOf(light.targetSortingLayers, overheadId) >= 0,
+                    "Runtime Light2D sorting layers must exclude OverheadUI.");
+
+                string rendererYaml = System.IO.File.ReadAllText("Assets/Settings/Renderer2D.asset");
+                var m = System.Text.RegularExpressions.Regex.Match(rendererYaml, @"m_MaxShadowRenderTextureCount:\s*(\d+)");
+                Assert.IsTrue(m.Success, "Renderer2D.asset must define m_MaxShadowRenderTextureCount.");
+                Assert.GreaterOrEqual(int.Parse(m.Groups[1].Value), 12,
+                    "Renderer2D shadow render texture budget must be >= 12 for 4-player MP + Evacuation beacons.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

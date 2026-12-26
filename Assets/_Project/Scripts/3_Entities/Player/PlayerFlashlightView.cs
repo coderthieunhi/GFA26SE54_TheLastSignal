@@ -63,8 +63,8 @@ namespace TheLastSignal.Entities.Player
             }
 
             SyncLight2DWithConfig();
-            baseIntensity = light2D != null ? light2D.intensity : 1.22f;
-            spillBaseIntensity = baseIntensity * 0.32f;
+            baseIntensity = light2D != null ? light2D.intensity : 0.85f;
+            spillBaseIntensity = baseIntensity * 0.28f;
 
             EnsureSpillHaloLight();
             EnsureConeDustParticles();
@@ -82,7 +82,7 @@ namespace TheLastSignal.Entities.Player
             light2D.pointLightInnerRadius = 0.45f;
             light2D.pointLightOuterAngle = angle + 2.0f;
             light2D.pointLightInnerAngle = Mathf.Max(14f, angle * 0.55f);
-            light2D.intensity = Mathf.Max(light2D.intensity, 1.22f);
+            light2D.intensity = Mathf.Clamp(light2D.intensity > 0.05f ? light2D.intensity : 0.88f, 0.78f, 0.98f);
             light2D.falloffIntensity = 0.62f;
             light2D.shadowsEnabled = true;
             light2D.shadowIntensity = 0.80f;
@@ -120,9 +120,9 @@ namespace TheLastSignal.Entities.Player
             spillHaloLight.pointLightInnerAngle = Mathf.Max(18f, angle * 0.65f);
             spillHaloLight.intensity = spillBaseIntensity;
             spillHaloLight.falloffIntensity = 0.72f;
-            spillHaloLight.shadowsEnabled = true;
-            spillHaloLight.shadowIntensity = 0.70f;
+            spillHaloLight.shadowsEnabled = false; // Keep shadow render texture slots for primary flashlight cones & emergency beacons
             spillHaloLight.volumetricEnabled = false;
+            RuntimeLight2DUtility.ConfigureGameplaySortingLayers(spillHaloLight);
             spillHaloLight.enabled = light2D != null && light2D.enabled;
         }
 

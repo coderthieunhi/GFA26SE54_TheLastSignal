@@ -9,6 +9,7 @@ using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Entities.Camera;
 using TheLastSignal.Entities.Drone;
 using TheLastSignal.Entities.Player;
+using TheLastSignal.Systems.Lighting;
 
 namespace TheLastSignal.UI
 {
@@ -315,6 +316,8 @@ namespace TheLastSignal.UI
                 light.volumeIntensity = 0.095f;
                 light.volumetricShadowsEnabled = true;
                 light.shadowVolumeIntensity = 0.85f;
+                RuntimeLight2DUtility.ConfigureGameplaySortingLayers(light);
+                RuntimeLight2DUtility.EnableFastNormalMaps(light, 0.85f);
                 light.enabled = false;
                 emergencyStrobes.Add(light);
             }

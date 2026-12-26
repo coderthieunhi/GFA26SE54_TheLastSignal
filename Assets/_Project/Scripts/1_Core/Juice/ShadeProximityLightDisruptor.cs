@@ -5,6 +5,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using TheLastSignal.Core.Bootstrap;
 using TheLastSignal.Entities.Drone;
+using TheLastSignal.Entities.Environment;
 using TheLastSignal.Entities.Environment.Interactables;
 using TheLastSignal.Entities.Environment.VisualPass;
 using TheLastSignal.Entities.Monster;
@@ -39,6 +40,7 @@ namespace TheLastSignal.Juice
         private const float RescanInterval = 3.0f;
 
         private readonly List<FixtureEntry> fixtures = new List<FixtureEntry>(160);
+        private readonly HashSet<Light2D> brownoutLights = new HashSet<Light2D>();
         private readonly List<Vector2> shadePositions = new List<Vector2>(4);
         private float nextRescanTime;
 
@@ -72,7 +74,10 @@ namespace TheLastSignal.Juice
 
             RestoreAllFixtures();
             fixtures.Clear();
+            brownoutLights.Clear();
             nextRescanTime = Time.unscaledTime + RescanInterval;
+
+            RefreshBrownoutLightSet();
 
             Light2D[] allLights = FindObjectsByType<Light2D>(FindObjectsInactive.Include);
             for (int i = 0; i < allLights.Length; i++)
@@ -81,9 +86,7 @@ namespace TheLastSignal.Juice
                 if (l == null || l.lightType == Light2D.LightType.Global) continue;
                 if (ShouldExclude(l)) continue;
 
-                bool isFlickerControlled =
-                    l.GetComponent<FlickeringLight>() != null ||
-                    l.GetComponent<VP_FlickerLight>() != null;
+                bool isFlickerControlled = IsScriptDrivenIntensityLight(l);
 
                 fixtures.Add(new FixtureEntry
                 {
@@ -98,6 +101,33 @@ namespace TheLastSignal.Juice
                     DipEndTime = -1f
                 });
             }
+        }
+
+        private void RefreshBrownoutLightSet()
+        {
+            brownoutLights.Clear();
+            FacilityPowerBrownout[] brownouts = FindObjectsByType<FacilityPowerBrownout>(FindObjectsInactive.Include);
+            for (int i = 0; i < brownouts.Length; i++)
+            {
+                if (brownouts[i] == null || brownouts[i].bayLights == null) continue;
+                for (int j = 0; j < brownouts[i].bayLights.Count; j++)
+                {
+                    if (brownouts[i].bayLights[j] != null)
+                    {
+                        brownoutLights.Add(brownouts[i].bayLights[j]);
+                    }
+                }
+            }
+        }
+
+        private bool IsScriptDrivenIntensityLight(Light2D l)
+        {
+            return l.GetComponent<FlickeringLight>() != null ||
+                   l.GetComponent<VP_FlickerLight>() != null ||
+                   l.GetComponent<PulsingLight2D>() != null ||
+                   l.GetComponent<VP3_DoorLightPulse>() != null ||
+                   brownoutLights.Contains(l) ||
+                   l.gameObject.name.IndexOf("CRT_Glow", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool ShouldExclude(Light2D l)
@@ -198,7 +228,11 @@ namespace TheLastSignal.Juice
 
                 if (entry.IsFlickerControlled)
                 {
-                    entry.Light.intensity *= mult;
+                    // Avoid locking or disturbing lights currently driven to near-zero by brownouts
+                    if (entry.Light.intensity > 0.05f)
+                    {
+                        entry.Light.intensity *= mult;
+                    }
                 }
                 else
                 {
@@ -243,6 +277,7 @@ namespace TheLastSignal.Juice
 
         private void DiscoverMissingFixtures()
         {
+            RefreshBrownoutLightSet();
             Light2D[] allLights = FindObjectsByType<Light2D>(FindObjectsInactive.Exclude);
             for (int i = 0; i < allLights.Length; i++)
             {
@@ -261,9 +296,7 @@ namespace TheLastSignal.Juice
                 }
                 if (exists) continue;
 
-                bool isFlickerControlled =
-                    l.GetComponent<FlickeringLight>() != null ||
-                    l.GetComponent<VP_FlickerLight>() != null;
+                bool isFlickerControlled = IsScriptDrivenIntensityLight(l);
 
                 fixtures.Add(new FixtureEntry
                 {

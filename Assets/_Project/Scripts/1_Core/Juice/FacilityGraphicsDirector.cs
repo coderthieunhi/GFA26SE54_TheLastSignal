@@ -150,7 +150,6 @@ namespace TheLastSignal.Juice
             BuildFloorWearDecalsMesh(root, unlitBaseMat);
             BuildHorrorStorytellingDecalsMesh(root, unlitBaseMat);
             SpawnHorrorGroundFog(root);
-            EnsureNodeBHubGuideLight(root);
             SpawnPropBounceLights(root);
             SpawnAllSectorAmbientParticles(root, unlitBaseMat);
             FacilityPropAnimator.AttachToRoot(sceneRoot, unlitBaseMat);
@@ -860,7 +859,9 @@ namespace TheLastSignal.Juice
             AddBounceLight(parent, "Bounce_VentShaft_FanHub", new Vector3(16.50f, -0.80f, 0f),
                 new Color(0.62f, 0.86f, 1.00f, 1f), intensity: 0.56f, innerR: 0.35f, outerR: 3.0f, volIntensity: 0f);
             AddBounceLight(parent, "Bounce_VentShaft_TaskFocal", new Vector3(16.50f, -4.50f, 0f),
-                new Color(1.00f, 0.72f, 0.34f, 1f), intensity: 0.42f, innerR: 0.40f, outerR: 3.4f, volIntensity: 0f);
+                new Color(1.00f, 0.72f, 0.34f, 1f), intensity: 0.50f, innerR: 0.40f, outerR: 3.6f, volIntensity: 0f);
+            AddBounceLight(parent, "Bounce_VentShaft_SouthPassage", new Vector3(15.20f, -9.20f, 0f),
+                new Color(0.42f, 0.64f, 0.85f, 1f), intensity: 0.34f, innerR: 0.50f, outerR: 5.5f, volIntensity: 0f);
 
             // 4. Xeno-Bio Archive Workbench & Cryo Vault
             AddBounceLight(parent, "Bounce_XenoLab_WorkbenchLamp", new Vector3(-13.50f, -44.50f, 0f),
@@ -914,6 +915,7 @@ namespace TheLastSignal.Juice
             light.pointLightInnerRadius = innerR;
             light.pointLightOuterRadius = outerR;
             light.falloffIntensity = 0.58f;
+            TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(light);
             if (volIntensity > 0.001f)
             {
                 light.volumetricEnabled = true;

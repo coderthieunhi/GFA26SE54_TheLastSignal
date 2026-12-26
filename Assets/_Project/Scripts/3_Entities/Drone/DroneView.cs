@@ -257,6 +257,7 @@ namespace TheLastSignal.Entities.Drone
                     spotlightLight2D.intensity = 1.6f;
                     spotlightLight2D.shadowsEnabled = true;
                     spotlightLight2D.shadowIntensity = 0.85f;
+                    TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(spotlightLight2D);
                 }
             }
 
@@ -264,6 +265,7 @@ namespace TheLastSignal.Entities.Drone
             {
                 spotlightLight2D.shadowsEnabled = true;
                 spotlightLight2D.shadowIntensity = 0.85f;
+                TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(spotlightLight2D);
                 spotlightLight2D.enabled = false;
             }
         }
