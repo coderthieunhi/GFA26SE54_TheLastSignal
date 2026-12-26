@@ -727,6 +727,8 @@ namespace TheLastSignal.Juice
                 light.shadowsEnabled = true;
                 light.shadowIntensity = 0.85f;
                 light.volumetricEnabled = false;
+                TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(light);
+                TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.EnableFastNormalMaps(light, 0.85f);
                 light.enabled = false;
 
                 corridorStrobes.Add(new CorridorStrobe
@@ -1011,6 +1013,7 @@ namespace TheLastSignal.Juice
             light.pointLightInnerRadius = 0.25f;
             light.pointLightOuterRadius = outerRadius;
             light.falloffIntensity = 0.60f;
+            TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(light);
             if (volumetric > 0.001f)
             {
                 light.volumetricEnabled = true;

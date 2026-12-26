@@ -115,6 +115,14 @@ namespace TheLastSignal.Systems.Lighting
             if (IsBedroomOrAirlockLight(light)) return true;
 
             string n = light.name;
+            if (n == "Light_NodeB_Junction_KeySpot" ||
+                n == "Light_NodeB_Junction_CoreLED" ||
+                n == "Light_NodeB_Junction_ConsoleFill" ||
+                n == "Light_NodeB_Ambient_Core" ||
+                n == "Light_NodeB_Junction_AmbientBounce")
+            {
+                return false;
+            }
             if (n.StartsWith("Light_NodeA") || n.StartsWith("Light_NodeB") ||
                 n.StartsWith("Light_Corridor_") || n.StartsWith("Light_Door_") || n.StartsWith("Light_Sign_"))
             {
@@ -326,9 +334,41 @@ namespace TheLastSignal.Systems.Lighting
                 return true;
             }
 
-            // Reactor Core & Power Relay: Cherenkov volumetric breathing glow
+            // Node B center junction: tame stacked lights from ~4.02 down to balanced moody focal (~2.15)
+            if (n == "Light_NodeB_Junction_KeySpot" || n == "Light_NodeB_Junction_CoreLED")
+            {
+                light.intensity *= 0.68f;
+                return true;
+            }
+            if (n == "Light_NodeB_Junction_ConsoleFill")
+            {
+                light.intensity *= 0.60f;
+                return true;
+            }
+            if (n == "Light_NodeB_Ambient_Core")
+            {
+                light.intensity *= 0.58f;
+                return true;
+            }
+            if (n == "Light_NodeB_Junction_AmbientBounce")
+            {
+                light.intensity *= 0.55f;
+                return true;
+            }
+
+            // Reactor Core & Power Relay: Cherenkov volumetric breathing glow (balanced center hotspot)
             if (n.StartsWith("Light_ReactorCore_") || n.StartsWith("Light_PowerRelay_"))
             {
+                if (n == "Light_ReactorCore_Ambient")
+                {
+                    light.intensity *= 0.58f;
+                    return true;
+                }
+                if (n == "Light_ReactorCore_Cerenkov_Spot")
+                {
+                    light.intensity *= 0.72f;
+                    return true;
+                }
                 light.intensity *= 0.78f;
                 if (n == "Light_ReactorCore_Abyss_Cherenkov")
                 {

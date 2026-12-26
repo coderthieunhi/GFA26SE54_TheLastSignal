@@ -326,12 +326,14 @@ namespace TheLastSignal.Entities.Monster
                     predatorEyeLight.falloffIntensity = 0.75f;
                     predatorEyeLight.volumetricEnabled = true;
                     predatorEyeLight.volumeIntensity = 0.08f;
+                    TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(predatorEyeLight);
                 }
                 else
                 {
                     predatorEyeLight.color = skinEyeColor;
                     predatorEyeLight.volumetricEnabled = true;
                     predatorEyeLight.volumeIntensity = 0.08f;
+                    TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(predatorEyeLight);
                 }
             }
             else
@@ -355,6 +357,7 @@ namespace TheLastSignal.Entities.Monster
                 predatorEyeLight.falloffIntensity = 0.75f;
                 predatorEyeLight.volumetricEnabled = true;
                 predatorEyeLight.volumeIntensity = 0.08f;
+                TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(predatorEyeLight);
             }
 
             redEyesObject.SetActive(false);
@@ -460,6 +463,7 @@ namespace TheLastSignal.Entities.Monster
             sparkLight.pointLightInnerRadius = 0.15f;
             sparkLight.pointLightOuterRadius = 1.6f;
             sparkLight.falloffIntensity = 0.7f;
+            TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(sparkLight);
 
             StartCoroutine(AnimateDoorScratchCoroutine(sparkGo, sr, sparkLight));
         }
@@ -1078,6 +1082,7 @@ namespace TheLastSignal.Entities.Monster
             slashLight.pointLightInnerRadius = 0.25f;
             slashLight.pointLightOuterRadius = 2.2f;
             slashLight.falloffIntensity = 0.65f;
+            TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(slashLight);
 
             StartCoroutine(AnimateSlashCoroutine(slashGo, sr, slashLight, baseAngle, hitSurvivor));
 
@@ -1456,6 +1461,7 @@ namespace TheLastSignal.Entities.Monster
             burstLight.pointLightInnerRadius = 0.15f;
             burstLight.pointLightOuterRadius = 1.6f;
             burstLight.falloffIntensity = 0.7f;
+            TheLastSignal.Systems.Lighting.RuntimeLight2DUtility.ConfigureGameplaySortingLayers(burstLight);
 
             StartCoroutine(AnimateShadowRingCoroutine(ringGo, ringSr, burstLight, isLanding ? 1.25f : 1.05f));
 
